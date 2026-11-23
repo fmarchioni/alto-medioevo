@@ -67,6 +67,10 @@ export interface ExpansionRules {
   onTrasferimento?(g: Game, i: number, da: number): void;
   /** Dinastia: i signori i e j sono in guerra (nessuna nozze fra loro finché dura) */
   ostili?(g: Game, i: number, j: number): boolean;
+  /** Dinastia a vocazioni: l'erede del signore di turno sceglie l'altra vocazione (nella pagina della successione) */
+  cambiaVocazione?(g: Game, v: import('./vocazioni').Vocazione): void;
+  /** Dinastia a vocazioni: la vocazione scelta dall'erede del computer (null: quella del padre) */
+  botVocazioneErede?(g: Game): import('./vocazioni').Vocazione | null;
   /** Dinastia: i beni che casata madre e rami cadetti si prestano oltre agli scudi (assente: niente prestiti di casata) */
   prestiti?: BeniCasata;
   /** tutti i signori hanno giocato l'anno 900 + q (prima che q avanzi) */

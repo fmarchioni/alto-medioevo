@@ -572,6 +572,9 @@ export function playBotTurn(g: Game): BotTurnReport {
       const citta = (p.mercato - 1) * COSTS.mercato + (p.opificio - 1) * COSTS.opificio + p.palazzo * COSTS.palazzo + Math.max(0, p.acri - 500) * 20;
       if (parte > citta * 1.2) g.trasferisciErede(s.trasferibile[0]);
     }
+    // Dinastia a vocazioni: l'erede di una casata rimasta indietro può provare l'altra strada
+    const voc = g.rules?.botVocazioneErede?.(g);
+    if (voc) g.scegliVocazione(voc);
     g.continueAfterSuccessione();
   }
   const me = g.player;

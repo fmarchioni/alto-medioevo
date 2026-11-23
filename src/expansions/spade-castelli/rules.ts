@@ -71,7 +71,7 @@ import { wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
-import { livelloOf, sereno } from '../../domain/gabelle';
+import { livelloOf, RIOT_EVENT, sereno, umoreOf } from '../../domain/gabelle';
 import type { ActionResult, EventOutcome, Player } from '../../domain/types';
 import { LEVA_ANNI, factionOfEvent } from '../../domain/fazioni';
 import {
@@ -95,6 +95,16 @@ export const RECRUIT_COST = 2;
 export const SOLDO = 1;
 /** l'esercito non supera questa quota di servi + soldati */
 export const ARMY_MAX_SHARE = 0.25;
+/** Dinastia a vocazioni: la milizia cittadina del mercante non supera questa quota di servi + soldati */
+export const MILIZIA_MAX_SHARE = 0.15;
+/**
+ * Repressione delle rivolte: con un soldato nel fortino ogni 1/REPRESS_SHARE servi la rivolta si spegne del tutto (con meno,
+ * in proporzione). Il grano e il tesoro restano al signore, ma negli scontri muore ancora metà dei servi, e il popolo, preso a
+ * bastonate, si fa più scontento: l'umore cala di REPRESS_UMORE punti (con la rivolta spenta del tutto).
+ */
+export const REPRESS_SHARE = 0.03;
+export const REPRESS_SERVI = 0.5;
+export const REPRESS_UMORE = 10;
 export const WAR_MIN = 50;
 /** costo della campagna per ogni soldato mandato */
 export const CAMPAIGN_COST = 1;
@@ -319,6 +329,10 @@ export interface SpadeState {
   muraNuove?: number[];
   /** arruolati nell'anno q da ciascun signore: tutti (n) e quelli con la guerra in vista (leve) */
   leve?: ({ q: number; n: number; leve: number } | null)[];
+  /** ordine dei soldati contro le rivolte, per signore (false: lasciar fare; assente: reprimere) */
+  reprimere?: (boolean | null)[];
+  /** l'ultima rivolta repressa, per la vignetta dell'imprevisto: anno, signore, soldati mandati, quota spenta (0–1), umore perso */
+  repressa?: { q: number; i: number; soldati: number; quota: number; umore: number } | null;
   /** signore sul cui feudo stanno i briganti (null: nei boschi) */
   brigands: number | null;
   /** signore che deve decidere dove mandare i briganti */
@@ -437,7 +451,14 @@ export function neighbors(g: Game, i: number): number[] {
   return near.map(f => ps.findIndex(p => p.feudo === f)).filter(x => x >= 0 && x !== i);
 }
 
-export const maxArmy = (p: Player, soldati: number) => Math.floor(ARMY_MAX_SHARE * (Math.max(0, p.servi) + soldati));
+/** Quota della popolazione che l'esercito può raggiungere: la milizia del mercante resta più piccola. */
+export const armyShare = (p: Player) => (vietato(p, 'marcia') ? MILIZIA_MAX_SHARE : ARMY_MAX_SHARE);
+export const maxArmy = (p: Player, soldati: number) => Math.floor(armyShare(p) * (Math.max(0, p.servi) + soldati));
+
+/** Soldati nel fortino che servono per spegnere del tutto una rivolta nel feudo. */
+export const repressNeed = (p: Player) => Math.max(1, Math.ceil(Math.max(0, p.servi) * REPRESS_SHARE));
+/** Il signore `i` manda i soldati contro le rivolte (l'ordine resta finché non lo cambia; all'inizio sì). */
+export const reprime = (st: SpadeState, i: number) => st.reprimere?.[i] !== false;
 
 /** Cerchie di mura che restano in piedi davanti a tante catapulte. */
 export const standingWalls = (mura: number, cat = 0) => Math.max(0, mura - cat / CATAPULTS_PER_RING);
@@ -540,7 +561,7 @@ function guessSoldiers(g: Game, viewer: number, target: number): number {
   const seen = Math.max(0, ...st.wars.filter(w => w.attacker === target && !w.siege && w.q + 1 + (w.anni ?? 0) <= q && w.q + 1 + (w.anni ?? 0) >= q - 1).map(w => w.sent - w.attackerLost));
   const away = awayOf(st, target);
   const room = Math.max(0, maxArmy(g.state.players[target], away) - away);
-  return Math.max(seen, Math.floor(Math.min(room, Math.max(0, g.state.players[target].servi) * ARMY_MAX_SHARE) / 3));
+  return Math.max(seen, Math.floor(Math.min(room, Math.max(0, g.state.players[target].servi) * armyShare(g.state.players[target])) / 3));
 }
 
 // ---------------------------------------------------------------- esercito, catapulte e mura
@@ -551,7 +572,7 @@ export function recruit(g: Game, n: number): ActionResult {
   const st = ss(g), me = g.state.current, p = g.player;
   if (!isCount(n)) return { ok: false, reason: 'numero non valido' };
   const army = st.soldati[me] + awayOf(st, me);
-  if (army + n > maxArmy(p, army)) return { ok: false, reason: `l'esercito non può superare un quarto della popolazione (${maxArmy(p, army)} uomini, compresi quelli lontani)` };
+  if (army + n > maxArmy(p, army)) return { ok: false, reason: vietato(p, 'marcia') ? `la milizia non può superare il ${Math.round(MILIZIA_MAX_SHARE * 100)}% della popolazione (${maxArmy(p, army)} uomini)` : `l'esercito non può superare un quarto della popolazione (${maxArmy(p, army)} uomini, compresi quelli lontani)` };
   const l = levyOf(g, me), vol = volunteersOf(g, me);
   if (l.n + n > vol) return { ok: false, reason: vol - l.n > 0 ? `quest'anno si fanno avanti solo ${vol - l.n} volontari` : 'quest\'anno nessun altro servo vuole imbracciare le armi' };
   if (!canSpend(p, n * RECRUIT_COST)) return { ok: false, reason: 'tesoro e credito insufficienti per le armi' };
@@ -562,6 +583,35 @@ export function recruit(g: Game, n: number): ActionResult {
   (st.leve ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: l.n + n, leve: l.leve + (warLooms(g, me) ? n : 0) };
   note(g, me, 'recruit', { n });
   return { ok: true };
+}
+
+/** Ordine ai soldati del fortino: reprimere le rivolte o lasciar fare. Si dà in qualunque fase. */
+export function setRepress(g: Game, on: boolean): ActionResult {
+  const st = ss(g), me = g.state.current;
+  (st.reprimere ??= g.state.players.map(() => null))[me] = on;
+  return { ok: true };
+}
+
+/**
+ * La rivolta incontra i soldati del fortino: con `repressNeed` soldati si spegne del tutto, con meno in proporzione. Il grano e
+ * il tesoro saccheggiati tornano al signore per quella quota, metà dei servi caduti si salva, e l'umore cala.
+ */
+function repress(g: Game, outcome: EventOutcome): void {
+  const st = ss(g), me = g.state.current, p = g.player, s = st.soldati[me];
+  if (s <= 0 || !reprime(st, me)) return;
+  const need = repressNeed({ ...p, servi: p.servi - outcome.servi });
+  const quota = Math.min(1, s / need);
+  const grano = INT(-(outcome.grano ?? 0) * quota), scudi = INT(-outcome.scudi * quota), servi = INT(-outcome.servi * quota * (1 - REPRESS_SERVI));
+  p.grano += grano;
+  p.scudi += scudi;
+  p.servi += servi;
+  outcome.grano = (outcome.grano ?? 0) + grano;
+  outcome.scudi += scudi;
+  outcome.servi += servi;
+  const umore = p.umore === undefined ? 0 : Math.min(umoreOf(p), Math.round(REPRESS_UMORE * quota));
+  if (p.umore !== undefined) p.umore -= umore;
+  st.repressa = { q: g.state.q, i: me, soldati: Math.min(s, need), quota, umore };
+  note(g, me, 'repressa', { quota: Math.round(quota * 100) });
 }
 
 export function disband(g: Game, n: number): ActionResult {
@@ -616,6 +666,60 @@ export function buildTower(g: Game): ActionResult {
   (st.torri ??= g.state.players.map(() => 0))[me] = lv + 1;
   note(g, me, 'tower', { level: lv + 1 });
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- cambio di vocazione (Dinastia a vocazioni)
+
+/** Le catapulte smontate quando il guerriero diventa mercante: si recupera questa quota del costo. */
+export const CATAPULTE_RIMBORSO = 0.5;
+
+/**
+ * Il guerriero diventa mercante (la vocazione è già cambiata): gli eserciti in marcia tornano indietro, gli assedi si tolgono
+ * (la pace con l'assediato è automatica), le catapulte si smontano con un rimborso, e i soldati oltre il tetto della milizia
+ * si congedano e tornano servi (prima quelli del fortino, poi quelli in viaggio, che si sciolgono per strada).
+ */
+export function smobilita(g: Game): { richiamati: number; assedi: number; catapulte: number; rimborso: number; congedati: number } {
+  const st = ss(g), me = g.state.current, p = g.player, q = g.state.q;
+  let richiamati = 0, catapulte = 0;
+  for (const c of campaignsBy(st, me)) {
+    richiamati += c.n;
+    catapulte += c.cat;
+    // si voltano a metà strada: a casa l'anno prossimo; i mercenari al seguito se ne vanno
+    (st.marcia ??= []).push({ owner: me, n: c.n, cat: 0, back: q + 1, anni: 0, from: c.target });
+  }
+  st.campagne = (st.campagne ?? []).filter(c => c.owner !== me);
+  const assedi = siegesBy(st, me);
+  for (const s of assedi) {
+    richiamati += s.n;
+    catapulte += s.cat;
+    goHome(g, st, me, s.n, 0, s.target);
+    send(st, s.target, { k: 'lifted', by: me });
+  }
+  st.assedi = (st.assedi ?? []).filter(s => s.owner !== me);
+  for (const m of (st.marcia ?? []).filter(m => m.owner === me)) {
+    catapulte += m.cat ?? 0;
+    m.cat = 0;
+  }
+  catapulte += catapultsOf(st, me);
+  if (st.catapulte) st.catapulte[me] = 0;
+  const rimborso = INT(catapulte * CATAPULT_COST * CATAPULTE_RIMBORSO);
+  p.scudi += rimborso;
+  // oltre il tetto della milizia si torna ai campi
+  const tutti = st.soldati[me] + awayOf(st, me) - aidAwayOf(st, me);
+  let oltre = Math.max(0, tutti - maxArmy(p, tutti)), congedati = 0;
+  const dalFortino = Math.min(oltre, st.soldati[me]);
+  st.soldati[me] -= dalFortino;
+  oltre -= dalFortino;
+  congedati += dalFortino;
+  for (const m of (st.marcia ?? []).filter(m => m.owner === me)) {
+    const k = Math.min(oltre, m.n);
+    m.n -= k;
+    oltre -= k;
+    congedati += k;
+  }
+  st.marcia = (st.marcia ?? []).filter(m => m.n > 0 || (m.cat ?? 0) > 0);
+  p.servi += congedati;
+  return { richiamati, assedi: assedi.length, catapulte, rimborso, congedati };
 }
 
 // ---------------------------------------------------------------- guerra
@@ -820,7 +924,7 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   const no = phaseIs(g, 'investimenti');
   if (no) return no;
   // Dinastia a vocazioni: la milizia del mercante non lascia il feudo
-  const voc = vietato(g.player, 'marcia');
+  const voc = vietato(g.player, 'marcia') ?? (g.player.vocazioneDal === g.state.q ? "l'esercito è nato quest'anno dalla milizia: potrà marciare dall'anno prossimo" : null);
   if (voc) return { ok: false, reason: voc };
   const st = ss(g), me = g.state.current, p = g.player;
   if (st.lastWar[me] === g.state.q) return { ok: false, reason: 'si muove guerra una sola volta l\'anno' };
@@ -1623,7 +1727,7 @@ function botAnswerAlliances(c: BotCtx): void {
 function forzaStimata(g: Game, viewer: number, i: number, level: string): number {
   const st = ss(g), p = g.state.players[i];
   if (level === 'difficile') return (i === viewer ? st.soldati[i] : guessSoldiers(g, viewer, i)) + awayOf(st, i);
-  if (level === 'medio') return (Math.max(0, p.servi) * ARMY_MAX_SHARE) / 3;
+  if (level === 'medio') return (Math.max(0, p.servi) * armyShare(p)) / 3;
   return Math.max(0, wealthIndex(p));
 }
 
@@ -1938,6 +2042,21 @@ function threatOf(g: Game, me: number): number {
   return Math.max(0, ...others(g, me).map(i => guessSoldiers(g, me, i)), ...siegesOn(st, me).map(s => s.n));
 }
 
+/** Milizia del mercante: quota della minaccia stimata che il computer tiene sempre sotto le armi. */
+export const MILIZIA_BOT: Record<string, number> = { facile: 0, medio: 0.5, difficile: 0.7 };
+
+/**
+ * Soldati che il computer vuole nel fortino anche in pace: il mercante una milizia contro la minaccia stimata (non marcia mai,
+ * quindi la tiene a casa); tutti, medio e difficile, quanti ne servono a reprimere una rivolta quando il popolo è scontento.
+ */
+function presidio(g: Game, level: string): number {
+  const st = ss(g), me = g.state.current, p = g.player;
+  if (level === 'facile') return 0;
+  const milizia = vietato(p, 'marcia') ? Math.ceil(threatOf(g, me) * (MILIZIA_BOT[level] ?? 0)) : 0;
+  const rivolte = p.umore !== undefined && !sereno(livelloOf(p.umore)) && reprime(st, me) ? repressNeed(p) : 0;
+  return Math.min(maxArmy(p, st.soldati[me] + awayOf(st, me)), Math.max(milizia, rivolte));
+}
+
 function botDefend(c: BotCtx): void {
   const { g, level, rnd, log } = c;
   const st = ss(g), me = g.state.current, p = g.player;
@@ -1958,6 +2077,12 @@ function botDefend(c: BotCtx): void {
   const wantTowers = level === 'difficile' ? 2 : level === 'medio' ? 1 : rnd() < 0.05 ? 1 : 0;
   const lv = torriOf(st, me);
   if (g.state.q >= 2 && lv < wantTowers && p.scudi - TORRE_COST[lv] >= reserve && buildTower(g).ok) log.push(`alza le torri di guardia al livello ${lv + 1}`);
+  // il presidio di pace: la milizia del mercante, i soldati contro le rivolte (pochi volontari l'anno: si arriva per gradi)
+  const manca = presidio(g, level) - st.soldati[me];
+  if (manca > 0) {
+    const k = Math.min(manca, recruitRoom(g), Math.floor(Math.max(0, p.scudi - reserve) / (RECRUIT_COST + 2 * SOLDO)));
+    if (k > 0 && recruit(g, k).ok) log.push(`arruola ${k} soldati per il presidio`);
+  }
   // le torri hanno avvistato un esercito: si arruola contro quanti soldati ha chi lo manda (stimati)
   const seen = towerAlerts(g, me, 'guerra');
   if (seen.length && level !== 'facile') {
@@ -2092,6 +2217,7 @@ function botWar(c: BotCtx): void {
   const { g, level, rnd, log } = c;
   const st = ss(g), me = g.state.current, p = g.player;
   if (st.lastWar[me] === g.state.q) return;
+  if (vietato(p, 'marcia') || p.vocazioneDal === g.state.q) return;
   const ps = g.state.players;
   // il bersaglio migliore: molto da prendere, poca difesa
   const live = others(g, me);
@@ -2201,6 +2327,8 @@ function botGarrison(c: BotCtx): void {
     besieged ? Math.ceil(threat * 1.1) : recentlyAttacked(st, me, g.state.q) ? Math.ceil(threat * (level === 'difficile' ? 0.8 : 0.5)) : 0,
     // l'esercito che si sta radunando per una campagna resta sotto le armi
     planOf(st, me, g.state.q)?.n ?? 0,
+    // in pace resta il presidio: la milizia del mercante, i soldati contro le rivolte
+    presidio(g, level),
   );
   if (st.soldati[me] > keep) disband(g, st.soldati[me] - keep);
 }
@@ -2314,6 +2442,8 @@ export const rules: ExpansionRules = {
     const st = ss(g), me = g.state.current, p = g.player;
     // i mercenari del fortino hanno combattuto contro l'orda: se ne vanno
     if (factionOfEvent(eventId) && outcome.win !== undefined && st.mercenari?.[me]) st.mercenari[me] = null;
+    // la rivolta del popolo: i soldati del fortino la reprimono, se il signore lo ordina
+    if (eventId === RIOT_EVENT) repress(g, outcome);
     if (!RAID_EVENTS.includes(eventId)) return;
     if (st.mura[me] > 0) wallShield(p, st.mura[me], outcome);
     // i briganti diventano una pedina: chi li ha subiti li manda su un avversario

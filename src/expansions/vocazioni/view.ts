@@ -11,6 +11,8 @@ import type { ExpansionView, ExtCard, ExtUi } from '../types';
 import { view as vie } from '../vie-mercanti/view';
 import { view as spade } from '../spade-castelli/view';
 import { con, SUB_DI, SUBS, vocazioneDi, type Sub } from './rules';
+import { RANCORE_EVENT } from './superiore';
+import * as superiore from './superiore-view';
 
 const VISTE: Record<Sub, ExpansionView> = { [VIE_ID]: vie, [SPADE_ID]: spade };
 const SEP = ':';
@@ -77,6 +79,8 @@ export const view: ExpansionView = {
   effettoDispacci: g => primo(g, x => x.effettoDispacci?.(g))?.[1] ?? null,
   dispatches: (g, animate) => insieme(g, x => x.dispatches(g, animate)),
   eventPanel(g) {
+    const c = superiore.cartaPannello(g);
+    if (c) return c;
     const r = primo(g, x => x.eventPanel?.(g));
     return r ? prefissa(r[1], r[0]) : null;
   },
@@ -85,6 +89,7 @@ export const view: ExpansionView = {
     return r ? { title: r[1].title, body: prefissa(r[1].body, r[0]) } : null;
   },
   cardNote(g, id) {
+    if (id === RANCORE_EVENT) return superiore.cartaNota(g);
     const s = SUB_DI[vocazioneDi(g)];
     return in_(g, s, x => x.cardNote?.(g, id) ?? '');
   },
@@ -97,7 +102,7 @@ export const view: ExpansionView = {
     const s = SUB_DI[vocazioneDi(g)];
     return prefissa(in_(g, s, x => x.imprese?.(g) ?? ''), s);
   },
-  aside: g => insieme(g, x => x.aside?.(g)),
+  aside: g => superiore.aside(g) + insieme(g, x => x.aside?.(g)),
   resourceBar: g => SUBS.flatMap(s => in_(g, s, x => x.resourceBar?.(g) ?? [])),
   alert: (g, where) => insieme(g, x => x.alert?.(g, where)),
   yearEndScenes: (st, year) => SUBS.flatMap(s => inSt(st, s, x => x.yearEndScenes?.(st, year) ?? [])),
@@ -119,6 +124,8 @@ export const view: ExpansionView = {
     return prefissa(in_(g, s, x => x.panel(g, { ...ui, panel: p })), s);
   },
   act(g, op, data, field) {
+    const sa = superiore.azione(g, op);
+    if (sa) return sa;
     const [s, o] = separa(g, op);
     const r = in_(g, s, x => x.act(g, o, data, field));
     return {
@@ -128,6 +135,8 @@ export const view: ExpansionView = {
     };
   },
   decision(g) {
+    const sd = superiore.decisione(g);
+    if (sd) return sd;
     const r = primo(g, x => x.decision?.(g));
     if (!r) return null;
     const [s, d] = r;
@@ -140,6 +149,7 @@ export const view: ExpansionView = {
 
   // cronaca e giornale: ogni fatto lo racconta l'espansione che lo conosce
   chronicle(f, players) {
+    if (f.kind.startsWith('sup') || f.kind === 'conversione') return superiore.cronaca(f, players);
     for (const s of SUBS) {
       const t = VISTE[s].chronicle(f, players);
       if (t) return t;

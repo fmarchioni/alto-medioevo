@@ -539,6 +539,15 @@ export class Game {
     this.spiega(i, 'pericoli');
   }
 
+  /** Dinastia a vocazioni: nella pagina della successione l'erede sceglie se tenere la vocazione del padre o cambiarla. */
+  scegliVocazione(v: import('./vocazioni').Vocazione): ActionResult {
+    this.expect('successione');
+    if (!this.rules?.cambiaVocazione) return { ok: false, reason: 'in questa partita non ci sono vocazioni' };
+    if (this.player.vocazione !== v) this.rules.cambiaVocazione(this, v);
+    this.sync();
+    return { ok: true };
+  }
+
   /** Dopo la successione comincia il turno dell'erede; il giocatore può dargli un altro nome. */
   continueAfterSuccessione(nome?: string): ActionResult {
     this.expect('successione');

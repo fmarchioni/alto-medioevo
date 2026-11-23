@@ -515,6 +515,28 @@ export function deadlines(c: FairCtx): void {
   }
 }
 
+/**
+ * Il mercante diventa guerriero: i contratti ancora da spedire partono subito con quello che c'è in magazzino, gli altri pagano
+ * la penale; le offerte alla fiera aperta si ritirano. Ritorna quanti contratti sono partiti e quanti mancati.
+ */
+export function chiudiImpegni(c: FairCtx): { spediti: number; mancati: number } {
+  const { g, st } = c, me = g.state.current;
+  let spediti = 0, mancati = 0;
+  for (const imp of impegniOf(st, me).filter(x => !x.spedito)) {
+    const have = Math.min(imp.c.qty, st.cantine[me][imp.c.good]);
+    if (have > 0) {
+      ship(c, imp.id, have, true);
+      spediti++;
+    } else {
+      shortfall(c, imp, imp.c.qty, PRESTIGIO_FIERA.mancato);
+      st.impegni = st.impegni.filter(x => x !== imp);
+      mancati++;
+    }
+  }
+  if (st.fiera) st.fiera.offerte = st.fiera.offerte.filter(o => o.player !== me);
+  return { spediti, mancati };
+}
+
 /** Inizio del turno: le carovane arrivate alle piazze si fanno pagare. */
 export function arrivals(c: FairCtx): void {
   const { g, st } = c, me = g.state.current, p = g.player;

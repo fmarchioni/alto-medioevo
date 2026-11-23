@@ -14,6 +14,7 @@ import { figliDi, nomeConsorte, nozzeDi, personaOf, signoreP } from '../domain/f
 import { INFO } from './fazioni';
 import { quantoBene } from '../domain/prestiti';
 import { miniatureUrl } from './citta/assets';
+import { VOCAZIONI_ID } from '../domain/vocazioni';
 
 export type Obiettivo = 'regno' | 'dinastia';
 
@@ -136,8 +137,21 @@ export function renderSuccessione(g: Game, s: Successione): string {
     <form class="setup heir-form" onsubmit="return false">
       <label>Nome dell'erede <input name="erede" maxlength="12" autocomplete="off" value="${esc(erede.nome)}" aria-label="nome dell'erede"></label>
       <p class="hint">Se porta il nome di un avo, prende il suo ordinale (II, III...).</p>
+      ${sceltaVocazione(g)}
     </form>
     ${s.trasferibile?.length ? '' : '<div class="btns"><button data-act="successione" class="primary">Inizia il regno</button></div>'}`;
+}
+
+/** Dinastia a vocazioni: l'erede tiene la vocazione del padre o sceglie l'altra. */
+function sceltaVocazione(g: Game): string {
+  if (g.state.expansion !== VOCAZIONI_ID) return '';
+  const v = g.player.vocazione ?? 'guerriero', altra = v === 'mercante' ? 'guerriero' : 'mercante';
+  const costo = v === 'mercante'
+    ? "I contratti della fiera ancora da spedire partono subito con la merce che c'è, gli altri pagano la penale; la fama mercantile cala della metà. La milizia diventa un esercito, che potrà marciare dall'anno prossimo."
+    : "Gli eserciti in marcia tornano a casa e gli assedi si tolgono; i soldati oltre il tetto della milizia tornano ai campi; le catapulte si smontano, e se ne recupera metà del costo.";
+  return `<label>Vocazione dell'erede <select name="vocazione-erede" aria-label="vocazione dell'erede">
+      <option value="${v}" selected>${v}, come il padre</option><option value="${altra}">${altra}</option></select></label>
+    <p class="hint">Cambiare vocazione: ${costo}</p>`;
 }
 
 /** Riquadro della casata nella colonna a sinistra. */

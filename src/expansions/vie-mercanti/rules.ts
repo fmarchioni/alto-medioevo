@@ -41,8 +41,9 @@ import { bonusOf } from './geografia';
 import { late, type EventoViaggio } from './carovane';
 import { addPrestige, marketPrestige, PRESTIGIO } from './prestigio';
 import { Mulberry32 } from '../../domain/rng';
+import { vietato } from '../../domain/vocazioni';
 import {
-  arrivals, bidOf, bribeConsole, committed, CONSOLE_COSTO, FASCE, SPECIALE, deadlines, fairOpen, isFairYear, joinFair as joinFairOf, makeFair, placeBid, promised, QUOTE, resolveFair, ship,
+  arrivals, bidOf, bribeConsole, chiudiImpegni, committed, CONSOLE_COSTO, FASCE, SPECIALE, deadlines, fairOpen, isFairYear, joinFair as joinFairOf, makeFair, placeBid, promised, QUOTE, resolveFair, ship,
   impegniOf, visibleTo, type FairCtx, type FieraDispatch, type FieraState,
   answerSplit, divisibili, divisioniA, expireSplits, metaDi, offerSplit, type Divisione, type Impegno,
 } from './fiera';
@@ -371,6 +372,16 @@ function fairCtx(g: Game): FairCtx {
 export const joinFair = (g: Game, tier: number) => joinFairOf(fairCtx(g), tier);
 export const bid = (g: Game, contract: number, price: number) => placeBid(fairCtx(g), contract, price);
 export const shipContract = (g: Game, id: number, qty: number) => ship(fairCtx(g), id, qty);
+/** Dinastia a vocazioni: il mercante diventa guerriero; la fama mercantile cala di questa quota. */
+export const FAMA_PERDITA = 0.5;
+/** Il mercante che diventa guerriero chiude i contratti della fiera e perde metà della fama mercantile. */
+export function lasciaIlBanco(g: Game): { spediti: number; mancati: number; fama: number } {
+  const st = ms(g), me = g.state.current;
+  const r = chiudiImpegni(fairCtx(g));
+  const prima = st.prestigio[me] ?? 0;
+  st.prestigio[me] = Math.round(prima * (1 - FAMA_PERDITA) * 10) / 10;
+  return { ...r, fama: prima - st.prestigio[me] };
+}
 
 /** Un parente guidato dal computer accetta metà del contratto se ha già in magazzino la merce (il facile anche a caso). */
 function botAcceptsSplit(g: Game, d: Divisione, imp: Impegno): boolean {
@@ -488,7 +499,8 @@ function botSell(c: BotCtx, afterFair = false): void {
   const f = fairOpen(st, g.state.q);
   // l'anno prima della fiera si riempiono i magazzini, se le casse lo permettono; nell'anno della fiera si vende dopo le offerte
   // vicino al trono non si accumula più per la fiera: la merce diventa prestigio, che conta nella ricchezza
-  const hoard = level !== 'facile' && g.player.scudi > 0 && !nearThrone(g) && (isFairYear(g.state.q + 1) || (!!f && !afterFair));
+  // il guerriero non va alla fiera: vende tutto ai mercanti di passaggio e al fondaco (piccolo commercio)
+  const hoard = level !== 'facile' && !vietato(g.player, 'fiera') && g.player.scudi > 0 && !nearThrone(g) && (isFairYear(g.state.q + 1) || (!!f && !afterFair));
   botConsume(c, hoard);
   if (hoard) return;
   for (const good of MERCI) {

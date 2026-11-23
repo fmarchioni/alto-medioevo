@@ -94,6 +94,8 @@ export interface Player {
   era?: number;
   /** vocazione del signore: mercante o guerriero (solo nella Dinastia a vocazioni, src/domain/vocazioni.ts) */
   vocazione?: import('./vocazioni').Vocazione;
+  /** anno (q) dell'ultimo cambio di vocazione: la milizia diventata esercito marcia dall'anno dopo */
+  vocazioneDal?: number;
   /** granai costruiti (solo con `commercio`) */
   granai?: number;
   /** per i signori del computer: vocazione (dare grano al popolo o commerciarlo) */

@@ -672,6 +672,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         return act(() => g!.trasferisciErede(Number(btn.dataset.citta)));
       case 'successione': {
         const nome = root.querySelector<HTMLInputElement>('[name="erede"]')?.value;
+        // Dinastia a vocazioni: l'erede può scegliere l'altra vocazione
+        const voc = root.querySelector<HTMLSelectElement>('[name="vocazione-erede"]')?.value as Vocazione | undefined;
+        if (voc && voc !== g!.player.vocazione) {
+          const r = g!.scegliVocazione(voc);
+          if (!r.ok) return act(() => r);
+        }
         return act(() => g!.continueAfterSuccessione(nome));
       }
       case 'extOpen': {

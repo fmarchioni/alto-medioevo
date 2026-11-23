@@ -17,6 +17,8 @@ import { SPADE_ID, VIE_ID, VOCAZIONI_ID, vocazioneDelFeudo, type VocazioniExt, t
 import { casaMadre } from '../../domain/dinastia';
 import { rules as vie } from '../vie-mercanti/rules';
 import { rules as spade } from '../spade-castelli/rules';
+import { converti } from './conversione';
+import { chiediAiuto, dopoRendite, ereditaVocazione, inizioTurno, RANCORE_EVENT, RANCORE_PESO, rancoreOf, richiestaOf, rispondeIlComputer } from './superiore';
 
 export type Sub = typeof VIE_ID | typeof SPADE_ID;
 export const SUBS: readonly Sub[] = [VIE_ID, SPADE_ID];
@@ -116,14 +118,28 @@ export const rules: ExpansionRules = {
     for (const s of SUBS) con(state, s, () => REGOLE[s].addPlayer?.(state, i));
   },
 
-  onTurnStart: g => tutte(g, r => r.onTurnStart?.(g)),
+  onTurnStart(g) {
+    tutte(g, r => r.onTurnStart?.(g));
+    // il superiore: la sua proposta, il suo rancore
+    inizioTurno(g);
+  },
 
   // il mazzo è quello della vocazione: le imprese mercantili al mercante, le carte di guerra al guerriero
   deck(g) {
     const s = SUB_DI[vocazioneDi(g)];
-    return con(g.state, s, () => REGOLE[s].deck?.(g) ?? []);
+    const carte = con(g.state, s, () => REGOLE[s].deck?.(g) ?? []);
+    // il superiore rifiutato: "Non mi hai aiutato!"
+    const i = g.state.current;
+    return rancoreOf(g.state, i) && !richiestaOf(g.state, i) ? [...carte, { id: RANCORE_EVENT, w: RANCORE_PESO }] : carte;
   },
   onCard(g, id) {
+    if (id === RANCORE_EVENT) {
+      chiediAiuto(g);
+      // il computer risponde subito
+      const r = richiestaOf(g.state, g.state.current);
+      if (g.player.bot && r) rispondeIlComputer(g);
+      return;
+    }
     const s = SUB_DI[vocazioneDi(g)];
     con(g.state, s, () => REGOLE[s].onCard?.(g, id));
   },
@@ -138,7 +154,10 @@ export const rules: ExpansionRules = {
     return { ok: true };
   },
 
-  onIncome: (g, amount) => tutte(g, r => r.onIncome?.(g, amount)),
+  onIncome(g, amount) {
+    tutte(g, r => r.onIncome?.(g, amount));
+    dopoRendite(g, amount);
+  },
   beforeYearEnd: g => tutte(g, r => r.beforeYearEnd?.(g)),
   onYearClose: g => tutte(g, r => r.onYearClose?.(g)),
   migrazione: g => {
@@ -166,6 +185,9 @@ export const rules: ExpansionRules = {
     parti: (g, dalFortino, totale) => con(g.state, SPADE_ID, () => spade.leva!.parti(g, dalFortino, totale)),
   },
   factionDefense: g => con(g.state, SPADE_ID, () => spade.factionDefense?.(g) ?? { soldati: 0, mura: 1 }),
+  // alla successione l'erede può cambiare vocazione
+  cambiaVocazione: (g, v) => void converti(g, v, true),
+  botVocazioneErede: g => ereditaVocazione(g),
   ostili: (g, i, j) => con(g.state, SPADE_ID, () => spade.ostili?.(g, i, j) ?? false),
 
   prestiti,

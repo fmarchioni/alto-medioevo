@@ -19,12 +19,13 @@ import type { ExpansionView, ExtActionResult, ExtCard, ExtUi } from '../types';
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
-  ARMY_MAX_SHARE, awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, driveBrigands,
+  awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, driveBrigands,
   LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_COST, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
   answerTreaty, feud, proposeTreaty, reparation, RIPARAZIONE_MIN, TRATTATO_MAX, TRATTATO_MIN, treatiesOf, treatyBlock, treatyOf, treatyOfferBetween, treatyOffersBy, treatyOffersTo, hasSpy, hireSpy, knownSoldiers, spyUntil, ss, WALL_EVENT_SHIELD, WAR_MIN, type Dispatch, type SpadeState, type WarGoal, type WarResult,
 } from './rules';
-import { hireMercs, invokeTruce, mercCost, playTraitor } from './rules';
+import { armyShare, hireMercs, invokeTruce, mercCost, playTraitor, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
+import { RIOT_EVENT } from '../../domain/gabelle';
 import {
   aidBlock, aidFor, chiesteAnno, aidRequestBy, aidRequestsTo, aidRoom, AIUTO_SCUDI, allianceBlock, allianceOf, allianceOfferBetween, allianceOffersTo, allyOf,
   answerAid, answerAlliance, breakAlliance, proposeAlliance, requestAid,
@@ -445,7 +446,7 @@ function eserPanel(g: Game, st: SpadeState): string {
   const marching = (st.marcia ?? []).filter(m => m.owner === me).map(m => `<li>${n(m.n)} soldati${m.cat ? ` e ${plural(m.cat, 'catapulta', 'catapulte')}` : ''} di ritorno dal feudo di ${who(g.state.players[m.from])}: a casa all'inizio del ${900 + m.back}.</li>`).join('');
   const going = campaignsBy(st, me).map(c => `<li>${n(c.n)} soldati${c.cat ? ` e ${plural(c.cat, 'catapulta', 'catapulte')}` : ''} marciano contro ${who(g.state.players[c.target])}: battaglia alla fine del ${900 + c.arrive}.</li>`).join('');
   const sieging = siegesBy(st, me).map(x => `<li>${n(x.n)} soldati${x.cat ? ` e ${plural(x.cat, 'catapulta', 'catapulte')}` : ''} assediano ${who(g.state.players[x.target])}.</li>`).join('');
-  return `${milizia ? `<p class="hint">Siete un signore mercante: i vostri soldati sono la <b>milizia cittadina</b>. Difendono il feudo dagli assalti, dalle orde e dai briganti, ma non lo lasciano mai: niente marce, assedi né saccheggi.</p>` : ''}<div class="ext-stat"><b>${n(s)}</b> soldati nel fortino${away ? `, <b>${n(away)}</b> lontani` : ''}; al massimo ${n(max)} in tutto (un ${Math.round(ARMY_MAX_SHARE * 100) === 25 ? 'quarto' : `${Math.round(ARMY_MAX_SHARE * 100)}%`} della popolazione)</div>
+  return `${milizia ? `<p class="hint">Siete un signore mercante: i vostri soldati sono la <b>milizia cittadina</b>. Difendono il feudo dagli assalti, dalle orde e dai briganti, ma non lo lasciano mai: niente marce, assedi né saccheggi.</p>` : ''}<div class="ext-stat"><b>${n(s)}</b> soldati nel fortino${away ? `, <b>${n(away)}</b> lontani` : ''}; al massimo ${n(max)} in tutto (${Math.round(armyShare(p) * 100) === 25 ? 'un quarto' : `il ${Math.round(armyShare(p) * 100)}%`} della popolazione${milizia ? `: la milizia è più piccola di un esercito, che arriva a un quarto` : ''})</div>
     <ul class="ext-ledger">${going}${marching}${sieging}
       ${looms ? `<li class="warn"><b>Corre voce di guerra</b>: pochi servi vogliono imbracciare le armi, e chi si arruola ora è una leva inesperta che quest'anno in battaglia vale metà di un soldato.</li>` : ''}
       <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.</li>
@@ -459,7 +460,7 @@ function eserPanel(g: Game, st: SpadeState): string {
       <button data-act="ext" data-op="recruit" ${room <= 0 ? 'disabled' : ''}>Arruola</button>
       <label>Congedare <input type="number" name="disband-n" min="1" max="${s}" value="${s}" inputmode="numeric"></label>
       <button data-act="ext" data-op="disband" ${s === 0 ? 'disabled' : ''}>Congeda</button>
-    </div>${aidSection(g, st)}${senzaCatapulte ? '' : `
+    </div>${repressSection(g, st)}${aidSection(g, st)}${senzaCatapulte ? '' : `
     <h3>Catapulte</h3>
     <div class="ext-stat"><b>${n(cat)}</b> catapulte nel fortino${catAway ? `, <b>${n(catAway)}</b> lontane` : ''}</div>
     <ul class="ext-ledger">
@@ -472,6 +473,21 @@ function eserPanel(g: Game, st: SpadeState): string {
       <label>Costruire <input type="number" name="catapult-n" min="1" max="${Math.max(0, catRoom)}" value="${Math.max(0, Math.min(CATAPULTS_PER_RING, catRoom))}" inputmode="numeric"></label>
       <button data-act="ext" data-op="catapults" ${catRoom <= 0 ? 'disabled' : ''}>Costruisci (${n(CATAPULT_COST)} scudi l'una)</button>
     </div>`}`;
+}
+
+/** L'ordine ai soldati del fortino contro le rivolte del popolo. */
+function repressSection(g: Game, st: SpadeState): string {
+  const me = g.state.current, p = g.player, need = repressNeed(p), s = st.soldati[me], on = reprime(st, me);
+  return `<h3>Contro le rivolte</h3>
+    <ul class="ext-ledger">
+      <li>Se il popolo si rivolta, i soldati del fortino possono reprimerlo: con <b>${n(need)}</b> soldati (uno ogni ${Math.round(1 / REPRESS_SHARE)} servi) la rivolta si spegne del tutto, con meno solo in parte. Il grano e il tesoro restano nei vostri forzieri, e negli scontri cadono la metà dei servi che morirebbero senza soldati.</li>
+      <li>Ma il popolo bastonato non dimentica: l'umore cala di ${REPRESS_UMORE} punti, e un popolo più scontento si rivolta più spesso.</li>
+      <li>Oggi ${s >= need ? `i vostri <b>${n(s)}</b> soldati bastano` : s > 0 ? `i vostri <b>${n(s)}</b> soldati spegnerebbero il ${Math.round((s / need) * 100)}% della rivolta` : 'non avete soldati nel fortino'}.</li>
+    </ul>
+    <div class="btns">
+      <button data-act="ext" data-op="repress" data-on="1" ${on ? 'class="primary" aria-pressed="true"' : 'aria-pressed="false"'}>Reprimere le rivolte</button>
+      <button data-act="ext" data-op="repress" data-on="0" ${on ? 'aria-pressed="false"' : 'class="primary" aria-pressed="true"'}>Lasciar fare</button>
+    </div>`;
 }
 
 /** Attacco comune: l'alleato marcia contro questo feudo; si arriva insieme se la distanza lo consente. */
@@ -705,6 +721,13 @@ export const view: ExpansionView = {
 
   eventPanel(g) {
     const st = ss(g), me = g.state.current;
+    const ph = g.state.phase, r = st.repressa;
+    if (ph.kind === 'evento' && ph.eventId === RIOT_EVENT && r && r.i === me && r.q === g.state.q) {
+      const testo = r.quota >= 1
+        ? `I ${n(r.soldati)} soldati del fortino hanno disperso la folla: il grano e il tesoro sono salvi, ma negli scontri è caduta la metà dei servi`
+        : `I soldati del fortino erano pochi: hanno salvato il ${Math.round(r.quota * 100)}% del grano e del tesoro, e una parte dei servi`;
+      return `<p class="hint">${testo}. Il popolo non dimenticherà le bastonate.</p><div class="btns"><button data-act="afterEvent" class="primary">Prosegui</button></div>`;
+    }
     if (st.pendingMove !== me) return null;
     const ps = g.state.players;
     // i briganti vanno solo su un signore ancora in gioco
@@ -906,6 +929,10 @@ export const view: ExpansionView = {
           notice: r.ok ? { title: 'Bando di arruolamento', body: `${plural(k, 'servo lascia', 'servi lasciano')} i campi e ${k === 1 ? 'prende' : 'prendono'} le armi, per ${n(k * RECRUIT_COST)} scudi di armi. Nel fortino ci sono ora <b>${n(st.soldati[me])} soldati</b>. ${treasury(p)}` } : undefined,
         };
       }
+      case 'repress': {
+        const on = data.on === '1';
+        return { say: reaction(setRepress(g, on), on ? 'Se il popolo alza i forconi, i soldati scenderanno in piazza.' : 'Se il popolo si rivolta, i soldati resteranno nel fortino.', p) };
+      }
       case 'disband': {
         const k = field('disband-n');
         return { say: reaction(disband(g, k), `${n(k)} soldati tornano ai campi.`, p) };
@@ -1085,6 +1112,7 @@ export const view: ExpansionView = {
         ? `Resistette all'assalto di ${P(d.attacker)}${d.bombard ? `, ma le catapulte gli uccisero ${n(d.bombard)} servi` : ''}.`
         : `Fu sconfitto da ${P(d.attacker)}${d.acri ? `, che gli tolse ${n(d.acri)} acri` : d.scudi || d.grano ? `, che ne saccheggiò le casse e i granai` : ''}.`;
       case 'brigandsMove': return `Spinse i briganti verso il feudo di ${P(d.target)}.`;
+      case 'repressa': return d.quota >= 100 ? 'Mandò i soldati contro il popolo in rivolta e soffocò la sommossa nel sangue.' : 'Mandò i soldati contro il popolo in rivolta, ma erano troppo pochi per fermarlo del tutto.';
       case 'brigandTax': return `I briganti accampati nei suoi boschi gli sottrassero ${n(d.loss)} scudi di rendite.`;
       case 'brigandsDriven': return d.win ? 'Con i suoi soldati scacciò i briganti dal feudo.' : `Provò a scacciare i briganti, ma fu respinto e perse ${n(d.lost)} uomini.`;
       case 'brigandsPaid': return `Pagò ${n(d.amount)} scudi ai briganti perché se ne andassero.`;
