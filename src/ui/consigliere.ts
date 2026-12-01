@@ -4,10 +4,9 @@
  */
 import { CONSIGLIERI, consigliereDi, costoConsigliere, GRADI, type GradoConsigliere } from '../domain/consigliere';
 import { rankOf } from '../domain/rank';
-import { sensaleConsiglio } from '../domain/sensale';
 import type { Game } from '../domain/turn';
 import { honorific } from './advisor';
-import { consiglioLine, SENSALE_SPEAKERS } from './sensale';
+import { consigliButtons, consiglioLine, SENSALE_SPEAKERS } from './sensale';
 import { speechBox, type Speaker } from './speaker';
 
 const n = (v: number) => Math.round(v).toLocaleString('it-IT');
@@ -22,8 +21,8 @@ export const CONSIGLIERE_SPEAKERS: Record<GradoConsigliere, Speaker> = {
 /** Che cosa dà ciascun consigliere. */
 export const SERVIZI: Record<GradoConsigliere, string> = {
   1: 'a fine anno una lettera sullo stato del feudo, della corona e delle potenze, e la mossa che avrebbe fatto al vostro posto',
-  2: 'la lettera, due mosse a fine anno, e alle rendite il giudizio sulle gabelle (sbaglia al più di 7 punti)',
-  3: 'la lettera, tre mosse a fine anno, il giudizio sulle gabelle (al più 5 punti di errore), e durante l\'anno vi dice prima che cosa farebbe, nella delibera e nei dispendimenti',
+  2: `la lettera, due mosse a fine anno, e alle rendite il consiglio sulle gabelle: sa come stavano popolo e mercanti a inizio anno e gli umori di piazza dell'anno scorso (sbaglia al più di 7 punti), ma non che cosa è successo durante l'anno`,
+  3: `la lettera, tre mosse a fine anno, il consiglio sulle gabelle (sente anche gli umori di piazza di quest'anno, al più 5 punti di errore; ma che cosa è successo durante l'anno lo sapete voi), e durante l\'anno vi dice prima che cosa farebbe, nella delibera e nei dispendimenti`,
 };
 
 /** Il consigliere alle rendite: la scelta, o il suo giudizio sulle gabelle. */
@@ -37,8 +36,7 @@ export function renderConsigliereRendite(g: Game, say?: string): string {
   }
   const c = CONSIGLIERI[grado];
   const gabelle = c.sensale ? (say || consiglioLine(g)) : (say || `Le gabelle non sono il mio mestiere, ${h}: io guardo il regno, e a fine anno vi scriverò.`);
-  const rapide = c.sensale && sensaleConsiglio(g)?.rapide;
-  const btns = c.sensale ? `<div class="btns"><button data-act="sensaleRates" data-which="ideali">Gabelle consigliate</button>${rapide ? '<button data-act="sensaleRates" data-which="rapide" class="primary">Per recuperare più in fretta</button>' : ''}</div>` : '';
+  const btns = c.sensale ? consigliButtons(g) : '';
   return `<div class="sensale-offer">${speechBox(CONSIGLIERE_SPEAKERS[grado], gabelle)}${btns}
     <details class="sensale-info"><summary>Cambiare o congedare il consigliere</summary>${tabella}<div class="btns"><button data-act="congedaConsigliere">Congedate ${c.nome}</button></div></details></div>`;
 }

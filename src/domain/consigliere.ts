@@ -5,8 +5,10 @@
  * a fine anno e raddoppia a ogni rango, come quello del sensale. Tre gradi di bravura:
  * - Frate Ilario: a fine anno la lettera sullo stato del feudo e una "mossa del consigliere" (la scelta del bot esperto
  *   che più differiva dalla vostra, src/ui/ombra.ts);
- * - Maestro Gerberto: due mosse, e alle rendite il giudizio sulle gabelle (come il sensale Cecco, errore 7);
- * - Ser Liutprando: tre mosse, il giudizio sulle gabelle (come Baldo, errore 5), e durante l'anno vi dice prima che cosa
+ * - Maestro Gerberto: due mosse, e alle rendite il consiglio sulle gabelle (errore 7) "da palazzo": sa come stavano
+ *   popolo e mercanti a inizio anno e gli umori di piazza dell'anno scorso, non che cosa è successo durante l'anno;
+ * - Ser Liutprando: tre mosse, il consiglio sulle gabelle (errore 5; sente anche gli umori di piazza di quest'anno, ma
+ *   nemmeno lui sa che cosa è successo durante l'anno), e durante l'anno vi dice prima che cosa
  *   farebbe lui (la delibera e i dispendimenti del bot esperto).
  * Senza consigliere, a fine anno resta la battuta di Frate Anselmo.
  *
@@ -81,7 +83,11 @@ export function incaricaGabelle(g: Game): void {
   for (const v of [g.state.q, me, 0xc0115e, ...g.state.players.map(p => p.feudo)]) h = Math.imul(h ^ v, 16777619) >>> 0;
   const err = CONSIGLIERI[grado!].sensale === 'baldo' ? 5 : 7;
   const e1 = ((h % 1000) / 1000) * 2 - 1, e2 = (((h >>> 10) % 1000) / 1000) * 2 - 1;
-  (g.state.sensale ??= g.state.players.map(() => null))[me] = { q: g.state.q, who, errU: Math.round(e1 * err), errF: Math.round(e2 * err) };
+  (g.state.sensale ??= g.state.players.map(() => null))[me] = {
+    q: g.state.q, who, errU: Math.round(e1 * err), errF: Math.round(e2 * err),
+    // sta a palazzo: sa come stavano popolo e mercanti a inizio anno, non che cosa è successo dopo
+    palazzo: grado === 3 ? 'anno' : 'passato',
+  };
 }
 
 /** Fine dell'anno del signore di turno: paga il consigliere. Ritorna il compenso (0: nessuno). */

@@ -72,6 +72,11 @@ export interface Player {
   /** umore di fondo nascosto di popolo e mercanti, ±15 (solo con `gabelle`, src/domain/gabelle.ts) */
   capriccioU?: number;
   capriccioF?: number;
+  /**
+   * Voci di mercato dell'anno, in punti di tolleranza dei mercanti (solo con `gabelle`): contratti vinti o mancati alla
+   * fiera, carovane arrivate bene o male (src/expansions/vie-mercanti/fiera.ts). Si consumano al conto di fine anno.
+   */
+  vociMercanti?: number;
   /** domanda di grano in più per servo, per l'abitudine a ricevere molto grano (solo con `gabelle`) */
   abitudine?: number;
   /** patti con le fazioni in vigore (solo con `fazioni`) */
@@ -96,6 +101,8 @@ export interface Player {
   era?: number;
   /** vocazione del signore: mercante o guerriero (solo nella Dinastia a vocazioni, src/domain/vocazioni.ts) */
   vocazione?: import('./vocazioni').Vocazione;
+  /** la vocazione è "a sorte": la sceglie il gioco all'inizio per bilanciare mercanti e guerrieri (poi si toglie) */
+  vocazioneSorte?: true;
   /** anno (q) dell'ultimo cambio di vocazione: la milizia diventata esercito marcia dall'anno dopo */
   vocazioneDal?: number;
   /** granai costruiti (solo con `commercio`) */
@@ -144,6 +151,11 @@ export interface Scalars {
   venduto?: number;
   /** domanda dell'anno prima del nutrimento (solo con `gabelle`) */
   domandaAnno?: number;
+  /**
+   * Umore e fiducia all'inizio dell'anno, e il capriccio dell'anno prima: quel che il consigliere di corte sa (solo con
+   * `gabelle`). Di quel che succede nell'anno (grano dato o negato, feste, leve) non sa nulla.
+   */
+  inizio?: { umore: number; fiducia: number; capriccioU: number; capriccioF: number };
   /** capienza dei granai del signore di turno (solo con `granai`) */
   capienza?: number;
   /** grano di scorta all'inizio del turno non ancora venduto (solo con `commercio`) */

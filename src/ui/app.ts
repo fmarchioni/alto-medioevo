@@ -85,7 +85,7 @@ interface UiState {
   slot: string | null;
   rngKind: RngKind;
   message: string;
-  setup: { count: number; sorte: Sorte; rngKind: RngKind; names: string[]; genders: Gender[]; kinds: PlayerKind[]; levels: BotLevel[]; vocazioni: (Vocazione | '')[]; expansion: string | null; obiettivo: Obiettivo;
+  setup: { count: number; sorte: Sorte; rngKind: RngKind; names: string[]; genders: Gender[]; kinds: PlayerKind[]; levels: BotLevel[]; vocazioni: (Vocazione | 'sorte' | '')[]; expansion: string | null; obiettivo: Obiettivo;
     /** con un solo signore si chiede conferma prima di iniziare: la domanda è aperta, o il giocatore ha scelto di giocare da solo */
     soloAsk?: boolean; soloOk?: boolean };
   /** pannelli dell'espansione nella Delibera */
@@ -494,7 +494,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (m[1] === 'name') ui.setup.names[i] = t.value;
     if (m[1] === 'gender' && (t.type !== 'radio' || t.checked)) ui.setup.genders[i] = Number(t.value) as Gender;
     if (m[1] === 'level') ui.setup.levels[i] = t.value as BotLevel;
-    if (m[1] === 'voc') ui.setup.vocazioni[i] = t.value as Vocazione | '';
+    if (m[1] === 'voc') ui.setup.vocazioni[i] = t.value as Vocazione | 'sorte' | '';
     if (m[1] === 'kind') {
       ui.setup.kinds[i] = t.value as PlayerKind;
       // si abilita il livello senza ridisegnare (vedi sopra)
@@ -631,8 +631,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           const level = (root.querySelector<HTMLSelectElement>(`[name="level${i}"]`)?.value ?? ui.setup.levels[i] ?? 'medio') as BotLevel;
           const typed = root.querySelector<HTMLInputElement>(`[name="name${i}"]`)?.value.trim() || ui.setup.names[i]?.trim();
           const name = typed || (kind === 'computer' ? BOT_NAMES[gender][i] : `Signore ${i + 1}`);
-          // Dinastia a vocazioni: mercante o guerriero (vuoto: secondo il feudo)
-          const voc = ui.setup.obiettivo === 'dinastia' ? ((root.querySelector<HTMLSelectElement>(`[name="voc${i}"]`)?.value ?? ui.setup.vocazioni[i] ?? '') as Vocazione | '') : '';
+          // Dinastia a vocazioni: mercante o guerriero (vuoto: secondo il feudo; 'sorte': la sceglie il gioco per bilanciare)
+          // la scelta ricordata prima del menu: ridisegnato sotto la domanda del signore solo, il menu può tornare indietro
+          const voc = ui.setup.obiettivo === 'dinastia' ? ((ui.setup.vocazioni[i] ?? root.querySelector<HTMLSelectElement>(`[name="voc${i}"]`)?.value ?? '') as Vocazione | 'sorte' | '') : '';
           players.push({ ...(kind === 'computer' ? { name, gender, bot: level } : { name, gender }), ...(voc ? { vocazione: voc } : {}) });
         }
         ui.rngKind = ui.setup.rngKind;
@@ -822,7 +823,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.rendite.sensaleSay = r.ok ? hiredLine(g!) : `Non si può, ${g!.player.gender === 1 ? 'Messere' : 'Madonna'}: ${r.reason}.`;
         // il sensale mette subito sui cursori le gabelle che consiglia
         const c = r.ok ? sensaleConsiglio(g!) : null;
-        if (c) ui.rendite.draft = { ...c.ideali };
+        if (c) ui.rendite.draft = { ...c.mantenere };
         return render();
       }
       case 'consigliere': {
@@ -831,7 +832,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.rendite.sensaleSay = r.ok ? undefined : `Non si può, ${h}: ${r.reason}.`;
         // chi giudica le gabelle mette subito sui cursori quelle che consiglia
         const c = r.ok && CONSIGLIERI[grado].sensale ? sensaleConsiglio(g!) : null;
-        if (c) ui.rendite.draft = { ...c.ideali };
+        if (c) ui.rendite.draft = { ...c.mantenere };
         return render();
       }
       case 'congedaConsigliere': {
@@ -841,7 +842,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       }
       case 'sensaleRates': {
         const c = sensaleConsiglio(g!);
-        const r = btn.dataset.which === 'rapide' ? c?.rapide : c?.ideali;
+        const w = btn.dataset.which, r = w === 'rapide' ? c?.rapide : w === 'ideali' ? c?.ideali : c?.mantenere;
         if (r) ui.rendite.draft = { ...r };
         return render();
       }
@@ -1086,7 +1087,7 @@ function renderSetup(ui: UiState): string {
       <td data-label="Genere"><select name="gender${i}" aria-label="genere">${opt('1', 'cavaliere', String(gender))}${opt('6', 'madonna', String(gender))}</select></td>
       <td data-label="Giocatore"><select name="kind${i}" aria-label="giocatore">${opt('umano', 'umano', kind)}${opt('computer', 'computer', kind)}</select></td>
       <td data-label="Livello"><select name="level${i}" aria-label="livello del computer" ${kind === 'computer' ? '' : 'disabled'}>${opt('facile', 'facile', level)}${opt('medio', 'medio', level)}${opt('difficile', 'difficile', level)}</select></td>${dinastia ? `
-      <td data-label="Vocazione"><select name="voc${i}" aria-label="vocazione">${opt('', 'secondo il feudo', voc)}${opt('mercante', 'mercante', voc)}${opt('guerriero', 'guerriero', voc)}</select></td>` : ''}
+      <td data-label="Vocazione"><select name="voc${i}" aria-label="vocazione">${opt('', 'secondo il feudo', voc)}${opt('sorte', 'a sorte (bilanciata)', voc)}${opt('mercante', 'mercante', voc)}${opt('guerriero', 'guerriero', voc)}</select></td>` : ''}
     </tr>`;
   }).join('');
   const table = `<table class="lords-table"><thead><tr><th>Feudo</th><th>Nome</th><th>Genere</th><th>Giocatore</th><th>Livello</th>${dinastia ? '<th>Vocazione</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;

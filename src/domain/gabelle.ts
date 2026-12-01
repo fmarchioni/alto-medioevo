@@ -76,15 +76,23 @@ export const stepCapriccio = (c: number | undefined, r: number) => clamp(Math.ro
  * e fiducia dell'anno. I servi tollerano di più se quest'anno avete dato grano
  * oltre la domanda (metà del surplus percentuale); i mercanti se gli avete
  * venduto grano (un terzo del venduto in percentuale della domanda).
+ *
+ * Vale anche al contrario per i servi: il grano negato pesa quanto quello dato in più (metà del
+ * mancante percentuale), e con la fame le stesse gabelle pesano fino al 15% di più.
  */
 export const TOLLERANZA_MAX = 30;
+export const INTOLLERANZA_MAX = 15;
 export function tolleranzaServi(fed: number, domanda: number): number {
   if (domanda <= 0) return 0;
-  return Math.min(TOLLERANZA_MAX, Math.max(0, Math.round(((fed - domanda) / domanda) * 50)));
+  return Math.min(TOLLERANZA_MAX, Math.max(-INTOLLERANZA_MAX, Math.round(((fed - domanda) / domanda) * 50)));
 }
-export function tolleranzaMercanti(sold: number, domanda: number): number {
-  if (domanda <= 0) return 0;
-  return Math.min(TOLLERANZA_MAX, Math.max(0, Math.round((sold / domanda) * 100 / 3)));
+/**
+ * Mercanti: un terzo del grano venduto (in percentuale della domanda), più le voci di mercato dell'anno (contratti
+ * della fiera e carovane, `Player.vociMercanti`), che possono anche toglierla: fino al 15% di peso in più.
+ */
+export function tolleranzaMercanti(sold: number, domanda: number, voci = 0): number {
+  const grano = domanda <= 0 ? 0 : Math.min(TOLLERANZA_MAX, Math.max(0, Math.round((sold / domanda) * 100 / 3)));
+  return Math.min(TOLLERANZA_MAX, Math.max(-INTOLLERANZA_MAX, grano + voci));
 }
 
 /** peso della macina nell'umore del popolo: metà del bevere */

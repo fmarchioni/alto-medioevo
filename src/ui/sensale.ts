@@ -74,9 +74,7 @@ export function renderSensaleOffer(g: Game, say?: string): string {
   const rk = rankOf(p) - 1;
   const rows = SENSALE_IDS.map(id => `<tr class="${id === who ? 'cur' : ''}"><td>${SENSALI[id].name}${id === who ? " <b>(quest'anno)</b>" : ''}</td><td>al più ${SENSALI[id].err} punti</td><td>${n(sensaleCost(p, id))} scudi</td></tr>`).join('');
   if (hired) {
-    const c = sensaleConsiglio(g);
-    const btns = c?.rapide ? `<div class="btns"><button data-act="sensaleRates" data-which="ideali">Gabelle consigliate</button><button data-act="sensaleRates" data-which="rapide" class="primary">Per recuperare più in fretta</button></div>` : '';
-    return `<div class="sensale-offer">${speechBox(SENSALE_SPEAKERS[who], say || greeting(g))}${btns}</div>`;
+    return `<div class="sensale-offer">${speechBox(SENSALE_SPEAKERS[who], say || greeting(g))}${consigliButtons(g)}</div>`;
   }
   return `<div class="sensale-offer">${speechBox(SENSALE_SPEAKERS[who], say || greeting(g))}
     <details class="sensale-info"><summary>Il sensale di piazza: cosa fa e quanto costa</summary><ul class="ext-ledger">
@@ -93,15 +91,43 @@ export function renderSensaleOffer(g: Game, say?: string): string {
 
 const aliquote = (r: Rates) => `bevere <b>${r.bevere}%</b>, macina <b>${r.macina}%</b>, commerzio <b>${r.commerzio}%</b>`;
 
-/** Il consiglio del sensale assoldato: le gabelle ideali e, con l'umore basso, quelle per recuperare. */
+const stesse = (a: Rates, b: Rates) => a.bevere === b.bevere && a.macina === b.macina && a.commerzio === b.commerzio;
+/** Il giudizio lo dà il consigliere di corte, che non sa che cosa è successo durante l'anno. */
+const daPalazzo = (g: Game) => !!g.state.sensale?.[g.state.current]?.palazzo;
+
+/** I tre consigli, senza ripetere quelli uguali: per lasciarli come sono, per più rendita, per migliorare l'umore. */
+type Consiglio1 = { which: 'mantenere' | 'ideali' | 'rapide'; label: string; rates: Rates };
+export function consigliGabelle(g: Game): Consiglio1[] {
+  const c = sensaleConsiglio(g);
+  if (!c) return [];
+  const out: Consiglio1[] = [{ which: 'mantenere', label: 'Lasciarli come sono', rates: c.mantenere }];
+  if (!stesse(c.ideali, c.mantenere)) out.push({ which: 'ideali', label: 'Più rendita', rates: c.ideali });
+  if (c.rapide && !stesse(c.rapide, c.mantenere)) out.push({ which: 'rapide', label: "Migliorare l'umore", rates: c.rapide });
+  return out;
+}
+
+/** I pulsanti che mettono sui cursori uno dei consigli. */
+export const consigliButtons = (g: Game) => {
+  const cs = consigliGabelle(g);
+  return cs.length ? `<div class="btns">${cs.map(x => `<button data-act="sensaleRates" data-which="${x.which}">${x.label}</button>`).join('')}</div>` : '';
+};
+
+/**
+ * Il consiglio del sensale o del consigliere: le gabelle per lasciare popolo e mercanti come sono, quelle per più
+ * rendita e quelle per migliorarne l'umore. Il consigliere avverte che non sa com'è andato l'anno.
+ */
 export function consiglioLine(g: Game): string {
   const c = sensaleConsiglio(g), h = honorific(g.player);
   if (!c) return `Muovete pure i cursori, ${h}: accanto a ogni gabella vi dico cosa ne pensa la piazza.`;
-  let t = `Queste sono le gabelle che consiglio a Vostra Signoria, dalle voci che corrono nel reame: ${aliquote(c.ideali)}. Le ho già messe sui cursori; accanto a ogni gabella vi dico se è bassa, equa o iniqua.`;
-  if (c.rapide) {
-    const chi = c.popolo && c.mercanti ? 'della gente e dei mercanti' : c.popolo ? 'della gente' : 'dei mercanti';
-    t += ` Ma l'umore ${chi} non è dei migliori: se volete recuperare più rapidamente vi consiglio ${aliquote(c.rapide)}.`;
-  }
+  const chi = c.popolo && c.mercanti ? 'la gente e i mercanti sono scontenti' : c.popolo ? 'la gente è scontenta' : c.mercanti ? 'i mercanti sono scontenti' : '';
+  let t = daPalazzo(g)
+    ? `Dalle carte di palazzo, ${h}, so come stavano popolo e mercanti all'inizio dell'anno${chi ? `, e ${chi}` : ''}. Per lasciarli come sono: ${aliquote(c.mantenere)}.`
+    : `Dalle voci che corrono nel reame, ${h}${chi ? `, ${chi}` : ''}. Per lasciarli come sono: ${aliquote(c.mantenere)}.`;
+  if (!stesse(c.ideali, c.mantenere)) t += ` Per una rendita più alta, senza scontentarli: ${aliquote(c.ideali)}.`;
+  if (c.rapide && !stesse(c.rapide, c.mantenere)) t += ` Per migliorare il loro umore: ${aliquote(c.rapide)}.`;
+  t += daPalazzo(g)
+    ? " Ma di quel che è successo quest'anno sapete più voi che io: se è stato un anno generoso potete osare qualcosa di più, se è stato magro tenetevi più bassi."
+    : ' Accanto a ogni gabella vi dico se è bassa, equa o iniqua.';
   return t;
 }
 

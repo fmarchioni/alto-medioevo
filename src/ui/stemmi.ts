@@ -59,3 +59,19 @@ export function stemma(feudo: number, label = ''): string {
     <path d="${SCUDO}" fill="none" stroke="#7a5a1c" stroke-width="5"/><path d="${SCUDO}" fill="none" stroke="${ORO}" stroke-width="2.5"/>
   </svg>`;
 }
+
+/**
+ * L'icona della vocazione accanto allo stemma (Dinastia a vocazioni): le spade incrociate del guerriero, la borsa di
+ * monete del mercante. '' se il signore non ha vocazione.
+ */
+export function iconaVocazione(v: 'mercante' | 'guerriero' | undefined): string {
+  if (!v) return '';
+  const body = v === 'guerriero'
+    ? `<g stroke-linecap="round"><path d="M7 7 L24 24 M25 7 L8 24" stroke="#d8dde3" stroke-width="3"/><path d="M7 7 L24 24 M25 7 L8 24" stroke="#7d8790" stroke-width="1"/>
+       <path d="M20 26 L26 20 M6 20 L12 26" stroke="#8a5a2b" stroke-width="3"/><circle cx="26.5" cy="26.5" r="2" fill="#c99a2e"/><circle cx="5.5" cy="26.5" r="2" fill="#c99a2e"/></g>`
+    : `<path d="M10 12 Q6 28 16 28 Q26 28 22 12 Z" fill="#a8742e" stroke="#5e3d17" stroke-width="1.2"/>
+       <path d="M10 12 Q16 9 22 12 L20 8 Q16 6 12 8 Z" fill="#c38c42" stroke="#5e3d17" stroke-width="1.2"/>
+       <path d="M10.5 12.5 h11" stroke="#e3bb4f" stroke-width="1.6"/><circle cx="16" cy="20" r="3.4" fill="#e3bb4f" stroke="#a8801f"/>`;
+  const label = v === 'guerriero' ? 'signore guerriero' : 'signore mercante';
+  return `<svg class="voc-ico voc-${v}" viewBox="0 0 32 32" role="img" aria-label="${label}"><title>${label}</title>${body}</svg>`;
+}

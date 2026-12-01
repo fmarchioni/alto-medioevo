@@ -49,6 +49,36 @@ export const vocazioneOf = (p: Player | undefined): Vocazione | undefined => p?.
 const SUL_MARE = new Set(['Ravenna', 'Roma', 'Neapolis', 'Barium', 'Panormus']);
 export const vocazioneDelFeudo = (feudo: number): Vocazione => (SUL_MARE.has(FEUDI[feudo] ?? '') ? 'mercante' : 'guerriero');
 
+/**
+ * All'inizio della partita, la vocazione di chi non l'ha scelta. Chi l'ha lasciata "secondo il feudo" prende quella del
+ * suo feudo (i porti commerciano). Chi l'ha lasciata "a sorte" (`vocazioneSorte`) la riceve per bilanciare il gioco:
+ * in tutto metà mercanti e metà guerrieri, o quanto più vicino lo consentono gli altri; con i signori dispari, il signore
+ * in più va dalla parte dei feudi. Anche loro partono dalla vocazione del feudo, e cambia solo chi serve, a sorte.
+ */
+export function bilanciaVocazioni(players: Player[], rnd: () => number = Math.random): void {
+  for (const p of players) if (!p.vocazione && !p.vocazioneSorte) p.vocazione = vocazioneDelFeudo(p.feudo);
+  const sorte = players.filter(p => p.vocazioneSorte);
+  for (const p of sorte) {
+    p.vocazione = vocazioneDelFeudo(p.feudo);
+    delete p.vocazioneSorte;
+  }
+  if (!sorte.length) return;
+  const n = players.length, natM = players.filter(p => p.vocazione === 'mercante').length;
+  const fissiM = natM - sorte.filter(p => p.vocazione === 'mercante').length;
+  // quanti mercanti in tutto: metà (con i dispari, il più vicino alla vocazione dei feudi), entro ciò che è possibile
+  const giu = Math.floor(n / 2), su = Math.ceil(n / 2);
+  const meta = Math.abs(natM - giu) <= Math.abs(natM - su) ? giu : su;
+  let diff = Math.max(fissiM, Math.min(fissiM + sorte.length, meta)) - natM;
+  // cambia chi serve, a sorte
+  const da: Vocazione = diff > 0 ? 'guerriero' : 'mercante';
+  const candidati = sorte.filter(p => p.vocazione === da).map(p => ({ p, r: rnd() })).sort((x, y) => x.r - y.r);
+  for (const { p } of candidati) {
+    if (!diff) break;
+    p.vocazione = da === 'guerriero' ? 'mercante' : 'guerriero';
+    diff += diff > 0 ? -1 : 1;
+  }
+}
+
 export type Divieto = 'fiera' | 'imprese' | 'marcia' | 'catapulte' | 'condotte';
 
 /** Che cosa la vocazione del signore vieta (null: si può). Fuori dalle vocazioni non vieta nulla. */

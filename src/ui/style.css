@@ -761,6 +761,9 @@ b, strong { color: var(--gold); }
 .war-table small { font-size: 10px; }
 .feudo-cell { display: flex; align-items: center; gap: 8px; }
 .feudo-cell .stemma { width: 26px; height: 31px; flex: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+/* la vocazione accanto allo stemma: spade del guerriero, borsa del mercante */
+.voc-ico { width: 20px; height: 20px; flex: none; margin-left: -4px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.bt-lato .voc-ico { width: 30px; height: 30px; margin: 0 -4px; }
 .rings { display: inline-flex; gap: 4px; vertical-align: middle; }
 .ring { width: 14px; height: 14px; border: 2px solid var(--line); border-radius: 2px; }
 .ring.on { background: var(--gold); border-color: var(--gold); }

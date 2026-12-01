@@ -155,6 +155,34 @@ export interface FieraState extends MerciState {
 /** Il vincitore `da` offre al parente `a` metà del contratto `impegno`. */
 export interface Divisione { impegno: number; da: number; a: number; q: number }
 
+/**
+ * Voci di mercato (con la riforma delle gabelle): i mercanti della città seguono gli affari del signore con le piazze, e
+ * ne tengono conto quando pagano il commerzio. Punti di tolleranza che si sommano a quelli del grano venduto, per
+ * l'anno: positivi rendono le stesse gabelle più leggere, negativi più pesanti. Il consigliere di corte non li conosce.
+ */
+export const VOCI_MERCANTI = {
+  /** il primo contratto vinto alla fiera, e ciascuno dei seguenti */
+  vinto: 10,
+  vintoAltro: 5,
+  vintoMax: 20,
+  /** alla fiera (con la quota pagata) senza vincere nulla */
+  nulla: -10,
+  /** carovana arrivata intera e puntuale; in ritardo o con merce perduta */
+  consegna: 10,
+  incidente: -5,
+  /** merce promessa e non spedita (penale) */
+  mancato: -10,
+  /** vino annacquato o console comprato, scoperti */
+  scandalo: -15,
+} as const;
+
+/** Aggiunge una voce di mercato per il signore i (solo con la riforma delle gabelle). */
+export function voceMercanti(g: Game, i: number, punti: number): void {
+  const p = g.state.players[i];
+  if (p.fiducia === undefined || !punti) return;
+  p.vociMercanti = (p.vociMercanti ?? 0) + punti;
+}
+
 /** Il signore è escluso dalla fiera dell'anno q. */
 export const excluded = (st: FieraState, i: number, q: number) => (st.esclusi?.[i] ?? -1) >= q;
 const exclude = (st: FieraState, players: number, i: number, until: number) => {
@@ -336,6 +364,7 @@ export function resolveFair(c: FairCtx, nextId: () => number): Impegno[] {
         exclude(st, ps.length, bribe.player, fino);
         c.tell(bribe.player, { k: 'consoleScoperto', c: k, prestigio: c.prestige(bribe.player, PRESTIGIO_FIERA.console), fino });
         c.note(bribe.player, 'consoleCaught', { fino: 900 + fino });
+        voceMercanti(g, bribe.player, VOCI_MERCANTI.scandalo);
         bids = bids.filter(b => b.player !== bribe.player);
       } else {
         fixed = { player: bribe.player, contract: k.id, price: k.base };
@@ -374,6 +403,12 @@ export function resolveFair(c: FairCtx, nextId: () => number): Impegno[] {
     for (const b of bids) if (!wins.includes(b) && !refused.has(b)) c.tell(b.player, { k: 'fieraPersa', c: k, price: b.price, winner: wins[0].player, soci: soci.slice(1), winPrice: wins[0].price });
   }
   st.impegni.push(...out);
+  // le voci della fiera: chi ha vinto qualcosa e chi, entrato alla fiera, torna a mani vuote
+  f.quote.forEach((quota, i) => {
+    if (quota < 0 || ps[i].caduto !== undefined) return;
+    const vinti = out.filter(x => x.player === i).length;
+    voceMercanti(g, i, vinti ? Math.min(VOCI_MERCANTI.vintoMax, VOCI_MERCANTI.vinto + (vinti - 1) * VOCI_MERCANTI.vintoAltro) : VOCI_MERCANTI.nulla);
+  });
   st.fiera = undefined;
   return out;
 }
@@ -499,6 +534,7 @@ function shortfall(c: FairCtx, imp: Impegno, manca: number, delta: number): void
   const prestigio = c.prestige(me, delta);
   c.tell(me, { k: 'fieraMancata', c: imp.c, manca, penale, prestigio });
   c.note(me, 'fairFail', { good: MERCI.indexOf(imp.c.good), manca, penale });
+  voceMercanti(c.g, me, VOCI_MERCANTI.mancato);
 }
 
 /**
@@ -575,6 +611,7 @@ export function arrivals(c: FairCtx): void {
       exclude(st, g.state.players.length, me, fino);
       c.tell(me, { k: 'vinoScoperto', c: imp.c, multa, prestigio: c.prestige(me, PRESTIGIO_FIERA.annacquato), fino });
       c.note(me, 'wineCaught', { multa, fino: 900 + fino });
+      voceMercanti(g, me, VOCI_MERCANTI.scandalo);
       continue;
     }
     const arrived = s.qty - s.perse, ritardo = late(s);
@@ -586,5 +623,7 @@ export function arrivals(c: FairCtx): void {
     const prestigio = delta ? c.prestige(me, delta) : 0;
     c.tell(me, { k: 'fieraPagata', c: imp.c, qty: s.qty, perse: s.perse, gain, ritardo, ...(s.evento ? { evento: s.evento } : {}), prestigio, ...(pedaggio ? { pedaggio } : {}) });
     c.note(me, 'fairPaid', { good: MERCI.indexOf(imp.c.good), qty: arrived, gain, piazza: PIAZZE.findIndex(x => x.id === imp.c.piazza) });
+    // il contratto chiuso: bene se è arrivato tutto e in tempo, male se la carovana ha avuto qualche guaio
+    voceMercanti(g, me, s.perse || ritardo ? VOCI_MERCANTI.incidente : VOCI_MERCANTI.consegna);
   }
 }

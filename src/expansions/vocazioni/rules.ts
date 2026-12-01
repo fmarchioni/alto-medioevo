@@ -13,7 +13,8 @@ import type { BeneCasata, BeniCasata } from '../../domain/prestiti';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState } from '../../domain/types';
 import type { VoceMigrazione } from '../../domain/migrazioni';
-import { SPADE_ID, VIE_ID, VOCAZIONI_ID, vocazioneDelFeudo, type VocazioniExt, type Vocazione } from '../../domain/vocazioni';
+import { Mulberry32 } from '../../domain/rng';
+import { bilanciaVocazioni, SPADE_ID, VIE_ID, VOCAZIONI_ID, vocazioneDelFeudo, type VocazioniExt, type Vocazione } from '../../domain/vocazioni';
 import { casaMadre } from '../../domain/dinastia';
 import { rules as vie } from '../vie-mercanti/rules';
 import { rules as spade } from '../spade-castelli/rules';
@@ -103,8 +104,12 @@ export const rules: ExpansionRules = {
   signori: SUBS.some(s => REGOLE[s].signori),
 
   init(state) {
-    // chi non ha scelto (il computer, o "a sorte") prende la vocazione del suo feudo: i porti commerciano
-    for (const p of state.players) p.vocazione ??= vocazioneDelFeudo(p.feudo);
+    // chi non ha scelto: secondo il feudo, o "a sorte" per avere metà mercanti e metà guerrieri. La sorte viene dai feudi
+    // assegnati (e dai nomi): ricaricando la stessa partita non cambia
+    let h = 2166136261;
+    for (const p of state.players) for (const c of `${p.feudo}|${p.name}|`) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+    const r = new Mulberry32(h);
+    bilanciaVocazioni(state.players, () => r.next());
     return Object.fromEntries(SUBS.map(s => [s, REGOLE[s].init(state)])) as unknown as VocazioniExt;
   },
 

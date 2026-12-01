@@ -47,8 +47,11 @@ export interface NewPlayer {
   bot?: BotLevel;
   /** vocazione del signore del computer (assente: a sorte) */
   strategia?: Strategia;
-  /** Dinastia a vocazioni: mercante o guerriero (assente: secondo il feudo, vedi vocazioneDelFeudo) */
-  vocazione?: import('./vocazioni').Vocazione;
+  /**
+   * Dinastia a vocazioni: mercante o guerriero (assente: secondo il feudo, vedi vocazioneDelFeudo); 'sorte': la decide
+   * il gioco, per avere metà mercanti e metà guerrieri (vedi bilanciaVocazioni)
+   */
+  vocazione?: import('./vocazioni').Vocazione | 'sorte';
 }
 
 
@@ -62,7 +65,7 @@ export function createPlayer(np: NewPlayer, feudo: number): Player {
     feudo,
     gender: np.gender,
     ...(np.bot ? { bot: np.bot } : {}),
-    ...(np.vocazione ? { vocazione: np.vocazione } : {}),
+    ...(np.vocazione === 'sorte' ? { vocazioneSorte: true as const } : np.vocazione ? { vocazione: np.vocazione } : {}),
     title: np.gender,
     scudi: 1000,
     servi: 1000,
@@ -806,8 +809,11 @@ export class Game {
       delete sc.nutrito;
       delete sc.venduto;
       delete sc.domandaAnno;
+      delete sc.inizio;
       return;
     }
+    // quel che il consigliere sa: popolo e mercanti come li ha lasciati l'anno scorso
+    sc.inizio = { umore: umoreOf(p), fiducia: p.fiducia, capriccioU: p.capriccioU ?? 0, capriccioF: p.capriccioF ?? 0 };
     // il capriccio di popolo e mercanti cambia all'inizio dell'anno: il sensale lo sente già alle rendite
     p.capriccioU = stepCapriccio(p.capriccioU, this.rng.next());
     p.capriccioF = stepCapriccio(p.capriccioF, this.rng.next());
@@ -1195,7 +1201,8 @@ export class Game {
     const sc = this.state.scalars, domanda = sc.domandaAnno ?? sc.domanda;
     const drift = () => Math.round((this.rng.next() * 2 - 1) * MOOD_DRIFT);
     p.umore = nextUmore(p, tolleranzaServi(sc.nutrito ?? 0, domanda), drift());
-    p.fiducia = nextFiducia(p, tolleranzaMercanti(sc.venduto ?? 0, domanda), drift());
+    p.fiducia = nextFiducia(p, tolleranzaMercanti(sc.venduto ?? 0, domanda, p.vociMercanti), drift());
+    delete p.vociMercanti;
     const liv = livelloOf(p.fiducia);
     if (p.mercato > 1 && this.rng.next() < LEAVE_CHANCE[liv]) {
       p.mercato -= 1;

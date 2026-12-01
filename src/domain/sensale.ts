@@ -6,7 +6,7 @@
  * e macina) e per i mercanti (commerzio). Il più caro sbaglia di meno.
  */
 import {
-  fiduciaOf, fiduciaTarget, LIVELLO_MIN, MOOD_DRIFT, nextFiducia, nextUmore, tolleranzaMercanti, tolleranzaServi, umoreTarget,
+  fiduciaOf, fiduciaTarget, LIVELLO_MIN, umoreOf, MOOD_DRIFT, nextFiducia, nextUmore, tolleranzaMercanti, tolleranzaServi, umoreTarget,
 } from './gabelle';
 import { rankOf } from './rank';
 import { RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
@@ -33,6 +33,12 @@ export interface SensaleHire {
   who: SensaleId;
   errU: number;
   errF: number;
+  /**
+   * Il giudizio lo dà il consigliere di corte (src/domain/consigliere.ts), che sta a palazzo e non in piazza: sa come
+   * stavano popolo e mercanti a inizio anno, non che cosa è successo durante l'anno. 'anno': sente anche gli umori di
+   * piazza di quest'anno (il capriccio, Ser Liutprando); 'passato': solo quelli dell'anno scorso (Maestro Gerberto).
+   */
+  palazzo?: 'anno' | 'passato';
 }
 
 /** Il sensale serve solo con la riforma delle gabelle (umore e fiducia nascosti) e con l'opzione. */
@@ -82,6 +88,7 @@ export type Giudizio = 'bassa' | 'equa' | 'iniqua';
  * Margine oltre il quale le gabelle sono "basse": anche se il sensale sbaglia
  * per eccesso del massimo e la deriva casuale dell'anno va tutta in peggio,
  * popolo e mercanti restano almeno contenti. Rivolte e fughe sono impossibili.
+ * (Vale per il sensale di piazza; il consigliere, che non sa l'anno, può sbagliare di più.)
  */
 export const sensaleSafe = (who: SensaleId) => SENSALI[who].err + MOOD_DRIFT;
 
@@ -95,7 +102,43 @@ export interface Verdetto {
 }
 
 /**
- * Giudizio del sensale sulle gabelle in bozza: guarda dove porteranno popolo
+ * Quel che chi giudica crede di sapere su popolo e mercanti, scarto compreso: dove tendono con certe gabelle (meta) e
+ * dove saranno l'anno prossimo.
+ *
+ * - Il sensale di piazza sa tutto: umore di oggi, capriccio dell'anno, grano dato e venduto quest'anno.
+ * - Il consigliere di corte conosce popolo e mercanti come erano a inizio anno, e non tiene conto di quel che è successo
+ *   poi (grano dato o negato, feste, reliquie, leve): quello lo deve stimare il signore. Ser Liutprando sente il
+ *   capriccio di quest'anno; Maestro Gerberto quello dell'anno scorso.
+ */
+interface Stima {
+  u0: number;
+  f0: number;
+  metaU: (b: number, m: number) => number;
+  metaF: (c: number) => number;
+  nextU: (b: number, m: number) => number;
+  nextF: (c: number) => number;
+}
+function stima(g: Game, s: SensaleHire): Stima {
+  const p = g.player, sc = g.state.scalars;
+  const domanda = sc.domandaAnno ?? sc.domanda;
+  const ini = s.palazzo ? sc.inizio : undefined;
+  const tu = ini ? 0 : tolleranzaServi(sc.nutrito ?? 0, domanda), tf = ini ? 0 : tolleranzaMercanti(sc.venduto ?? 0, domanda, p.vociMercanti);
+  const u0 = ini ? ini.umore : umoreOf(p), f0 = ini ? ini.fiducia : fiduciaOf(p);
+  const capU = ini && s.palazzo === 'passato' ? ini.capriccioU : (p.capriccioU ?? 0);
+  const capF = ini && s.palazzo === 'passato' ? ini.capriccioF : (p.capriccioF ?? 0);
+  const q = { ...p, umore: u0, fiducia: f0 };
+  return {
+    u0,
+    f0,
+    metaU: (b, m) => Math.round(umoreTarget(b, m, tu) + capU + s.errU),
+    metaF: c => Math.round(fiduciaTarget(c, tf) + capF + s.errF),
+    nextU: (b, m) => nextUmore({ ...q, rateBevere: b, rateMacina: m, capriccioU: capU }, tu) + s.errU,
+    nextF: c => nextFiducia({ ...q, rateCommerzio: c, capriccioF: capF }, tf) + s.errF,
+  };
+}
+
+/**
+ * Giudizio sulle gabelle in bozza: guarda dove porteranno popolo
  * (bevere e macina) e mercanti (commerzio) se restano così, non dove saranno
  * l'anno prossimo. Umore e fiducia si muovono piano verso quel punto: con il
  * popolo infuriato nemmeno le gabelle a zero lo rendono contento in un anno, e
@@ -107,61 +150,50 @@ export interface Verdetto {
  *
  * A parte, l'avviso "ancora": secondo la sua stima l'anno prossimo saranno
  * ancora vicini o sotto "buono" (rivolte e fughe possibili), qualunque sia il
- * giudizio. Tiene conto del grano dato e venduto quest'anno.
+ * giudizio. Il sensale tiene conto del grano dato e venduto quest'anno; il consigliere no.
  */
 export function sensaleVerdict(g: Game, r: { bevere: number; macina: number; commerzio: number }): Verdetto | null {
   const s = hireOf(g, g.state.current);
-  const p = g.player, sc = g.state.scalars;
   if (!s || !sensaleUseful(g)) return null;
-  const q = { ...p, rateBevere: r.bevere, rateMacina: r.macina, rateCommerzio: r.commerzio };
-  const domanda = sc.domandaAnno ?? sc.domanda;
-  const tu = tolleranzaServi(sc.nutrito ?? 0, domanda), tf = tolleranzaMercanti(sc.venduto ?? 0, domanda);
+  const e = stima(g, s);
   const safe = sensaleSafe(s.who), buono = LIVELLO_MIN.buono;
+  const clamp = (v: number) => Math.min(100, Math.max(0, v));
   const judge = (v: number): Giudizio => (v >= buono + safe ? 'bassa' : v >= buono ? 'equa' : 'iniqua');
-  // dove tendono, con queste gabelle (e il capriccio che il sensale sente in piazza)
-  const meta = (t: number, capriccio = 0, err = 0) => Math.min(100, Math.max(0, Math.round(t + capriccio + err)));
-  const mu = meta(umoreTarget(r.bevere, r.macina, tu), p.capriccioU, s.errU);
-  const mf = meta(fiduciaTarget(r.commerzio, tf), p.capriccioF, s.errF);
-  // e l'anno prossimo
-  const u = nextUmore(q, tu) + s.errU;
-  const f = nextFiducia({ ...q, fiducia: fiduciaOf(p) }, tf) + s.errF;
-  return { popolo: judge(mu), mercanti: judge(mf), popoloAncora: u < buono + safe, mercantiAncora: f < buono + safe };
+  return {
+    popolo: judge(clamp(e.metaU(r.bevere, r.macina))),
+    mercanti: judge(clamp(e.metaF(r.commerzio))),
+    popoloAncora: e.nextU(r.bevere, r.macina) < buono + safe,
+    mercantiAncora: e.nextF(r.commerzio) < buono + safe,
+  };
 }
 
-// ---------------------------------------------------------------- il consiglio del sensale
+// ---------------------------------------------------------------- il consiglio
 
-/** Le gabelle che il sensale consiglia: le più alte che giudica eque, e quelle per far risalire in fretta l'umore. */
+/**
+ * I tre consigli sulle gabelle:
+ * - mantenere: popolo e mercanti restano dove sono (al loro livello se contenti; se scontenti, non peggiorano);
+ * - ideali: più rendita entro i limiti: a lungo andare restano almeno "buono" (se un gruppo è già scontento, per
+ *   lui non si va oltre il mantenere);
+ * - rapide: per migliorare l'umore: i contenti salgono a "ottimo", gli scontenti tornano a "buono" già l'anno prossimo
+ *   (o tutto a zero se nemmeno così basta). Null se sono già tutti "ottimo".
+ * Il signore ci aggiunge del suo, se sa che l'anno è andato meglio o peggio di quel che il consigliere crede.
+ */
 export interface Consiglio {
+  mantenere: Rates;
   ideali: Rates;
-  /** gabelle più miti per tornare contenti già l'anno prossimo (null se non serve) */
   rapide: Rates | null;
-  /** chi è scontento: il popolo, i mercanti o entrambi */
+  /** chi è scontento (sotto "buono"): il popolo, i mercanti o entrambi */
   popolo: boolean;
   mercanti: boolean;
 }
 
-/**
- * Il consiglio del sensale, con la sua stima (scarto compreso), per l'anno.
- *
- * - Ideali: la rendita più alta con gabelle che a lungo andare lasciano popolo
- *   e mercanti almeno "buono" (né bassa né iniqua: il confine dell'equa). Fra
- *   bevere e macina pesa il frutto di ogni punto sull'umore: la macina ne costa metà.
- * - Rapide, se l'umore o la fiducia sono bassi: le gabelle più alte con cui,
- *   secondo lui, l'anno prossimo popolo o mercanti tornano già a "buono"; se
- *   nemmeno a zero basta, tutte a zero, per risalire il più in fretta possibile.
- */
 export function sensaleConsiglio(g: Game): Consiglio | null {
   const s = hireOf(g, g.state.current);
   const p = g.player, sc = g.state.scalars;
   if (!s || !sensaleUseful(g)) return null;
-  const domanda = sc.domandaAnno ?? sc.domanda;
-  const tu = tolleranzaServi(sc.nutrito ?? 0, domanda), tf = tolleranzaMercanti(sc.venduto ?? 0, domanda);
-  const buono = LIVELLO_MIN.buono, safe = sensaleSafe(s.who);
+  const e = stima(g, s);
+  const buono = LIVELLO_MIN.buono, ottimo = LIVELLO_MIN.ottimo;
   const y = yieldPerPoint(p, sc);
-  const metaU = (b: number, m: number) => Math.round(umoreTarget(b, m, tu) + (p.capriccioU ?? 0) + s.errU);
-  const metaF = (c: number) => Math.round(fiduciaTarget(c, tf) + (p.capriccioF ?? 0) + s.errF);
-  const nextU = (b: number, m: number) => nextUmore({ ...p, rateBevere: b, rateMacina: m }, tu) + s.errU;
-  const nextF = (c: number) => nextFiducia({ ...p, fiducia: fiduciaOf(p), rateCommerzio: c }, tf) + s.errF;
   /** bevere e macina più fruttuosi che rispettano `ok` (l'umore cala con entrambi: per ogni bevere, la macina più alta) */
   const popolo = (ok: (b: number, m: number) => boolean) => {
     let best = { bevere: 0, macina: 0 }, top = -1;
@@ -183,18 +215,26 @@ export function sensaleConsiglio(g: Game): Consiglio | null {
     const over = r.bevere + r.macina + r.commerzio - RATE_SUM_CAP;
     return over > 0 ? { ...r, macina: Math.max(0, r.macina - over) } : r;
   };
-  const ideali = cap({ ...popolo((b, m) => metaU(b, m) >= buono), commerzio: commerzio(c => metaF(c) >= buono) });
-  const tristeU = nextU(ideali.bevere, ideali.macina) < buono + safe;
-  const tristeF = nextF(ideali.commerzio) < buono + safe;
-  // per risalire: contenti già l'anno prossimo, o tutto a zero se non basta
-  const pr = tristeU ? popolo((b, m) => nextU(b, m) >= buono && metaU(b, m) >= buono) : ideali;
-  const cr = tristeF ? commerzio(c => nextF(c) >= buono && metaF(c) >= buono) : ideali.commerzio;
-  const rapide = cap({ bevere: pr.bevere, macina: pr.macina, commerzio: cr });
-  const diverse = rapide.bevere !== ideali.bevere || rapide.macina !== ideali.macina || rapide.commerzio !== ideali.commerzio;
+  const tristeU = e.u0 < buono, tristeF = e.f0 < buono;
+  // mantenere: i contenti al loro livello, gli scontenti senza peggiorare
+  const soglia = (v: number) => (v >= ottimo ? ottimo : v >= buono ? buono : v);
+  const pMant = popolo((b, m) => e.metaU(b, m) >= soglia(e.u0));
+  const cMant = commerzio(c => e.metaF(c) >= soglia(e.f0));
+  // più rendita: almeno "buono" a lungo andare; agli scontenti non si chiede di più
+  const pRend = tristeU ? pMant : popolo((b, m) => e.metaU(b, m) >= buono);
+  const cRend = tristeF ? cMant : commerzio(c => e.metaF(c) >= buono);
+  // migliorare: gli scontenti contenti già l'anno prossimo, i contenti fino a "ottimo"
+  const pMigl = tristeU
+    ? popolo((b, m) => e.nextU(b, m) >= buono && e.metaU(b, m) >= buono)
+    : e.u0 >= ottimo ? null : popolo((b, m) => e.metaU(b, m) >= ottimo);
+  const cMigl = tristeF
+    ? commerzio(c => e.nextF(c) >= buono && e.metaF(c) >= buono)
+    : e.f0 >= ottimo ? null : commerzio(c => e.metaF(c) >= ottimo);
   return {
-    ideali,
-    rapide: diverse ? rapide : null,
-    popolo: diverse && (rapide.bevere !== ideali.bevere || rapide.macina !== ideali.macina),
-    mercanti: diverse && rapide.commerzio !== ideali.commerzio,
+    mantenere: cap({ ...pMant, commerzio: cMant }),
+    ideali: cap({ ...pRend, commerzio: cRend }),
+    rapide: pMigl || cMigl !== null ? cap({ ...(pMigl ?? pMant), commerzio: cMigl ?? cMant }) : null,
+    popolo: tristeU,
+    mercanti: tristeF,
   };
 }

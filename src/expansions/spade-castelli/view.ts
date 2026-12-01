@@ -15,7 +15,7 @@ import { dispaccioCasata } from '../../ui/prestiti';
 import { piuForte } from '../../ui/stacchi';
 import { pick, speechBox, type Speaker } from '../../ui/speaker';
 import { illustrationUrl } from '../../ui/citta/assets';
-import { stemma } from '../../ui/stemmi';
+import { iconaVocazione, stemma } from '../../ui/stemmi';
 import type { ExpansionView, ExtActionResult, ExtCard, ExtUi, YearScene } from '../types';
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
@@ -42,7 +42,7 @@ const who = (p: Player) => `${esc(p.name)} da ${FEUDI[p.feudo]}`;
 const h = (p: Player) => (p.gender === 1 ? 'Messere' : 'Madonna');
 const plural = (k: number, one: string, many: string) => `${n(k)} ${k === 1 ? one : many}`;
 /** Nelle tabelle di guerra e trattati: lo stemma della città a sinistra del signore. */
-const feudoCell = (p: Player, extra = '') => `<span class="feudo-cell">${stemma(p.feudo, FEUDI[p.feudo])}<span>${who(p)}${extra}</span></span>`;
+const feudoCell = (p: Player, extra = '') => `<span class="feudo-cell">${stemma(p.feudo, FEUDI[p.feudo])}${iconaVocazione(p.vocazione)}<span>${who(p)}${extra}</span></span>`;
 
 // ---------------------------------------------------------------- grafica
 
@@ -328,7 +328,7 @@ export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
   // la vignetta dipinta anche nella vista classica: la battaglia è il momento forte dell'anno (battleScene resta il disegno C64)
   const figura = `<figure class="comic illustrata battaglia"><img class="comic-art" src="${illustrationUrl(battleArt(w))}" alt="${esc(title)}" width="1000" height="667"></figure>`;
   const lato = (p: Player, ruolo: string, forze: string, vince: boolean) => `<div class="bt-lato ${vince ? 'vince' : 'perde'}">
-      ${stemma(p.feudo, FEUDI[p.feudo])}
+      ${stemma(p.feudo, FEUDI[p.feudo])}${iconaVocazione(p.vocazione)}
       <div><b>${titleName(p.title)} ${esc(p.name)}</b><small>${ruolo} · ${FEUDI[p.feudo]}</small><small>${forze}</small></div>
       <span class="bt-timbro">${vince ? (p === A && w.fell ? 'conquista' : 'vince') : 'perde'}</span>
     </div>`;
