@@ -21,13 +21,14 @@ import { EXPANSIONS, findExpansion } from '../expansions';
 import { VOCAZIONI_ID, type Vocazione } from '../domain/vocazioni';
 import { serviLiberi } from '../domain/citta';
 import { annunciaTurno } from './turno';
+import { renderBenvenuto } from './benvenuto';
 import { dinastiaAside, renderDinastiaEnd, renderObiettivi, renderSuccessione, type Obiettivo } from './dinastia';
 import { nozzeDecision, renderCasata, type CasataUi } from './casata';
 import { esitoRichiestaText, prestitoDecision } from './prestiti';
 import { PRESTITO_ANNI, quantoBene, type BeneCasata } from '../domain/prestiti';
 import { notaioNotice } from './notaio';
 import { sposabili, type Sposo } from '../domain/famiglia';
-import type { Expansion, ExtCard, ExtUi } from '../expansions/types';
+import type { Expansion, ExtCard, ExtUi, YearScene } from '../expansions/types';
 import { DEED_MS, makeDeed, renderDeed, type Deed } from './deed';
 import { renderConfirm, renderDecision, renderNotice, type DebtConfirm, type Notice } from './notice';
 import { seizedNotice } from './pignoramenti';
@@ -56,7 +57,7 @@ import { aggiornaVolumeMusica, cambiaMusica, lasciaStacco, modalitaMusica, music
 import { effettoDi } from './effetti';
 import { impostaVolumeMusica, impostaVolumeSuoni, preparaSuoni, suonaEffetto, volumeMusica, volumeSuoni } from './suoni';
 import { staccoDi } from './stacchi';
-import { coronaNotice, famigliaNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
+import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
 import { comicText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, presets, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { maxQty, preview, renderExtCards, renderFeedingOutcome, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
@@ -102,7 +103,7 @@ interface UiState {
   yearSnap: YearSnapshot | null;
   interlude: Interlude | null;
   /** scene di fine anno dell'espansione (le battaglie), mostrate prima del riepilogo */
-  scenes: { year: number; list: { title: string; html: string }[]; i: number } | null;
+  scenes: { year: number; list: YearScene[]; i: number } | null;
   /** schermata iniziale: il mercante chiede se serve l'insegnamento, poi la scelta dei signori */
   screen: 'welcome' | 'setup';
   welcome: string;
@@ -125,6 +126,10 @@ interface UiState {
   seizedKey?: string;
   /** turno già annunciato con lo stemma ("È il turno di…") */
   turnoKey?: string;
+  /** la scheda della città (src/ui/benvenuto.ts) aperta per il signore di questo indice, al suo primo turno */
+  benvenuto: number | null;
+  /** signori (indice) che hanno già visto la scheda della loro città */
+  benvenutoVisti: Set<number>;
   /** turno in cui si è già mostrata l'investitura (o la corona) */
   titleKey?: string;
   coronaKey?: string;
@@ -192,6 +197,8 @@ export interface MountOptions {
   rngKind?: RngKind;
   /** false: partite senza fatti del reame (test che non li riguardano) */
   fatti?: boolean;
+  /** false: niente scheda della città al primo turno (test che non la riguardano) */
+  benvenuto?: boolean;
 }
 
 /** Note accanto alle gabelle: il giudizio del sensale e quelle di un'espansione. */
@@ -230,6 +237,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     deedCount: 0,
     notice: null,
     confirm: null,
+    benvenuto: null,
+    benvenutoVisti: new Set(),
     realmText: { key: '', text: '' },
     ombra: null,
   };
@@ -319,9 +328,24 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // una scelta dell'espansione (es. una proposta di pace) si mostra solo sulla pagina del turno, non sotto sipari e cronache
     const onTurn = g && !g.player.bot && !overlay && !ui.realmReview && ui.chronicleYear === null && g.state.phase.kind !== 'fine';
     // l'annuncio del turno, con lo stemma della città: una volta per turno, quando il signore umano ha davanti la sua pagina
+    // al primo anno ogni signore umano "pesca" la sua città: la scheda prende il posto dell'annuncio del turno
+    if (onTurn && opts.benvenuto !== false && g.state.q === 0 && !ui.benvenutoVisti.has(g.state.current)) {
+      ui.benvenutoVisti.add(g.state.current);
+      ui.benvenuto = g.state.current;
+      ui.turnoKey = turnKey(g);
+    }
     if (onTurn && ui.turnoKey !== turnKey(g)) {
       ui.turnoKey = turnKey(g);
       annunciaTurno(g.player);
+    }
+    // Dinastia: i lutti e le nascite di quest'anno (decisi a inizio turno) si vedono subito, non solo nel giornale, e prima
+    // di ogni altro avviso (il notaio che dice che il vedovo è di nuovo da sposare viene dopo il lutto); in qualunque
+    // fase si apra il turno (un fatto del reame, un imprevisto), non solo nella Delibera
+    if (onTurn && g.state.dinastia && !ui.notice && !ui.confirm && ui.benvenuto === null && ui.famigliaKey !== turnKey(g)) {
+      ui.famigliaKey = turnKey(g);
+      const fam = (g.state.chronicle ?? []).filter(e => e.year === g.year && e.player === g.state.current).map(e => e.fact)
+        .filter((f): f is Extract<ChronicleFact, { t: 'famiglia' }> => f.t === 'famiglia' && (f.k === 'lutto' || f.k === 'nascita'));
+      if (fam.length) ui.notice = famigliaNotice(g.player, fam);
     }
     // pignoramento di fine anno: la pergamena arriva al signore all'inizio del suo turno seguente, una volta sola
     if (onTurn && g.state.phase.kind === 'commercio' && ui.seizedKey !== turnKey(g)) {
@@ -342,13 +366,6 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const a = g.prossimoAnnuncio();
         if (a) ui.notice = coronaNotice(g, a);
       }
-      // Dinastia: i lutti e le nascite di quest'anno (decisi a inizio turno) si vedono subito, non solo nel giornale
-      if (!ui.notice && ui.famigliaKey !== turnKey(g)) {
-        ui.famigliaKey = turnKey(g);
-        const fam = (g.state.chronicle ?? []).filter(e => e.year === g.year && e.player === g.state.current).map(e => e.fact)
-          .filter((f): f is Extract<ChronicleFact, { t: 'famiglia' }> => f.t === 'famiglia' && (f.k === 'lutto' || f.k === 'nascita'));
-        if (fam.length) ui.notice = famigliaNotice(g.player, fam);
-      }
     }
     // dispendimenti: l'ultima occasione per qualcosa che l'espansione ricorda (es. la merce da spedire)
     if (onTurn && g.state.phase.kind === 'investimenti' && ui.reminderKey !== turnKey(g)) {
@@ -356,13 +373,23 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       const r = exp?.view.reminder?.(g) ?? null;
       if (r && !ui.notice) ui.notice = r;
     }
+    // Dinastia: le nozze della casata si vedono subito, con la vignetta e la musica; chi aveva proposto a un altro
+    // giocatore le vede all'inizio del suo turno seguente
+    if (onTurn && g.state.dinastia && !ui.notice && !ui.confirm && ui.benvenuto === null) {
+      // (solo le nozze recenti: nei salvataggi di prima le vecchie non hanno il segno "vista")
+      const f = (g.state.chronicle ?? []).find(x => x.player === g.state.current && x.year >= g.year - 1 && x.fact.t === 'famiglia' && x.fact.k === 'nozze' && !x.fact.vista)?.fact;
+      if (f?.t === 'famiglia') {
+        f.vista = true;
+        ui.notice = nozzeNotice(g.state, g.state.current, f);
+      }
+    }
     // Dinastia: il notaio di corte spiega una regola la prima volta che conta (una volta sola)
     if (onTurn && g.state.dinastia && !ui.notice && !ui.confirm) {
       const a = g.prossimoAvviso();
       if (a) ui.notice = notaioNotice(a, g);
     }
     const decision = onTurn ? nozzeDecision(g) ?? prestitoDecision(g) ?? exp?.view.decision?.(g) ?? null : null;
-    const modal = !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.notice ? renderNotice(ui.notice) : decision ? renderDecision(decision) : '';
+    const modal = !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto) : ui.notice ? renderNotice(ui.notice) : decision ? renderDecision(decision) : '';
     // vista moderna: colonna e finestra scorrono per conto loro; il ridisegno non deve riportarle in cima finché la schermata è la stessa
     const screen = moderna && g ? [turnKey(g), g.state.phase.kind, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
     const scrolled = ['.m-col', '.m-window'].map(sel => (screen && screen === lastScreen ? root.querySelector(sel)?.scrollTop ?? 0 : 0));
@@ -373,8 +400,15 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const umano = g?.state.players.find(p => !p.bot) ?? g?.state.players[0];
     modalitaMusica(g?.state.expansion === VOCAZIONI_ID ? (umano?.vocazione === 'guerriero' ? 'spade-castelli' : 'vie-mercanti') : g?.state.expansion ?? 'base');
     // la traccia breve del momento (un imprevisto, un lutto, la corona...) sopra la musica di base
-    if (g && (onTurn || g.state.phase.kind === 'fine') && !ui.tutorial && !ui.interlude && ui.chronicleYear === null) {
-      const s = staccoDi(g, ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen ? null : exp?.view.musicaDispacci?.(g) ?? null);
+    const scena = !ui.tutorial && ui.chronicleYear === null && ui.scenes ? ui.scenes.list[ui.scenes.i] : null;
+    if (scena && ui.scenes) {
+      // le scene di fine anno (le battaglie): la musica e l'effetto partono appena compaiono
+      const key = `scena-${ui.scenes.year}-${ui.scenes.i}`;
+      if (scena.musica) suonaStacco(scena.musica, key);
+      else lasciaStacco();
+      if (scena.effetto) suonaEffetto(scena.effetto, key);
+    } else if (g && (onTurn || g.state.phase.kind === 'fine') && !ui.tutorial && !ui.interlude && ui.chronicleYear === null) {
+      const s = staccoDi(g, ui.benvenuto !== null ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen ? null : exp?.view.musicaDispacci?.(g) ?? null);
       if (s) suonaStacco(s.tipo, s.key);
       else lasciaStacco();
     } else if (!ui.tutorial && ui.chronicleYear === null) lasciaStacco();
@@ -382,7 +416,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // effetti sonori: la pergamena che si apre e si chiude, la mappa del regno fra un anno e l'altro, la cronaca, la schermata del momento
     if (!!modal !== modalPrima) suonaEffetto(modal ? 'pergamena' : 'pergamenaChiudi');
     modalPrima = !!modal;
-    const anno = ui.interlude && !ui.interlude.closing ? ui.interlude.year : null;
+    // (sotto le battaglie di fine anno la carta aspetta: si sente quando compare)
+    const anno = ui.interlude && !ui.interlude.closing && !ui.scenes ? ui.interlude.year : null;
     if (anno !== null && anno !== mappaPrima) suonaEffetto('mappa');
     mappaPrima = anno;
     if (ui.chronicleYear !== null && ui.chronicleYear !== cronacaPrima) suonaEffetto('pagina');
@@ -416,7 +451,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // l'imprevisto sta tutto in vista: la vignetta si adatta all'altezza della finestra
     fitComic(root);
     miniaturizza(root);
-    if (modal) root.querySelector<HTMLButtonElement>('.notice .primary')?.focus();
+    if (modal) root.querySelector<HTMLButtonElement>('.notice .primary, .benv .primary')?.focus();
     if (ui.interlude && !ui.interlude.closing) root.querySelector<HTMLButtonElement>('.interlude button')?.focus();
     // i dispacci si srotolano una volta sola, quando la Delibera è davvero in vista (non sotto il siparietto)
     if (g && !ui.interlude && !ui.tutorial && !ui.realmReview && ui.chronicleYear === null) ui.ext.seen = true;
@@ -568,6 +603,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'noticeClose':
         ui.notice = null;
         return render();
+      case 'benvenutoClose':
+        ui.benvenuto = null;
+        return render();
       case 'soloYes':
         ui.setup.soloAsk = false;
         ui.setup.soloOk = true;
@@ -605,6 +643,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.game = Game.create(players, makeRng(ui.rngKind), ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen, exp?.rules ?? null);
         ui.slot = newSlotId();
         ui.message = '';
+        ui.benvenuto = null;
+        ui.benvenutoVisti = new Set();
         return render();
       }
       case 'resume': {
@@ -618,6 +658,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           ui.rngKind = save.rngKind;
           ui.slot = save.id;
           ui.game = new Game(save.state, makeRng(save.rngKind, save.state.rngState), exp?.rules ?? null);
+          ui.benvenuto = null;
+          ui.benvenutoVisti = new Set();
         }
         return render();
       }
@@ -1136,11 +1178,11 @@ const SERVI_WORD: Record<Livello, string> = { ottimo: 'festanti', buono: 'conten
 const MERCANTI_WORD: Record<Livello, string> = { ottimo: 'prosperi', buono: 'fiduciosi', normale: 'cauti', infelice: 'diffidenti', rabbia: 'in fuga' };
 
 /** Una scena di fine anno (una battaglia), a tutto schermo prima del riepilogo. */
-function renderScene(sc: { year: number; list: { title: string; html: string }[]; i: number }): string {
+export function renderScene(sc: { year: number; list: YearScene[]; i: number }): string {
   const cur = sc.list[sc.i], last = sc.i === sc.list.length - 1;
-  return `<div class="interlude year-scene" role="dialog" aria-modal="true" aria-label="${cur.title}">
+  return `<div class="interlude year-scene${cur.esito ? ` esito-${cur.esito}` : ''}" role="dialog" aria-modal="true" aria-label="${cur.title}">
     <div class="stage">
-      <div class="stage-title"><span>Anno del Signore ${sc.year}${sc.list.length > 1 ? ` · ${sc.i + 1} di ${sc.list.length}` : ''}</span><b>${cur.title}</b></div>
+      <div class="stage-title"><span>Anno del Signore ${sc.year}${cur.sotto ? ` · ${cur.sotto}` : ''}${sc.list.length > 1 ? ` · ${sc.i + 1} di ${sc.list.length}` : ''}</span><b>${cur.title}</b></div>
       ${cur.html}
       <button data-act="sceneNext" class="primary">${last ? 'Al riepilogo dell\'anno' : 'Prossima battaglia'}</button>
     </div>

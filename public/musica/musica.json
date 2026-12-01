@@ -3,7 +3,7 @@
   "modalita": {
     "base": ["pax-lombardiae.mp3", "main_game2.mp3"],
     "vie-mercanti": ["pax-lombardiae.mp3", "main_game2.mp3"],
-    "spade-castelli": ["free.mp3","main_battle_expansion.mp3", "main_battle_expansion2.mp3"]
+    "spade-castelli": ["Ohrata_The_Final_Surge.mp3", "Vows_of_the_Stone_Road.mp3", "main_battle_expansion.mp3", "main_battle_expansion2.mp3"]
   },
   "momenti": {
     "requiem": "requiem.mp3",
@@ -14,7 +14,10 @@
     "gloria": "gloria.mp3",
     "intrigo": "intrigo.mp3",
     "alleluia": "alleluia.mp3",
-    "sin": "sin.mp3"
+    "sin": "sin.mp3",
+    "vittoria": "vittoria.mp3",
+    "sconfitta": "sconfitta.mp3",
+    "nozze": "nozze.mp3"
   },
   "volume": 0.35,
   "sfumatura": 6,

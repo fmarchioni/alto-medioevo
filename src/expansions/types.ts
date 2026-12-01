@@ -44,9 +44,22 @@ export interface ExtActionResult {
   /** pannello dopo l'azione (undefined: resta quello aperto) */
   panel?: string | null;
   /** pergamena da chiudere prima di continuare (conferma di un acquisto: evita i doppi clic) */
-  notice?: { title: string; body: string };
+  notice?: { title: string; body: string; musica?: import('../ui/musica').Stacco };
   /** effetto sonoro dell'azione riuscita (src/ui/suoni.ts) */
   suono?: import('../ui/suoni').Suono;
+}
+
+/** Una scena mostrata a tutti a fine anno, prima del sipario (es. una battaglia). */
+export interface YearScene {
+  title: string;
+  html: string;
+  /** riga sopra il titolo, dopo l'anno (es. "Assedio di Verona, 2° assalto") */
+  sotto?: string;
+  /** com'è andata per il giocatore umano coinvolto ('altrui': fra signori del computer); colora la scena */
+  esito?: 'vinta' | 'persa' | 'altrui';
+  /** la traccia breve che suona appena compare la scena, e l'effetto sonoro */
+  musica?: import('../ui/musica').Stacco;
+  effetto?: import('../ui/suoni').Suono;
 }
 
 export interface ExpansionView {
@@ -82,7 +95,7 @@ export interface ExpansionView {
   /** avviso urgente in cima alla Delibera, ai Dispendimenti o al menu Guerra ('' se nessuno) */
   alert?(g: Game, where: 'delibera' | 'dispendimenti' | 'guerra'): string;
   /** scene mostrate a tutti alla chiusura dell'anno `year`, prima del riepilogo (es. le battaglie) */
-  yearEndScenes?(state: GameState, year: number): { title: string; html: string }[];
+  yearEndScenes?(state: GameState, year: number): YearScene[];
   /** SVG sopra la carta del regno di fine anno (coordinate della carta) */
   mapMarkers?(state: GameState): string;
   /** SVG sotto i medaglioni della carta di fine anno (es. le rotte delle carovane) */

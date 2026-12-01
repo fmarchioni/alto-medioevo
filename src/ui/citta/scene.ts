@@ -10,13 +10,17 @@ import type { FactionId } from '../../domain/fazioni';
 import type { EventOutcome, GameState } from '../../domain/types';
 import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/rules';
 import { ID as VIE, type MercantiState } from '../../expansions/vie-mercanti/rules';
-import { BANK_X, C, RING_1, ROAD_X, ROAD_Y, type CityModel } from './layout';
+import { BANK_X, C, RING_1, RING_2, ROAD_X, ROAD_Y, type CityModel } from './layout';
 import { edgeOf, tilesOf, type Mode, type Pt, type Vita } from './walkers';
 import { subExt } from '../../domain/vocazioni';
 
 /** Luoghi della città a cui un copione può riferirsi; `placeOf` li traduce in tessere sulla pianta del momento. */
 export type Luogo = 'nord' | 'ovest' | 'sud' | 'riva' | 'bosco' | 'palazzo' | 'piazza' | 'soglia-nord' | 'soglia-ovest' | 'soglia-sud' | 'soglia-est'
-  | 'granaio' | 'mercato' | 'chiesa' | 'mulino' | 'case' | 'campi';
+  | 'granaio' | 'mercato' | 'chiesa' | 'mulino' | 'case' | 'campi'
+  /** sulla strada del nord, appena fuori dalle mura esterne (le soglie stanno fra le due cerchie) */
+  | 'fuori-nord'
+  /** la macchia dove si nascondono i briganti: oltre le mura, a nord-est della strada */
+  | 'macchia';
 
 export interface Gruppo {
   sprite: string;
@@ -93,6 +97,16 @@ const EVENTI: Record<number, Copione> = {
   103: { gruppi: [g('monaco', 4, 'nord', 'piazza', 1.3)] },
 };
 for (const [id, f] of Object.entries(FAZIONE_DI)) EVENTI[Number(id)] = fazione(f);
+
+/**
+ * La banda di briganti accampata nel feudo, sempre fuori dalle mura esterne: due si piantano sulla strada davanti alla
+ * porta nord, gli altri fanno la spola fra la macchia e la strada. Non le soglie (stanno fra le due cerchie, dentro) né
+ * il bosco (con una città piccola è vicino alle case), e non da una porta all'altra (il cammino passerebbe per la città).
+ */
+const BANDA: Gruppo[] = [
+  g('brigante', 2, 'macchia', 'fuori-nord', 2, 'arriva'),
+  g('brigante', 2, 'macchia', 'fuori-nord', 1.1, 'pendola', { attesa: 4 }),
+];
 
 /** Fatti del reame (src/domain/fatti.ts) che hanno qualcosa da far vedere. */
 const FATTI: Record<string, Copione> = {
@@ -245,6 +259,12 @@ export function sceneOf(st: GameState, i: number, quiet = false): Scena {
       }
     }
   }
+  // Spade e castelli: finché la banda di briganti resta nel feudo, si aggira fuori dalle mura fra il bosco e le porte
+  // (anche nella veduta di fine anno); scacciata o pagata, la scena si rifà senza
+  if (subExt<SpadeState>(st, SPADE)?.brigands === i && !(c.gruppi ?? []).some(x => x.sprite === 'brigante')) {
+    c = { ...c, gruppi: [...(c.gruppi ?? []), ...BANDA] };
+    tag += ':briganti';
+  }
   vita.folla = c.folla ?? 1;
   return {
     key: `${st.q}|${i}|${quiet ? 'quiete' : ph.kind}|${tag}`,
@@ -274,6 +294,8 @@ export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
     case 'soglia-ovest': return [C - RING_1 - 2, ROAD_Y];
     case 'soglia-sud': return [ROAD_X, C + RING_1 + 2];
     case 'soglia-est': return [C + RING_1 + 2, ROAD_Y];
+    case 'fuori-nord': return [ROAD_X, C - RING_2 - 3];
+    case 'macchia': return [ROAD_X + 4, C - RING_2 - 6];
     case 'granaio': return at('granaio', [C, C + 2]);
     case 'mercato': return at('mercato', at('fondaco', [C + 2, C + 2]));
     case 'chiesa': return at('chiesa', [C - 2, C]);

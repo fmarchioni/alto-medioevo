@@ -399,6 +399,8 @@ export type ChronicleFact =
       chi: string; con?: string; casa?: number; fazione?: FactionId; dote?: number; rel?: string; gender?: Gender; citta?: number; da?: number;
       /** prestiti di casata (prestiti.ts): bene, quantità, com'è andata; vincolo rotto: offeso o offensore */
       bene?: BeneCasata; qty?: number; esito?: 'concesso' | 'prestato' | 'negato' | 'reso' | 'mancato' | 'offeso' | 'offensore';
+      /** nozze: il signore umano ha già visto la vignetta (src/ui/investiture.ts, nozzeNotice); resta nel salvataggio */
+      vista?: true;
     }
   /** sensale di piazza assoldato per l'anno */
   | { t: 'sensale'; who: SensaleId; cost: number }

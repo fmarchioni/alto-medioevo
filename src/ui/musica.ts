@@ -8,6 +8,7 @@
  * - Momenti forti: il sottofondo sfuma e si ferma al suo punto, e suona da sola una traccia breve (requiem,
  *   festa, battaglia...; stacchi.ts sceglie quale). Lasciata la schermata ("Prosegui") la traccia breve sfuma
  *   e il sottofondo riprende da dove era; dura comunque al più `durataMomenti` secondi (i jingle del grano fino in fondo).
+ *   Vittoria e sconfitta in battaglia suonano finché la scena è aperta (da capo, se finiscono), poi 10 secondi di sfumatura.
  *
  * I browser non suonano prima di un gesto del giocatore: la musica parte al primo clic o tasto.
  * La scelta sì/no del giocatore si ricorda. Se il file di configurazione manca, valgono i valori qui sotto.
@@ -21,11 +22,17 @@ export const CONFIG_URL = `${CARTELLA}musica.json`;
 const KEY = 'alto-medioevo/musica';
 
 /** Le tracce brevi dei momenti forti. */
-export type Stacco = 'requiem' | 'scongiuro' | 'festa' | 'battaglia' | 'sorpresa' | 'gloria' | 'intrigo' | 'alleluia' | 'sin';
-export const STACCHI: readonly Stacco[] = ['requiem', 'scongiuro', 'festa', 'battaglia', 'sorpresa', 'gloria', 'intrigo', 'alleluia', 'sin'];
+export type Stacco = 'requiem' | 'scongiuro' | 'festa' | 'battaglia' | 'sorpresa' | 'gloria' | 'intrigo' | 'alleluia' | 'sin' | 'vittoria' | 'sconfitta' | 'nozze';
+export const STACCHI: readonly Stacco[] = ['requiem', 'scongiuro', 'festa', 'battaglia', 'sorpresa', 'gloria', 'intrigo', 'alleluia', 'sin', 'vittoria', 'sconfitta', 'nozze'];
 /** I jingle dopo la distribuzione del grano (culle piene, morti di fame): suonano fino in fondo, oltre `durataMomenti`. */
 const JINGLE: readonly Stacco[] = ['alleluia', 'sin'];
 const JINGLE_MAX_S = 90;
+/**
+ * Vittoria e sconfitta in battaglia, e le nozze: suonano (e ricominciano da capo) finché la scena o la pergamena resta
+ * aperta; lasciata ("Prosegui", "Bene") continuano altri CODA_BATTAGLIA_MS sfumando fino al silenzio.
+ */
+const FINO_A_PROSEGUI: readonly Stacco[] = ['vittoria', 'sconfitta', 'nozze'];
+export const CODA_BATTAGLIA_MS = 10000;
 
 export interface ConfigMusica {
   /** tracce di sottofondo per modalità: 'base' o l'id dell'espansione */
@@ -42,9 +49,9 @@ export const CONFIG_DEFAULT: ConfigMusica = {
   modalita: {
     base: ['pax-lombardiae.mp3', 'main_game2.mp3'],
     'vie-mercanti': ['pax-lombardiae.mp3', 'main_game2.mp3'],
-    'spade-castelli': ['free.mp3','main_battle_expansion.mp3', 'main_battle_expansion2.mp3'],
+    'spade-castelli': ['Ohrata_The_Final_Surge.mp3', 'Vows_of_the_Stone_Road.mp3', 'main_battle_expansion.mp3', 'main_battle_expansion2.mp3'],
   },
-  momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3' },
+  momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3' },
   volume: 0.35,
   sfumatura: 6,
   silenzio: 3,
@@ -265,6 +272,8 @@ export function cambiaMusica(): boolean {
 
 const STACCO_VOLUME = 0.8, SFUMA_STACCO_MS = 2500, ZITTO_MS = 700;
 let stacco: HTMLAudioElement | null = null, fine: ReturnType<typeof setTimeout> | null = null, ultimo = '';
+/** il tipo della traccia breve che sta suonando */
+let staccoTipo: Stacco | null = null;
 /** il rientro del sottofondo dopo un jingle */
 let ritorno: ReturnType<typeof setTimeout> | null = null;
 
@@ -289,6 +298,7 @@ function chiudiStacco(subito = false, ms = SFUMA_STACCO_MS, torna = true): void 
   fine = null;
   const s = stacco;
   stacco = null;
+  staccoTipo = null;
   if (s) {
     if (subito) ferma(s);
     else sfuma(s, 0, ms, () => s.pause());
@@ -301,15 +311,19 @@ function chiudiStacco(subito = false, ms = SFUMA_STACCO_MS, torna = true): void 
     riprendi();
     if (audio && !finendo && musicaAccesa()) sfuma(audio, livello(), ms);
   };
-  // il sottofondo rientra a metà della sfumatura, per non mescolarsi alla traccia breve
-  if (sospesa && s && !subito) ritorno = setTimeout(su, ms / 2);
+  // il sottofondo rientra a metà della sfumatura, per non mescolarsi alla traccia breve; nelle sfumature lunghe
+  // (la coda delle battaglie) solo negli ultimi due secondi
+  if (sospesa && s && !subito) ritorno = setTimeout(su, ms <= 4000 ? ms / 2 : ms - 2000);
   else su();
 }
 
-/** Lasciata la schermata del momento (es. "Prosegui"): la traccia breve sfuma in pochi secondi e il sottofondo torna su. */
+/**
+ * Lasciata la schermata del momento (es. "Prosegui"): la traccia breve sfuma in pochi secondi e il sottofondo torna su.
+ * Vittoria e sconfitta in battaglia hanno una coda più lunga (CODA_BATTAGLIA_MS).
+ */
 const LASCIA_STACCO_MS = 3500;
 export function lasciaStacco(): void {
-  if (stacco) chiudiStacco(false, LASCIA_STACCO_MS);
+  if (stacco) chiudiStacco(false, staccoTipo && FINO_A_PROSEGUI.includes(staccoTipo) ? CODA_BATTAGLIA_MS : LASCIA_STACCO_MS);
 }
 
 /**
@@ -324,10 +338,16 @@ export function suonaStacco(tipo: Stacco, key: string): void {
   const s = new Audio(staccoUrl(tipo));
   s.volume = STACCO_VOLUME * (volumeMusica() / 100);
   stacco = s;
+  staccoTipo = tipo;
   const parti = () => {
     if (stacco !== s) return;
-    s.addEventListener('ended', () => stacco === s && chiudiStacco());
-    fine = setTimeout(() => stacco === s && chiudiStacco(), (JINGLE.includes(tipo) ? JINGLE_MAX_S : config.durataMomenti) * 1000);
+    if (FINO_A_PROSEGUI.includes(tipo)) {
+      // nessun limite: ricomincia da capo finché la scena è aperta, e lasciaStacco le dà la coda
+      s.loop = true;
+    } else {
+      s.addEventListener('ended', () => stacco === s && chiudiStacco());
+      fine = setTimeout(() => stacco === s && chiudiStacco(), (JINGLE.includes(tipo) ? JINGLE_MAX_S : config.durataMomenti) * 1000);
+    }
     avviaAudio(s, () => stacco === s && chiudiStacco(true));
   };
   // il sottofondo cala a zero e si mette in pausa (al suo punto), poi la traccia breve attacca da sola

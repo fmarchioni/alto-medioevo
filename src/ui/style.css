@@ -1121,3 +1121,110 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .consiglio { margin: 10px 0 14px; }
 .consiglio p { margin: .45em 0; line-height: 1.5; }
 .consiglio-fine { padding: 6px 10px; border-left: 4px solid #8b2a1e; background: rgba(139, 42, 30, .08); }
+
+/* ---------- scheda della città al primo turno (src/ui/benvenuto.ts): si pesca come la tavola di una meraviglia ---------- */
+.benv-backdrop { place-items: center start; padding: 16px 16px 16px 5vw; perspective: 1800px; }
+.benv { width: 860px; max-width: 100%; }
+.benv-flip { position: relative; transform-style: preserve-3d; animation: benv-pesca 1.25s cubic-bezier(.25,.9,.3,1) both; }
+.benv-card, .benv-back { backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 14px; }
+.benv-back {
+  position: absolute; inset: 0; transform: rotateY(180deg); display: grid; place-items: center;
+  background: repeating-linear-gradient(45deg, #6e1f16 0 14px, #7d2519 14px 28px); border: 6px double #d9a93a;
+  box-shadow: 0 18px 44px rgba(0,0,0,.55);
+}
+.benv-back span { color: #f2d27a; font-size: 30px; text-align: center; line-height: 1.3; text-transform: uppercase; letter-spacing: .1em; text-shadow: 0 2px 0 #3a0f0a; }
+.benv-card {
+  position: relative; overflow: hidden auto; max-height: calc(100vh - 32px); color: #2b2118;
+  background: radial-gradient(ellipse at 50% 30%, #fbf1d6, #ecd9a8 70%, #dcc08a);
+  border: 6px double var(--benv-tinta); box-shadow: 0 18px 44px rgba(0,0,0,.55), inset 0 0 0 2px #f8ecc8;
+  --benv-tinta: #8b2a1e;
+}
+.benv-mercante { --benv-tinta: #7f5c16; }
+.benv-guerriero { --benv-tinta: #8b2a1e; }
+.benv-signore { --benv-tinta: #2b5aa8; }
+.benv-art { position: relative; height: 130px; background-repeat: no-repeat; border-bottom: 3px solid var(--benv-tinta); filter: sepia(.25) saturate(1.1); }
+.benv-art::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 61% 50%, transparent 30%, rgba(60,40,20,.45) 100%); }
+.benv-pin { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #8b2a1e; border: 3px solid #f6ead0; box-shadow: 0 0 0 2px #2b2118, 0 0 0 8px rgba(139,42,30,.35); z-index: 1; animation: benv-pulse 1.6s 1.3s ease-in-out infinite; }
+.benv-head { display: flex; align-items: flex-end; gap: 16px; margin: -70px 26px 0; position: relative; z-index: 2; }
+.benv-head .stemma { width: 104px; height: 125px; flex: none; filter: drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
+.benv-title { display: flex; flex-direction: column; gap: 2px; padding: 8px 16px; background: var(--benv-tinta); color: #fbf1d6; border: 2px solid #d9a93a; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,.35); margin-bottom: 6px; }
+.benv-title span { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; opacity: .9; }
+.benv-title b { color: #fff6dc; font-size: 30px; line-height: 1.1; letter-spacing: .04em; }
+.benv-storia { margin: 8px 26px 0; font-size: 12px; font-style: italic; color: #6b5a47; }
+.benv-ruolo { margin: 10px 26px 0; padding: 8px 12px; border-left: 5px solid var(--benv-tinta); background: rgba(255,250,235,.6); }
+.benv-ruolo p { margin: 0; font-size: 15px; line-height: 1.5; }
+.benv-ruolo b { color: var(--benv-tinta); text-transform: uppercase; }
+.benv-ruolo .benv-motto { font-size: 12px; color: #6b5a47; margin-top: 2px; }
+.benv h3 { margin: 0 0 6px; font-size: 12px; font-weight: normal; text-transform: uppercase; letter-spacing: .1em; color: #8b2a1e; border-bottom: 1px solid #c9a46a; padding-bottom: 3px; }
+.benv-voc { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; margin: 12px 26px 0; }
+.benv-voc ul, .benv-pro { margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.5; }
+.benv-voc li { padding-left: 18px; position: relative; }
+.benv-voc li::before { position: absolute; left: 0; font-weight: bold; }
+.benv-voc li.si::before { content: '+'; color: #3f6f2a; }
+.benv-voc li.no::before { content: '×'; color: #8b2a1e; }
+.benv-tutti { grid-column: 1 / -1; margin: 0; font-size: 11px; color: #6b5a47; }
+.benv-cols { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 20px; margin: 12px 26px 0; }
+.benv-cols dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 12px; line-height: 1.45; }
+.benv-cols dt { color: #6b5a47; }
+.benv-cols dd { margin: 0; }
+.benv-pro li { padding-left: 16px; position: relative; margin-bottom: 4px; }
+.benv-pro li::before { content: '✦'; position: absolute; left: 0; color: #a8801f; }
+.benv-nulla { margin: 0; font-size: 12px; color: #6b5a47; }
+.benv-minacce { display: flex; flex-direction: column; gap: 8px; }
+.benv-faz { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.35; }
+.benv-faz .crest { flex: none; }
+.benv-faz small { color: #6b5a47; font-size: 11px; }
+.benv .btns { display: flex; justify-content: flex-end; margin: 14px 26px 18px; }
+.benv .btns .primary { font-size: 14px; padding: 8px 18px; }
+@keyframes benv-pesca {
+  0% { transform: translateX(-120vw) rotateY(180deg) rotateZ(-8deg); }
+  50% { transform: translateX(0) rotateY(180deg) rotateZ(0); }
+  100% { transform: translateX(0) rotateY(0) rotateZ(0); }
+}
+@keyframes benv-pulse { 50% { box-shadow: 0 0 0 2px #2b2118, 0 0 0 14px rgba(139,42,30,0); } }
+@media (prefers-reduced-motion: reduce) { .benv-flip, .benv-pin { animation: none; } }
+/* la carta è di pergamena in ogni tema: i colori del tema (C64, scuro) non vi entrano */
+.benv-faz b { color: #8b2a1e; }
+.benv .btns .primary { background: #8b2a1e; color: #fff6dc; border: 2px solid #d9a93a; }
+
+/* ---------- scena di una battaglia a fine anno (sceneBattaglia, src/expansions/spade-castelli/view.ts) ---------- */
+.year-scene .stage { max-width: 860px; }
+.year-scene .stage-title b { font-size: 30px; }
+.year-scene.esito-vinta .stage { border-color: #d9a93a; box-shadow: 0 0 0 3px #7f5c16, 0 0 40px rgba(217,169,58,.55); }
+.year-scene.esito-vinta .stage-title b { color: #c8921e; text-shadow: 0 2px 0 #5a3d0c, 0 0 18px rgba(255,214,110,.6); animation: bt-trionfo 1s 1s ease-out both; }
+.year-scene.esito-persa .stage { border-color: #6e1f16; box-shadow: 0 0 0 3px #2b0d09, 0 0 40px rgba(110,31,22,.6); }
+.year-scene.esito-persa .stage-title b { color: #a3291c; text-shadow: 0 2px 0 #2b0d09; animation: bt-tonfo .7s 1s ease-in both; }
+@keyframes bt-trionfo { from { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.08); } to { transform: none; } }
+@keyframes bt-tonfo { from { opacity: 0; transform: translateY(-30px); } 70% { opacity: 1; transform: translateY(4px); } to { transform: none; } }
+.bt { text-align: left; }
+.bt-fronti { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin: 12px 0 8px; }
+.bt-lato { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 2px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--card) 85%, #000 15%); }
+.bt-lato:last-child { flex-direction: row-reverse; text-align: right; }
+.bt-lato .stemma { width: 52px; height: 62px; flex: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
+.bt-lato b { display: block; font-size: 15px; color: var(--ink); }
+.bt-lato small { display: block; font-size: 11px; color: var(--muted); line-height: 1.4; }
+.bt-lato.perde .stemma { filter: grayscale(.7) brightness(.8); }
+.bt-lato.vince { border-color: #d9a93a; }
+.bt-timbro { position: absolute; top: -12px; right: 8px; padding: 1px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; border: 2px solid; border-radius: 3px; transform: rotate(-6deg); animation: bt-timbro .45s 1.5s cubic-bezier(.3,1.6,.5,1) both; }
+.bt-lato:last-child .bt-timbro { right: auto; left: 8px; transform: rotate(6deg); }
+.bt-lato.vince .bt-timbro { color: #fff6dc; background: #7f5c16; border-color: #d9a93a; }
+.bt-lato.perde .bt-timbro { color: #fff; background: #8b2a1e; border-color: #3a0f0a; }
+@keyframes bt-timbro { from { opacity: 0; scale: 2.4; } to { opacity: 1; scale: 1; } }
+.bt-spade { width: 46px; height: 46px; }
+.bt .battle, .bt .comic { margin: 6px 0 8px; }
+.bt-conti { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 6px 0 10px; }
+.bt-conti span { display: flex; flex-direction: column; align-items: center; min-width: 96px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.bt-conti small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.bt-conti b { font-family: var(--font-mono); font-size: 18px; color: var(--red); }
+.bt-conti .bt-bottino b { color: var(--gold); font-size: 14px; }
+.bt-cronista { margin: 0 0 10px; padding: 10px 14px 10px 16px; color: #2b2118; background: radial-gradient(ellipse at 50% 40%, #fbf1d6, #ecd9a8 80%); border-left: 5px solid #8b2a1e; border-radius: 4px; box-shadow: inset 0 0 0 1px #c9a46a; }
+.bt-cronista p { margin: 4px 0 0; font-size: 14px; line-height: 1.6; }
+.bt-cronista p::first-letter { color: #8b2a1e; font-size: 24px; }
+.bt-cronista b { color: #8b2a1e; }
+.bt-firma { display: block; font-size: 11px; color: #6b5a47; text-transform: uppercase; letter-spacing: .06em; }
+.year-scene .bt-fatti { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .bt-timbro, .year-scene .stage-title b { animation: none !important; } }
+.bt .battle-scene { max-width: 500px; }
+.bt .comic-art { max-height: 250px; width: auto; max-width: 100%; display: block; margin: 0 auto; }
+.bt .comic.illustrata { background: transparent; border: 0; box-shadow: none; padding: 0; }
+.bt .comic.illustrata .comic-art { border: 3px solid #2b2118; border-radius: 4px; box-shadow: 0 6px 16px rgba(0,0,0,.45); }

@@ -14,6 +14,8 @@ export const ATLANTI: Readonly<Record<string, string>> = {
   // il carretto del mercante col mulo: ha preso il posto del carro coi buoi, del carro del vino e della carovana (2026-11-19)
   carretto: 'carretto',
   'carretto-vuoto': 'carretto-vuoto',
+  // il brigante incappucciato col randello (2026-12-01): la banda fuori dalle mura e l'imprevisto dei briganti
+  brigante: 'brigante',
 };
 
 /** Ingrandimento al disegno: l'atlante resta leggero e il gioco lo porta alla misura giusta (il carretto alto circa 40 px, un po' meno di una casa piccola). */

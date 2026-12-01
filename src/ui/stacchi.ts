@@ -10,7 +10,7 @@ import type { Game } from '../domain/turn';
 import type { Stacco } from './musica';
 
 /** Più tracce nella stessa schermata: suona la più forte. */
-export const PRIORITA: readonly Stacco[] = ['requiem', 'sin', 'battaglia', 'intrigo', 'gloria', 'alleluia', 'scongiuro', 'sorpresa', 'festa'];
+export const PRIORITA: readonly Stacco[] = ['requiem', 'sin', 'battaglia', 'vittoria', 'sconfitta', 'nozze', 'intrigo', 'gloria', 'alleluia', 'scongiuro', 'sorpresa', 'festa'];
 
 /** Dopo la distribuzione del grano: oltre questi nati suona l'alleluia; se muore qualcuno di fame, sempre il sin. */
 export const ALLELUIA_NATI = 50;

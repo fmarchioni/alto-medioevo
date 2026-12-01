@@ -7,7 +7,7 @@ import type { AnnuncioCorona } from '../domain/dinastia';
 import { OPERE } from '../domain/ere';
 import { FEUDI, titleName } from '../domain/rank';
 import type { Game } from '../domain/turn';
-import type { ChronicleFact, Player } from '../domain/types';
+import type { ChronicleFact, GameState, Player } from '../domain/types';
 import { illustrationUrl } from './citta/assets';
 import { illustrated } from './comics';
 import type { Notice } from './notice';
@@ -92,6 +92,7 @@ export function scenaDellAnno(facts: ChronicleFact[]): Scena | null {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 
 /** La vignetta dipinta di una scena, con didascalia, come quelle degli imprevisti. */
 export function scenaFigure(s: Scena, testo: string): string {
@@ -113,6 +114,30 @@ export function titoloNotice(p: Player, before: number, after: number): Notice |
 }
 
 type FattoFamiglia = Extract<ChronicleFact, { t: 'famiglia' }>;
+
+/**
+ * Il dipinto delle nozze nella pergamena che compare subito (Dinastia): gli sposi sul sagrato della cattedrale.
+ */
+export const NOZZE_ART = 'nozze';
+
+const FAZIONE_NOME: Record<string, string> = { franchi: 'dei Franchi', ungari: 'degli Ungari', longobardi: 'dei Longobardi', bizantini: 'dei Bizantini', saraceni: 'dei Saraceni' };
+
+/**
+ * La pergamena delle nozze, appena si celebrano (proposta accettata dal computer, nozze con la nobiltà o una fazione,
+ * risposta a una proposta) o, per chi aveva proposto a un altro giocatore, all'inizio del suo turno seguente.
+ * `i`: il signore della casata; `f`: il fatto delle nozze annotato per lui.
+ */
+export function nozzeNotice(st: GameState, i: number, f: FattoFamiglia): Notice {
+  const p = st.players[i], citta = FEUDI[p.feudo] ?? '';
+  const persona = st.dinastia?.persone?.find(x => x.nome === f.chi && x.casa === i);
+  const voi = f.chi === p.name;
+  const sposo = voi ? `voi, ${titleName(p.title)} ${esc(p.name)},` : `<b>${esc(f.chi)}</b>${persona ? `, ${persona.gender === 6 ? 'figlia' : 'figlio'} della vostra casata,` : ''}`;
+  const da = f.fazione ? `, nobile ${FAZIONE_NOME[f.fazione] ?? ''}` : f.casa !== undefined ? `, della casata di ${esc(st.players[f.casa]?.name ?? '')} da ${FEUDI[st.players[f.casa]?.feudo ?? 0]}` : ', della nobiltà del luogo';
+  const dote = f.dote ? (f.dote > 0 ? ` La dote, <b>${n(f.dote)} scudi</b>, entra nel vostro tesoro.` : ` Avete dato una dote di <b>${n(-f.dote)} scudi</b>.`) : '';
+  const testo = `Le campane di ${citta} suonano a festa. Sul sagrato della cattedrale, davanti al vescovo e a tutta la corte, ${sposo} e <b>${esc(f.con ?? '')}</b>${da} si giurano fedeltà per la vita.${dote}`;
+  return { title: voi ? 'Le vostre nozze' : `Le nozze di ${esc(f.chi)}`, body: scenaFigure({ art: NOZZE_ART, caption: `Le nozze di ${f.chi} e ${f.con ?? ''}` }, testo), html: true, musica: 'nozze' };
+}
+
 
 /**
  * Avviso d'inizio turno per i lutti e le nascite in famiglia (Dinastia): il signore li apprende

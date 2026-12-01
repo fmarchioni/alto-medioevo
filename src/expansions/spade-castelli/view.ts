@@ -3,7 +3,8 @@
  * guida mura, esercito, guerra e briganti. Solo presentazione: le regole sono
  * in rules.ts.
  */
-import { FEUDI, wealthIndex } from '../../domain/rank';
+import { FEUDI, titleName, wealthIndex } from '../../domain/rank';
+import { cronacaBattaglia } from './cronaca-battaglia';
 import { vietato } from '../../domain/vocazioni';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
@@ -12,10 +13,10 @@ import { MAP_POS, MAP_SIZE, mapBackground, markerPos } from '../../ui/map';
 import { dispatchScrolls, type ScrollItem } from '../../ui/scrolls';
 import { dispaccioCasata } from '../../ui/prestiti';
 import { piuForte } from '../../ui/stacchi';
-import { isPainted, pick, speechBox, type Speaker } from '../../ui/speaker';
+import { pick, speechBox, type Speaker } from '../../ui/speaker';
 import { illustrationUrl } from '../../ui/citta/assets';
 import { stemma } from '../../ui/stemmi';
-import type { ExpansionView, ExtActionResult, ExtCard, ExtUi } from '../types';
+import type { ExpansionView, ExtActionResult, ExtCard, ExtUi, YearScene } from '../types';
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
@@ -303,6 +304,57 @@ function battleTale(w: WarResult, ps: Player[]): string {
   const tale = battleTaleBody(w, head, spoils);
   // il doppio gioco si racconta a tutti; i mercenari e il traditore dell'assalitore no (restano segreti)
   return w.tradito ? `${tale} Si dice che un traditore abbia aperto una porta ai nemici.` : tale;
+}
+
+const SPADE_INCROCIATE = `<svg viewBox="-30 -30 60 60" class="bt-spade" aria-hidden="true">
+  <g stroke-linecap="round"><path d="M-20 -20 L18 18 M20 -20 L-18 18" stroke="#d9d4c8" stroke-width="5"/><path d="M-20 -20 L18 18 M20 -20 L-18 18" stroke="#6f6a60" stroke-width="1.5"/>
+  <path d="M8 14 L14 8 M-8 14 L-14 8" stroke="#d9a93a" stroke-width="5"/><path d="M16 16 l7 7 M-16 16 l-7 7" stroke="#6b4a2c" stroke-width="6"/></g></svg>`;
+
+/**
+ * La scena di fine anno di una battaglia: il titolo dice chi ha vinto o perso dove (dal punto di vista del giocatore
+ * umano coinvolto, se c'è), i due schieramenti, la vignetta, i conti dei caduti e del bottino, il cronista e i fatti.
+ * La musica (vittoria o scongiuro) e l'effetto (spade, o mura che crollano) partono appena compare.
+ */
+export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
+  const A = ps[w.attacker], D = ps[w.defender], place = FEUDI[D.feudo];
+  const umanoA = !A.bot, umanoD = !D.bot;
+  // il protagonista: l'umano che ha combattuto (prima l'assalitore); fra signori del computer, l'assalitore
+  const daD = !umanoA && umanoD;
+  const chi = daD ? D : A, vinto = daD ? !w.win : w.win;
+  const esito: YearScene['esito'] = umanoA || umanoD ? (vinto ? 'vinta' : 'persa') : 'altrui';
+  const title = `${titleName(chi.title)} ${esc(chi.name)} ha ${vinto ? 'vinto' : 'perso'} a ${place}`;
+  const round = w.round ?? 1;
+  const sotto = [round > 1 ? `Assedio di ${place}, ${round}° assalto` : `Battaglia di ${place}`, w.fell ? 'il feudo è caduto' : ''].filter(Boolean).join(' · ');
+  // la vignetta dipinta anche nella vista classica: la battaglia è il momento forte dell'anno (battleScene resta il disegno C64)
+  const figura = `<figure class="comic illustrata battaglia"><img class="comic-art" src="${illustrationUrl(battleArt(w))}" alt="${esc(title)}" width="1000" height="667"></figure>`;
+  const lato = (p: Player, ruolo: string, forze: string, vince: boolean) => `<div class="bt-lato ${vince ? 'vince' : 'perde'}">
+      ${stemma(p.feudo, FEUDI[p.feudo])}
+      <div><b>${titleName(p.title)} ${esc(p.name)}</b><small>${ruolo} · ${FEUDI[p.feudo]}</small><small>${forze}</small></div>
+      <span class="bt-timbro">${vince ? (p === A && w.fell ? 'conquista' : 'vince') : 'perde'}</span>
+    </div>`;
+  const forzeA = `${plural(w.sent + (w.alleato?.sent ?? 0), 'soldato', 'soldati')}${(w.cat ?? 0) + (w.alleato?.cat ?? 0) ? `, ${plural((w.cat ?? 0) + (w.alleato?.cat ?? 0), 'catapulta', 'catapulte')}` : ''}${w.alleato ? ` con ${esc(ps[w.alleato.owner].name)}` : ''}`;
+  const forzeD = w.aiuto ? `con ${plural(w.aiuto.n, 'soldato', 'soldati')} alleati` : 'le mura e la guarnigione';
+  const bottino = [w.scudi ? `${n(w.scudi)} scudi` : '', w.grano ? `${n(w.grano)} grano` : '', w.acri ? `${n(w.acri)} acri` : ''].filter(Boolean).join(', ');
+  const conti = [
+    `<span><small>caduti di ${esc(A.name)}</small><b>${n(w.attackerLost + (w.alleato?.lost ?? 0))}</b></span>`,
+    `<span><small>caduti di ${esc(D.name)}</small><b>${n(w.defenderLost)}</b></span>`,
+    w.serviLost + (w.bombard ?? 0) ? `<span><small>servi uccisi</small><b>${n(w.serviLost + (w.bombard ?? 0))}</b></span>` : '',
+    w.rings ? `<span><small>mura crollate</small><b>${w.rings}</b></span>` : '',
+    w.win && bottino ? `<span class="bt-bottino"><small>bottino</small><b>${bottino}</b></span>` : '',
+  ].filter(Boolean).join('');
+  const html = `<div class="bt bt-${esito}">
+    <div class="bt-fronti">${lato(A, 'assalitore', forzeA, w.win)}${SPADE_INCROCIATE}${lato(D, 'difensore', forzeD, !w.win)}</div>
+    ${figura}
+    <div class="bt-conti">${conti}</div>
+    <blockquote class="bt-cronista"><span class="bt-firma">Dalla cronaca di frate Ademaro, che ha visto tutto (da lontano)</span>
+      <p>${cronacaBattaglia(w, ps).join(' ')}</p></blockquote>
+    <p class="bt-fatti">${battleTale(w, ps)}</p>
+  </div>`;
+  return {
+    title, sotto, esito, html,
+    musica: esito === 'vinta' ? 'vittoria' : esito === 'persa' ? 'sconfitta' : 'battaglia',
+    effetto: w.cat || w.rings || w.fell ? 'crollo' : 'spade',
+  };
 }
 
 function battleTaleBody(w: WarResult, head: string, spoils: string): string {
@@ -696,12 +748,10 @@ export const view: ExpansionView = {
     ] as ExtCard[]).map(c => ({ ...c, menu: 'guerra' as const }));
   },
 
-  // le notizie d'inizio turno: un assalto respinto o subito, una battaglia vinta o perduta
+  // le notizie d'inizio turno; le battaglie no: la loro musica suona subito, con la scena di fine anno (sceneBattaglia)
   musicaDispacci(g) {
     return piuForte(ss(g).inbox.map(d => {
       switch (d.k) {
-        case 'attacked': return d.war.win ? 'scongiuro' : 'festa';
-        case 'battle': case 'siege': return d.war.win ? 'festa' : 'scongiuro';
         case 'brigandsIn': return 'scongiuro';
         case 'peaceAnswer': case 'treatyAnswer': case 'allianceAnswer': return d.ok ? 'festa' : null;
         case 'aidAnswer': return d.ok ? 'festa' : null;
@@ -712,13 +762,9 @@ export const view: ExpansionView = {
     }));
   },
 
-  // e il loro effetto sonoro: le catapulte sulle mura, o le spade
+  // e il loro effetto sonoro (le spade e le mura delle battaglie suonano già con la scena di fine anno)
   effettoDispacci(g) {
-    const fx = ss(g).inbox.map(d => {
-      if (d.k === 'attacked' || d.k === 'battle' || d.k === 'siege') return d.war.cat || d.war.rings || d.war.fell ? 'crollo' : 'spade';
-      return d.k === 'brigandsIn' ? 'colpi' : null;
-    });
-    return (['crollo', 'spade', 'colpi'] as const).find(s => fx.includes(s)) ?? null;
+    return ss(g).inbox.some(d => d.k === 'brigandsIn') ? 'colpi' : null;
   },
 
   dispatches(g, animate) {
@@ -856,14 +902,7 @@ export const view: ExpansionView = {
   yearEndScenes(state, year) {
     const st = state.ext as SpadeState | undefined;
     if (!st) return [];
-    return st.wars.filter(w => w.q === year - 900).map(w => {
-      const place = FEUDI[state.players[w.defender].feudo];
-      const title = (w.round ?? 1) > 1 ? `Assedio di ${place}` : `Battaglia di ${place}`;
-      const scene = isPainted()
-        ? `<figure class="comic illustrata battaglia"><img class="comic-art" src="${illustrationUrl(battleArt(w))}" alt="${title}" width="1000" height="667"></figure>`
-        : `<figure class="battle">${battleScene(w, state.players)}</figure>`;
-      return { title, html: `${scene}<p>${battleTale(w, state.players)}</p>` };
-    });
+    return st.wars.filter(w => w.q === year - 900).map(w => sceneBattaglia(w, state.players));
   },
 
   mapMarkers(state) {
@@ -1095,7 +1134,12 @@ export const view: ExpansionView = {
         return { say: reaction(invokeTruce(g), `Il vescovo ha proclamato la tregua di Dio sul nostro feudo, ${h(p)}: per quest'anno nessuno ci assalirà.`, p) };
       case 'drive': {
         const r = driveBrigands(g);
-        return { suono: r.ok ? 'spade' : undefined, say: reaction(r, r.win ? `I briganti sono in fuga! Abbiamo perduto ${plural(r.lost ?? 0, 'uomo', 'uomini')}.` : `La banda ha resistito, ${h(p)}: abbiamo perduto ${plural(r.lost ?? 0, 'uomo', 'uomini')}. Riproveremo l'anno prossimo, o pagheremo.`, p), panel: r.ok && r.win ? null : undefined };
+        const persi = plural(r.lost ?? 0, 'uomo', 'uomini');
+        // l'esito in una pergamena: con la vittoria il pannello si chiude, e la frase di Ser Ardengo sparirebbe con lui
+        const notice = !r.ok ? undefined : r.win
+          ? { title: 'Briganti scacciati!', body: `I vostri soldati hanno snidato la banda dai boschi e l'hanno messa in fuga oltre i confini, ${h(p)}: le strade del feudo sono di nuovo sicure. Abbiamo perduto ${persi}. Non vi porteranno più via ${Math.round(BRIGAND_TAX * 100)} scudi su cento delle rendite.`, musica: 'festa' as const }
+          : { title: 'La banda ha resistito', body: `I briganti hanno tenuto il bosco e i vostri soldati sono tornati indietro, ${h(p)}: abbiamo perduto ${persi}. Riproveremo l'anno prossimo, o li pagheremo perché se ne vadano.`, musica: 'scongiuro' as const };
+        return { suono: r.ok ? 'spade' : undefined, notice, say: reaction(r, r.win ? `I briganti sono in fuga! Abbiamo perduto ${persi}.` : `La banda ha resistito, ${h(p)}: abbiamo perduto ${persi}. Riproveremo l'anno prossimo, o pagheremo.`, p), panel: r.ok && r.win ? null : undefined };
       }
       case 'pay': {
         const r = payBrigands(g);
