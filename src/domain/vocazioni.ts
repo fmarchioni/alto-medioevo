@@ -49,7 +49,7 @@ export const vocazioneOf = (p: Player | undefined): Vocazione | undefined => p?.
 const SUL_MARE = new Set(['Ravenna', 'Roma', 'Neapolis', 'Barium', 'Panormus']);
 export const vocazioneDelFeudo = (feudo: number): Vocazione => (SUL_MARE.has(FEUDI[feudo] ?? '') ? 'mercante' : 'guerriero');
 
-export type Divieto = 'fiera' | 'imprese' | 'marcia' | 'catapulte';
+export type Divieto = 'fiera' | 'imprese' | 'marcia' | 'catapulte' | 'condotte';
 
 /** Che cosa la vocazione del signore vieta (null: si può). Fuori dalle vocazioni non vieta nulla. */
 export function vietato(p: Player | undefined, cosa: Divieto): string | null {
@@ -58,6 +58,7 @@ export function vietato(p: Player | undefined, cosa: Divieto): string | null {
   if (v === 'guerriero' && cosa === 'fiera') return 'un signore guerriero non tratta con i mercanti forestieri: la fiera è dei mercanti';
   if (v === 'guerriero' && cosa === 'imprese') return 'le imprese mercantili sono dei mercanti';
   if (v === 'mercante' && cosa === 'marcia') return 'la milizia di un signore mercante difende la città, ma non lascia il feudo';
+  if (v === 'mercante' && cosa === 'condotte') return 'la milizia di un signore mercante non va a combattere per le potenze forestiere';
   if (v === 'mercante' && cosa === 'catapulte') return 'un signore mercante non costruisce macchine da assedio';
   return null;
 }

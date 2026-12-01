@@ -3,7 +3,7 @@
   "modalita": {
     "base": ["pax-lombardiae.mp3", "main_game2.mp3"],
     "vie-mercanti": ["pax-lombardiae.mp3", "main_game2.mp3"],
-    "spade-castelli": ["main_battle_expansion.mp3", "main_battle_expansion2.mp3"]
+    "spade-castelli": ["free.mp3","main_battle_expansion.mp3", "main_battle_expansion2.mp3"]
   },
   "momenti": {
     "requiem": "requiem.mp3",

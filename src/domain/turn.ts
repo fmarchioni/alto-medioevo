@@ -34,6 +34,8 @@ import { chiediPrestito, quantoBene, rispondiPrestito, scadenzePrestiti, type Be
 import { APPANNAGGIO, congiuraSuccessione, congiurati, fratelliErede, eleggibili, eleggiSuccessore, ETA_MALUMORI, etaOf, nasceRamo, primoRe, type AnnuncioCorona } from './dinastia';
 import { addPericolo, annotaRango, candidaAlTrono, casataVincitrice, initDinastia, inReggenza, prestigioOf, rinominaErede, RISCHIO_BATTAGLIA, RISCHIO_RIVOLTA, rollMorte, signoreOf, succedi, type Pericolo, type Successione } from './dinastia';
 import { RIOT_EVENT } from './gabelle';
+import { annoDelRe, convocaDieta, LEGIT_VOCI, muoviLegit } from './legittimita';
+import { consigliereDi, pagaConsigliere } from './consigliere';
 import type { Rng } from './rng';
 import type { ActionResult, BotLevel, ChronicleFact, GameState, Gender, Options, Player, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
@@ -339,6 +341,13 @@ export class Game {
     return { ok: true };
   }
 
+  /** Il re convoca la dieta di Pavia: divide un dono fra i grandi, e la sua legittimità sale (src/domain/legittimita.ts). */
+  convocaDieta(): ActionResult & { costo?: number; grandi?: number } {
+    const r = convocaDieta(this.state, this.state.current);
+    if (r.ok) this.record({ t: 'ext', kind: 'dieta', data: { scudi: r.costo ?? 0, grandi: r.grandi ?? 0 } });
+    return r;
+  }
+
   /** Il re dà un appannaggio a un fratello o una sorella del suo erede: non tramerà alla successione. */
   appannaggio(id: number): ActionResult {
     const st = this.state, d = st.dinastia;
@@ -464,6 +473,8 @@ export class Game {
       return yes && block ? { ok: false, reason: block } : { ok: true };
     }
     const m = celebra(st, d, prop.da, x, { k: 'casata', id: y.id });
+    // le nozze fra la casata del re e quella di un grande rafforzano il trono
+    if (d.re === prop.da || d.re === prop.a) muoviLegit(d, st.q, LEGIT_VOCI.nozze, 'nozze con un grande del regno');
     const groomFrom = x.gender === 1 ? prop.da : prop.a;
     this.note(prop.da, { t: 'famiglia', k: 'nozze', chi: x.nome, con: y.nome, casa: prop.a, dote: groomFrom === prop.da ? m.dote : -m.dote });
     this.note(prop.a, { t: 'famiglia', k: 'nozze', chi: y.nome, con: x.nome, casa: prop.da, dote: groomFrom === prop.a ? m.dote : -m.dote });
@@ -895,6 +906,7 @@ export class Game {
 
   /** Estrae l'evento dell'anno (dopo il nutrimento, ed eventualmente gli affari fra signori). */
   private drawYearEvent(): void {
+    if (this.visitaChiamata()) return;
     if (this.cignoNero()) return;
     this.estraiEvento();
   }
@@ -956,6 +968,17 @@ export class Game {
     }
   }
 
+  /** Condotte: la fazione chiamata da un signore che ne ha il favore arriva al posto dell'imprevisto. */
+  private visitaChiamata(): boolean {
+    const v = this.rules?.visitaChiamata?.(this);
+    if (!v) return false;
+    const nemici = Math.round(hordeSize(v.faction, this.state.q, this.rng.next()) * v.mult);
+    this.sync();
+    this.log(`visita chiamata: ${v.faction}, da ${this.state.players[v.da]?.name}`);
+    this.state.phase = { kind: 'evento', eventId: FACTION_EVENT[v.faction], awaitingChoice: true, faction: v.faction, nemici, chiamata: { da: v.da, giogo: v.giogo } };
+    return true;
+  }
+
   /**
    * Cigno nero (solo con le fazioni): un principe, a un passo dal trono, una volta nella partita può
    * vedersi arrivare il grande esercito di una fazione che teme la sua ascesa (fazioni.ts).
@@ -1000,7 +1023,7 @@ export class Game {
     if (ph.kind !== 'evento' || !ph.faction) return [];
     // la leva: si danno gli uomini solo se fra fortino e servi ce ne sono abbastanza, altrimenti è guerra
     if (ph.leva) return LEVA_OPTIONS.map(id => ({ id, ok: id !== 'concedere' || this.levaSoldati() + Math.max(0, this.player.servi) >= LEVA_SOLDATI }));
-    if (ph.cigno) return CIGNO_OPTIONS.map(id => ({ id, ok: true }));
+    if (ph.cigno || ph.chiamata) return CIGNO_OPTIONS.map(id => ({ id, ok: true }));
     return FACTION_OPTIONS[ph.faction].map(id => ({ id, ok: optionAvailable(this.player, id) }));
   }
 
@@ -1017,7 +1040,8 @@ export class Game {
     if (!opt) return { ok: false, reason: 'scelta non prevista per questa fazione' };
     if (!opt.ok) return { ok: false, reason: 'scelta non possibile ora' };
     const difesa = this.factionDefense().total, nemici = ph.nemici ?? hordeSize(ph.faction, this.state.q, 0.5);
-    const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno);
+    const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno, !!ph.chiamata);
+    if (ph.chiamata) outcome.chiamata = { ...ph.chiamata, nome: this.state.players[ph.chiamata.da]?.name ?? '' };
     if (option === 'concedere') {
       // partono i soldati del fortino; quelli che mancano si arruolano a forza fra i servi, e il popolo s'infuria
       const dalFortino = Math.min(this.levaSoldati(), LEVA_SOLDATI), servi = LEVA_SOLDATI - dalFortino;
@@ -1042,6 +1066,7 @@ export class Game {
     this.record({
       t: 'event', id: ph.eventId, scudi: outcome.scudi, servi: outcome.servi, faction, option,
       ...(win === undefined ? {} : { win, nemici: outcome.nemici, difesa: outcome.difesa }), ...(grano ? { grano } : {}), ...(mercati ? { mercati } : {}), ...(opifici ? { opifici } : {}), ...(palazzo ? { palazzo } : {}), ...(ph.cigno ? { cigno: true } : {}), ...(ph.leva ? { leva: outcome.leva ?? 0 } : {}),
+      ...(ph.chiamata ? { chiamata: ph.chiamata.da, giogo: ph.chiamata.giogo } : {}),
     });
     this.state.phase = { ...ph, awaitingChoice: false, outcome };
     return { ok: true };
@@ -1264,6 +1289,9 @@ export class Game {
         this.record({ t: 'citta', manutenzione: spesa.manutenzione, servizi: spesa.servizi });
       }
     }
+    // il consigliere di corte vuole il suo compenso
+    const grado = consigliereDi(this);
+    if (grado) this.record({ t: 'consigliere', grado, cost: pagaConsigliere(this) });
     // il saldo dei cittadini: famiglie che arrivano o lasciano la città
     const saldo = this.saldoCittadini();
     if (saldo) {
@@ -1323,7 +1351,11 @@ export class Game {
         if (st.contenders?.length) return this.crown(st.contenders);
         st.current = 0;
         this.rules?.onYearClose?.(this);
-        if (st.dinastia) this.electKing();
+        if (st.dinastia) {
+          this.electKing();
+          // la legittimità del re: un anno di regno in più, la stanchezza, il re troppo potente
+          annoDelRe(st);
+        }
         st.q += 1;
         // Dinastia: nel 962 il Regno d'Italia passa all'Impero
         if (st.dinastia && this.year >= st.dinastia.fine) return this.endDinastia();

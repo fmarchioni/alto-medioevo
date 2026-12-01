@@ -57,6 +57,11 @@ export interface ExpansionRules {
    * turno, e la partenza di `n` uomini (dal fortino e dai servi arruolati), di cui una parte tornerà.
    */
   leva?: { soldati(g: Game): number; parti(g: Game, dalFortino: number, totale: number): void };
+  /**
+   * condotte: un signore con il favore di una fazione l'ha chiamata contro il signore di turno, che quest'anno ne riceve la
+   * visita al posto dell'imprevisto: la fazione, chi l'ha chiamata, il giogo chiesto e quanto è più grande l'orda (null: nessuna)
+   */
+  visitaChiamata?(g: Game): { faction: import('./fazioni').FactionId; da: number; giogo: number; mult: number } | null;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
   /** rincaro (o sconto, se negativo) dell'usura in punti percentuali per il signore di turno, sommato a inizio turno a quella del raccolto, mai sotto zero (assente: 0) */

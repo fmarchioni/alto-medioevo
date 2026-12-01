@@ -188,9 +188,12 @@ const LOSS_RISK: Record<FactionId, string> = {
 /** Etichetta e conseguenze di una scelta, con i numeri del feudo. */
 /** cap: inizio mite, scudi massimi che tributo e riscatto possono costare (Game.luckCap) */
 /** fortino: soldati del signore, per la leva dei Franchi */
-export function optionText(p: Player, f: FactionId, opt: FactionOption, winP = 0.5, cap = Infinity, fortino = 0): OptionText {
+export function optionText(p: Player, f: FactionId, opt: FactionOption, winP = 0.5, cap = Infinity, fortino = 0, chiamata?: { nome: string; giogo: number }): OptionText {
   const tribute = Math.min(cap, tributeCost(p, f));
   const chance = pct(winP);
+  // la visita chiamata da un rivale: il giogo, o la battaglia
+  if (chiamata && opt === 'sottomettersi') return { label: 'Piegarsi', emblem: '⚖', sub: `nessuna battaglia, ma il giogo: ${n(chiamata.giogo)} scudi in tre rate annue (una rata non supera un quarto del tesoro). Un terzo va a ${chiamata.nome}.` };
+  if (chiamata && opt === 'resistere') return { label: 'Resistere', emblem: '⚔', sub: `vittoria ${chance} circa: un bottino, e ${chiamata.nome} resta a mani vuote. Se perdete: ${LOSS_RISK[f]}, e il giogo di ${n(chiamata.giogo)} scudi.` };
   const fight = (label: string, risk: string) => ({ label, emblem: '⚔', sub: `vittoria ${chance} circa: bottino e meno attacchi per 6 anni. Se perdete: ${risk}` });
   const yrs = (k: PactKind) => PACT_YEARS[k];
   switch (opt) {
@@ -269,8 +272,10 @@ export function outcomeCaption(o: EventOutcome, p: Player): string {
   const f = o.faction!, h = honorific(p), the = INFO[f].the;
   const losses = lossText(o);
   const odds = o.nemici ? ` Le vostre forze (${n(o.difesa ?? 0)}) contro ${n(o.nemici)} nemici.` : '';
-  const trono = o.option === 'resistere' ? ' Il grande esercito è in rotta, e la strada del trono è libera.' : '';
-  const giogo = (o.pacts ?? []).some(x => x.kind === 'giogo') ? ` E per ${GIOGO_ANNI} anni metà delle vostre rendite andrà ${aThe(f)}.` : '';
+  const ch = o.chiamata;
+  const trono = ch ? ` Chi li aveva chiamati, ${ch.nome}, resta a mani vuote.` : o.option === 'resistere' ? ' Il grande esercito è in rotta, e la strada del trono è libera.' : '';
+  const giogo = ch ? ` E ${the} vogliono il giogo: ${n(ch.giogo)} scudi in tre rate annue, un terzo a ${ch.nome}.` : (o.pacts ?? []).some(x => x.kind === 'giogo') ? ` E per ${GIOGO_ANNI} anni metà delle vostre rendite andrà ${aThe(f)}.` : '';
+  if (ch && o.option === 'sottomettersi') return `Piegate il capo, ${h}: nessuno muore, ma ${the} chiamati da ${ch.nome} vogliono il giogo, ${n(ch.giogo)} scudi in tre rate annue. Un terzo andrà a chi li ha chiamati.`;
   if (o.win === true) return pick([`Vittoria, ${h}! ${cap(the)} fuggono e lasciano un bottino di ${n(o.scudi)} scudi.`, `${cap(the)} sono respinti! Il bottino vale ${n(o.scudi)} scudi.`]) + (o.servi ? ` Sono caduti ${n(o.servi)} dei vostri.` : '') + trono + odds;
   if (o.win === false) return `La battaglia è perduta, ${h}. ${f === 'saraceni' ? `I Saraceni portano via ${n(o.servi)} servi come schiavi` : `Perdite: ${losses}`}.${giogo}${odds}`;
   switch (o.option) {
@@ -493,6 +498,12 @@ export function factionSentence(f: EventFact): string | undefined {
     ? `${cap(i.the)}, minacciati dalla sua ascesa verso il trono, gli mandarono contro un grande esercito.`
     : `${i.headline.replace('la vostra', 'la sua')}`;
   if (f.cigno && f.win === false) return `${head} Resistette${f.nemici ? ` contro ${n(f.nemici)} nemici` : ''}, ma fu sconfitto: subì il saccheggio, e per ${GIOGO_ANNI} anni dovette dar loro metà delle sue rendite.`;
+  if (f.chiamata !== undefined) {
+    const h2 = `${cap(i.the)}, chiamati da un rivale, vennero a chiedergli il giogo.`;
+    if (f.win === true) return `${h2} Scese in campo e li respinse: il bottino fu di ${n(f.scudi)} scudi.`;
+    if (f.win === false) return `${h2} Accettò la battaglia, ma fu sconfitto: subì il saccheggio e il giogo di ${n(f.giogo ?? 0)} scudi.`;
+    return `${h2} Si piegò, e promise ${n(f.giogo ?? 0)} scudi in tre rate.`;
+  }
   if (f.option === 'concedere') return `${head} Li diede${f.servi < 0 ? `, arruolando a forza ${n(f.servi)} servi fra le proteste del popolo` : ''}.`;
   if (f.leva !== undefined && f.win === true) return `${head} Rifiutò, e quando i Franchi vennero a prenderseli li sconfisse${f.nemici ? ` (${n(f.nemici)} nemici)` : ''}: il bottino fu di ${n(f.scudi)} scudi.`;
   if (f.leva !== undefined && f.win === false) return `${head} Rifiutò, e i Franchi lo sconfissero${f.nemici ? ` (${n(f.nemici)} nemici)` : ''}: subì il saccheggio, e per ${GIOGO_ANNI} anni dovette dar loro metà delle sue rendite.`;
@@ -518,6 +529,22 @@ export function factionSentence(f: EventFact): string | undefined {
 export const factionName = (f: FactionId) => INFO[f].name;
 
 /** Cigno nero: titolo, sottotitolo e testi della vignetta del grande esercito (o della leva dei Franchi). */
+/** Visita chiamata (condotte): titolo, sottotitolo e testi della vignetta. */
+export function chiamataHead(f: FactionId, nome: string): { name: string; headline: string } {
+  return { name: `${INFO[f].name}, chiamati da ${nome}`, headline: `${nome} ha l'amicizia ${INFO[f].the.replace(/^i /, 'dei ').replace(/^gli /, 'degli ')} e li ha chiamati contro di voi: vogliono il giogo.` };
+}
+export function chiamataText(f: FactionId, p: Player, nome: string, giogo: number): ComicText {
+  const h = honorific(p), the = INFO[f].the;
+  return {
+    caption: pick([
+      `${cap(the)} sono alle porte, ${h}, e non per caso: li ha chiamati ${nome}, che li ha serviti in guerra. Chiedono il giogo, ${n(giogo)} scudi in tre anni: tutto ciò che il vostro tesoro ha guadagnato di recente.`,
+      `Un legato forestiero vi porta le condizioni, ${h}: ${n(giogo)} scudi in tre rate, o la guerra. Dietro di lui c'è la mano di ${nome}.`,
+    ]),
+    sound: pick(['TUM! TUM!', "ALL'ARMI!"]),
+    line: pick(['Il giogo, o la spada!', 'Pagate, o bruciate!', 'Vi manda un amico...']),
+  };
+}
+
 export function cignoHead(f: FactionId, leva = false): { name: string; headline: string } {
   if (leva) return { name: 'La leva dei Franchi', headline: `Il re dei Franchi muove guerra agli Ungari e pretende da voi ${n(LEVA_SOLDATI)} soldati.` };
   return { name: `Il grande esercito: ${INFO[f].name}`, headline: `${cap(INFO[f].the)} temono la vostra ascesa al trono e vi mandano contro tutte le loro forze.` };

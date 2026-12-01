@@ -26,6 +26,7 @@ import { maxArmy, type SpadeState } from '../spade-castelli/rules';
 import type { MercantiState } from '../vie-mercanti/rules';
 import { converti, type Conversione } from './conversione';
 import { botAccetta, botPaga, botVocazioneErede } from './bot';
+import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
 
 /** Rango dal quale si ha un superiore (duca). */
 export const SUPERIORE_DAL = 3;
@@ -189,6 +190,8 @@ export function chiediAiuto(g: Game): void {
   const st = g.state, i = st.current, p = g.player, r = rancoreOf(st, i);
   if (!r) return;
   const base = { q: st.q, da: r.da };
+  // il re che pretende gli aiuti dai vassalli perde legittimità
+  seRe(st, r.da, LEGIT_VOCI.aiuti, 'pretende gli aiuti dai vassalli');
   sup(st).richiesta[i] = p.vocazione === 'mercante'
     ? { ...base, scudi: Math.max(AIUTO_SCUDI_MIN, Math.round((sup(st).rendita[i] ?? 0) * AIUTO_QUOTA)) }
     : { ...base, soldati: Math.max(AIUTO_SOLDATI_MIN, Math.round((spadeOf(st).soldati[i] ?? 0) * AIUTO_SOLDATI)) };

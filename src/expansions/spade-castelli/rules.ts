@@ -73,7 +73,16 @@ import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
 import { livelloOf, RIOT_EVENT, sereno, umoreOf } from '../../domain/gabelle';
 import type { ActionResult, EventOutcome, Player } from '../../domain/types';
-import { LEVA_ANNI, factionOfEvent } from '../../domain/fazioni';
+import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
+import { LEVA_ANNI, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore } from '../../domain/fazioni';
+import {
+  chiudiAnnoCondotte, COMMITTENTI, condotteBlock, condotteVisibili, condottieriOf, congedaCondotte, CONDOTTA_MIN, favoreDi, NEMICO, prendiCondotta, presa, richiamaCondotta, ritorni,
+  type CondottaDispatch, type CondotteCtx, type CondotteState,
+} from './condotte';
+import {
+  annotaRendita, annotaTesoro, chiamaPotenza, chiamataBlock, CHIAMATA_DONO, donoBlock, donoCosto, donoPotenza, DONO_FAVORE, DONO_TETTO, esitoVisita, giogoDovuto, gioghiSu, pagaGioghi, potenzeAmiche, visita,
+  type GiogoCtx, type GiogoDispatch, type GiogoState,
+} from './giogo';
 import {
   cardOf, CARTA_EVENT, CARTA_PESO, CARTE_ID, cartaOfEvent, discard, drawCard, expireCards, handOf, MERC_PAGA, mercsOf, playedThisYear, scadenzaCarta, TRADITORE_MURA, traitorsAt, truceOn, type CartaGuerra,
 } from './carte';
@@ -261,7 +270,11 @@ export type Dispatch =
   /** a chi ha chiesto aiuto: mandato (soldati, o scudi da un mercante), negato, o decaduto */
   | { k: 'aidAnswer'; by: number; ok: boolean; n: number; scudi: number; arrive?: number; scaduta?: boolean }
   /** all'alleato: `to` ha chiesto aiuto e gli sono partiti `n` volontari (o `scudi`, da un mercante) */
-  | { k: 'aidGiven'; to: number; n: number; scudi: number; arrive?: number };
+  | { k: 'aidGiven'; to: number; n: number; scudi: number; arrive?: number }
+  /** le condotte: il bando dell'anno, i soldati tornati dal servizio di una potenza */
+  | CondottaDispatch
+  /** la visita chiamata e il giogo */
+  | GiogoDispatch;
 
 /** Una schiera di ritorno da una campagna. */
 export interface March {
@@ -311,7 +324,7 @@ export interface Siege {
   merc?: number;
 }
 
-export interface SpadeState {
+export interface SpadeState extends CondotteState, GiogoState {
   mura: number[];
   /** soldati nel fortino, gli unici che difendono, combattono e si congedano */
   soldati: number[];
@@ -420,7 +433,7 @@ export const aidAwayOf = (st: SpadeState, i: number) => (st.aiuti ?? []).filter(
 export const aidAtOf = (st: SpadeState, i: number, q: number) => (st.aiuti ?? []).filter(a => a.to === i && a.arrive <= q).reduce((k, a) => k + a.n, 0);
 /** Soldati del signore `i` fuori dal fortino: verso il nemico, all'assedio, di ritorno o in aiuto a un alleato. */
 export const awayOf = (st: SpadeState, i: number) =>
-  (st.marcia ?? []).filter(m => m.owner === i).reduce((a, m) => a + m.n, 0) + siegesBy(st, i).reduce((a, s) => a + s.n, 0) + campaignsBy(st, i).reduce((a, c) => a + c.n, 0) + aidAwayOf(st, i);
+  (st.marcia ?? []).filter(m => m.owner === i).reduce((a, m) => a + m.n, 0) + siegesBy(st, i).reduce((a, s) => a + s.n, 0) + campaignsBy(st, i).reduce((a, c) => a + c.n, 0) + aidAwayOf(st, i) + condottieriOf(st, i);
 /** Catapulte del signore `i` fuori dal fortino. */
 export const catAwayOf = (st: SpadeState, i: number) =>
   (st.marcia ?? []).filter(m => m.owner === i).reduce((a, m) => a + (m.cat ?? 0), 0) + siegesBy(st, i).reduce((a, s) => a + s.cat, 0) + campaignsBy(st, i).reduce((a, c) => a + c.cat, 0);
@@ -441,6 +454,49 @@ function roll(st: SpadeState): () => number {
     return v;
   };
 }
+
+/** Ciò che le condotte chiedono: `subito` consegna le notizie al signore di turno in questo turno (non al prossimo). */
+function condCtx(g: Game, subito = false): CondotteCtx {
+  const st = ss(g);
+  return {
+    g, st, rnd: roll(st),
+    note: (i, kind, data) => note(g, i, kind, data),
+    tell: (i, d) => (subito && i === g.state.current ? st.inbox.push(d) : send(st, i, d)),
+  };
+}
+
+// ---------------------------------------------------------------- condotte (condotte.ts)
+
+/** Ciò che il giogo chiede: notizie, cronaca e chi non si può colpire (trattato, alleanza, parentela). */
+function giogoCtx(g: Game): GiogoCtx {
+  const st = ss(g);
+  return {
+    g, st,
+    note: (i, kind, data) => note(g, i, kind, data),
+    tell: (i, d) => send(st, i, d),
+    protetto(da, a) {
+      const nome = g.state.players[a].name, tr = treatyOf(g, da, a);
+      if (tr) return `avete un trattato di pace con ${nome} fino al ${900 + tr.fino}`;
+      if (alleati(st, da, a)) return `siete alleati di ${nome}`;
+      if (g.parenti(da, a)) return `siete imparentati con ${nome}`;
+      return null;
+    },
+  };
+}
+
+/** Chiama la potenza `f` (di cui si è amici) contro il signore `target`. */
+export const callPower = (g: Game, target: number, f: (typeof COMMITTENTI)[number]) => chiamaPotenza(giogoCtx(g), target, f);
+/** Manda un dono alla potenza `f` (contromossa: il favore comprato con l'oro). */
+export const giftPower = (g: Game, f: (typeof COMMITTENTI)[number]) => donoPotenza(giogoCtx(g), f);
+export const giftPowerBlock = (g: Game, f: (typeof COMMITTENTI)[number]) => donoBlock(giogoCtx(g), f);
+
+/** Perché non si può chiamare la potenza (null: si può). */
+export const callPowerBlock = (g: Game, target: number, f: (typeof COMMITTENTI)[number]) => chiamataBlock(giogoCtx(g), target, f);
+
+/** Manda `n` soldati dal fortino al servizio della condotta `id`. */
+export const takeCondotta = (g: Game, id: number, n: number) => prendiCondotta(condCtx(g), id, n);
+/** Richiama i soldati dell'ingaggio `id` prima del tempo. */
+export const recallCondotta = (g: Game, id: number) => richiamaCondotta(condCtx(g), id);
 
 /** Feudi confinanti con il signore `i` (indici dei signori ancora in gioco). */
 export function neighbors(g: Game, i: number): number[] {
@@ -700,12 +756,14 @@ export function smobilita(g: Game): { richiamati: number; assedi: number; catapu
     catapulte += m.cat ?? 0;
     m.cat = 0;
   }
+  // al servizio delle potenze: tornano l'anno prossimo, senza il resto della paga
+  richiamati += congedaCondotte(st, me, q);
   catapulte += catapultsOf(st, me);
   if (st.catapulte) st.catapulte[me] = 0;
   const rimborso = INT(catapulte * CATAPULT_COST * CATAPULTE_RIMBORSO);
   p.scudi += rimborso;
   // oltre il tetto della milizia si torna ai campi
-  const tutti = st.soldati[me] + awayOf(st, me) - aidAwayOf(st, me);
+  const tutti = st.soldati[me] + awayOf(st, me) - aidAwayOf(st, me) - condottieriOf(st, me);
   let oltre = Math.max(0, tutti - maxArmy(p, tutti)), congedati = 0;
   const dalFortino = Math.min(oltre, st.soldati[me]);
   st.soldati[me] -= dalFortino;
@@ -960,6 +1018,8 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   const c: Campaign = { owner: me, target, n: sent, cat, goal, q: g.state.q, arrive, ...(merc ? { merc } : {}) };
   (st.campagne ??= []).push(c);
   note(g, me, siege ? 'reinforce' : 'march', { target, n: sent, cat, goal: goal === 'distruzione' ? 1 : 0, arrive: 900 + arrive, merc });
+  // il re che muove guerra a un grande del regno perde legittimità (non per i rinforzi a un assedio)
+  if (!siege) seRe(g.state, me, LEGIT_VOCI.guerra, 'muove guerra a un grande del regno');
   return { ok: true, campaign: c, joined: !!siege };
 }
 
@@ -2350,6 +2410,96 @@ function botBrigands(c: BotCtx): void {
 
 // ---------------------------------------------------------------- agganci
 
+/** Quota della minaccia stimata che il computer tiene a casa quando manda soldati alle condotte. */
+export const CONDOTTE_TIENI: Record<string, number> = { facile: 0.3, medio: 0.6, difficile: 0.8 };
+
+/**
+ * Il computer guerriero e le condotte: tiene a casa il presidio e una parte della minaccia stimata, arruola (medio e
+ * difficile) i volontari che può pagare, e manda gli altri alla potenza che più gli conviene servire: quella di cui ha già
+ * il favore, che più visita il suo feudo, e il cui nemico lo visita poco. Il facile prende solo le condotte piccole, a volte.
+ */
+function botCondotte(c: BotCtx): void {
+  const { g, level, rnd, log } = c;
+  const st = ss(g), me = g.state.current, p = g.player;
+  if (condotteBlock(g, st) || siegesOn(st, me).length || incomingOf(g, me).length) return;
+  if (level === 'facile' && rnd() < 0.5) return;
+  const reserve = level === 'difficile' ? 800 : 1000;
+  const keep = Math.max(presidio(g, level), Math.ceil(threatOf(g, me) * (CONDOTTE_TIENI[level] ?? 0.6)), planOf(st, me, g.state.q)?.n ?? 0);
+  const peso = (f: (typeof FACTIONS)[number]) => (CITY_WEIGHTS[p.feudo] ?? CITY_WEIGHTS[4])[FACTIONS.indexOf(f)];
+  const valore = (chi: (typeof COMMITTENTI)[number]) => favoreDi(g, me, chi) + 0.5 * peso(chi) - 0.5 * peso(NEMICO[chi]);
+  const offerte = condotteVisibili(g, st, me).filter(o => !presa(st, me, o.id) && (level !== 'facile' || o.fascia === 0));
+  if (!offerte.length) return;
+  const chi = COMMITTENTI.filter(x => offerte.some(o => o.chi === x)).sort((a, b) => valore(b) - valore(a))[0];
+  const sue = offerte.filter(o => o.chi === chi).sort((a, b) => b.fascia - a.fascia);
+  // i volontari dell'anno, se il tesoro li paga: la condotta rende più dell'arruolamento
+  if (level !== 'facile') {
+    const voglia = sue.reduce((a, o) => a + o.qty, 0) + keep - st.soldati[me];
+    const k = Math.min(voglia, recruitRoom(g), Math.floor(Math.max(0, p.scudi - reserve) / RECRUIT_COST));
+    if (k > 0 && recruit(g, k).ok) log.push(`arruola ${k} soldati per le condotte`);
+  }
+  for (const o of sue) {
+    const n = Math.min(o.qty, st.soldati[me] - keep);
+    if (n < CONDOTTA_MIN) break;
+    if (takeCondotta(g, o.id, n).ok) log.push(`manda ${n} soldati al servizio dei ${chi}`);
+  }
+}
+
+/** Il giogo che il computer vuole almeno ottenere, in multipli del dono, per chiamare una potenza. */
+export const CHIAMATA_CONVIENE = 5;
+/** Il computer chiama la potenza solo contro chi è in testa, e lo supera almeno di tanto in ricchezza. */
+export const CHIAMATA_DISTACCO = 1.25;
+
+/**
+ * Il computer amico di una potenza (medio e difficile) la chiama per fermare chi è in testa: solo contro il signore più
+ * ricco, se è molto più ricco di lui e il giogo che pagherebbe vale molte volte il dono.
+ */
+function botChiamata(c: BotCtx): void {
+  const { g, level, log } = c;
+  if (level === 'facile' || !g.state.options.condotte) return;
+  const st = ss(g), me = g.state.current, p = g.player;
+  const amiche = potenzeAmiche(g, me);
+  if (!amiche.length || p.scudi < CHIAMATA_DONO + (level === 'difficile' ? 800 : 1500)) return;
+  const ps = g.state.players, rivali = others(g, me);
+  if (!rivali.length) return;
+  const t = rivali.reduce((a, b) => (wealthIndex(ps[b]) > wealthIndex(ps[a]) ? b : a));
+  if (wealthIndex(ps[t]) < CHIAMATA_DISTACCO * wealthIndex(p) || giogoDovuto(st, g, t) < CHIAMATA_CONVIENE * CHIAMATA_DONO) return;
+  const f = amiche.find(x => !callPowerBlock(g, t, x));
+  if (f && callPower(g, t, f).ok) log.push(`chiama ${f} contro ${ps[t].name}, il più ricco`);
+}
+
+/** Favore di un rivale presso una potenza da cui il computer si sente minacciato. */
+export const DONO_MINACCIA = 40;
+/** Il computer dona finché non è amico della potenza, con un margine contro l'oblio; poi smette. */
+export const DONO_BASTA = FAVORE_AMICO + 2;
+
+/**
+ * Le contromosse del computer (medio e difficile): chi è fra i due più ricchi, o porta un giogo, compra con l'oro
+ * l'amicizia della potenza di cui un rivale è più vicino a essere amico, perché non possa chiamarla contro di lui; solo
+ * quella, e solo fino all'amicizia. Fa il conto: compra l'amicizia solo se i doni che mancano costano meno del giogo che
+ * la potenza gli chiederebbe oggi.
+ */
+function botDoni(c: BotCtx): void {
+  const { g, level, log } = c;
+  if (level === 'facile' || !g.state.options.condotte) return;
+  const st = ss(g), me = g.state.current, ps = g.state.players;
+  const rivali = others(g, me);
+  const piuRicchi = [me, ...rivali].sort((a, b) => wealthIndex(ps[b]) - wealthIndex(ps[a])).slice(0, 2);
+  if (!piuRicchi.includes(me) && !gioghiSu(st, me).length) return;
+  const minacce = COMMITTENTI
+    .map(f => ({ f, top: Math.max(0, ...rivali.filter(j => !g.parenti(me, j)).map(j => favoreDi(g, j, f))) }))
+    .filter(x => x.top >= DONO_MINACCIA && favoreDi(g, me, x.f) < Math.min(DONO_TETTO, DONO_BASTA))
+    .sort((a, b) => b.top - a.top)
+    .slice(0, 1);
+  for (const { f } of minacce) {
+    const mancano = Math.ceil((DONO_BASTA - favoreDi(g, me, f)) / DONO_FAVORE);
+    if (mancano * donoCosto(g) > giogoDovuto(st, g, me)) continue;
+    for (let k = 0; k < 2 && favoreDi(g, me, f) < DONO_BASTA && !giftPowerBlock(g, f) && g.player.scudi > donoCosto(g) * (level === 'difficile' ? 6 : 10); k++) {
+      const r = giftPower(g, f);
+      if (r.ok) log.push(`manda un dono a ${f} (${r.costo} scudi)`);
+    }
+  }
+}
+
 export const rules: ExpansionRules = {
   id: ID,
   init: (state): SpadeState => {
@@ -2403,6 +2553,12 @@ export const rules: ExpansionRules = {
     st.mail = st.mail.filter(m => m.to !== me);
     treatyTurn(g);
     allianceTurn(g);
+    // le condotte: il favore si dimentica un poco, e tornano i soldati del servizio finito
+    if (g.state.options.condotte) {
+      oblioFavore(g.player);
+      ritorni(condCtx(g, true));
+      annotaTesoro(st, g);
+    }
     // le schiere che arrivano a casa: la malattia ne ha portati via fino al 5% per anno di viaggio
     const home = (st.marcia ?? []).filter(m => m.owner === me && m.back <= g.state.q);
     if (home.length) {
@@ -2440,6 +2596,12 @@ export const rules: ExpansionRules = {
 
   onEvent(g, eventId, outcome) {
     const st = ss(g), me = g.state.current, p = g.player;
+    // la visita chiamata: piegarsi o perdere porta il giogo; vincere la respinge
+    const ph = g.state.phase;
+    if (ph.kind === 'evento' && ph.chiamata && ph.faction) {
+      const opt = (outcome as { option?: string }).option;
+      esitoVisita(giogoCtx(g), ph.chiamata.da, ph.faction, ph.chiamata.giogo, opt === 'sottomettersi', outcome.win);
+    }
     // i mercenari del fortino hanno combattuto contro l'orda: se ne vanno
     if (factionOfEvent(eventId) && outcome.win !== undefined && st.mercenari?.[me]) st.mercenari[me] = null;
     // la rivolta del popolo: i soldati del fortino la reprimono, se il signore lo ordina
@@ -2483,8 +2645,15 @@ export const rules: ExpansionRules = {
     return { soldati: (st.soldati[me] + mercsOf(g, st, me)) * SOLDIER_VS_HORDE, mura: 1 + WALL_VS_HORDE * st.mura[me] };
   },
 
+  // la visita chiamata: arriva al posto dell'imprevisto
+  visitaChiamata: g => (g.state.options.condotte ? visita(giogoCtx(g)) : null),
+
   onIncome(g, amount) {
     const st = ss(g), me = g.state.current;
+    if (g.state.options.condotte) {
+      annotaRendita(st, g, amount);
+      pagaGioghi(giogoCtx(g));
+    }
     if (st.brigands !== me || amount <= 0) return;
     const loss = INT(amount * BRIGAND_TAX);
     g.player.scudi -= loss;
@@ -2496,7 +2665,7 @@ export const rules: ExpansionRules = {
     // una decisione rimasta in sospeso: i briganti vanno sul più ricco
     if (st.pendingMove === me) moveBrigands(g, botBrigandTarget(g, 'difficile', roll(st)));
     // il soldo spetta anche a chi è lontano (non a chi è in aiuto a un alleato: lo paga lui); le catapulte vogliono manutenzione
-    const army = st.soldati[me] + awayOf(st, me) - aidAwayOf(st, me);
+    const army = st.soldati[me] + awayOf(st, me) - aidAwayOf(st, me) - condottieriOf(st, me);
     const cat = catapultsOf(st, me) + catAwayOf(st, me);
     const soldo = army * SOLDO + cat * CATAPULT_UPKEEP;
     if (soldo > 0) {
@@ -2510,6 +2679,7 @@ export const rules: ExpansionRules = {
     resolveBattles(g);
     rimandaAiuti(g);
     completaMura(ss(g));
+    chiudiAnnoCondotte(condCtx(g));
   },
 
   // saldo dei cittadini: chi subisce un assalto perde gente, la lunga pace ne attira
@@ -2549,6 +2719,9 @@ export const rules: ExpansionRules = {
     botSiege(c);
     botJoinAlly(c);
     botWar(c);
+    botCondotte(c);
+    botChiamata(c);
+    botDoni(c);
     botGarrison(c);
   },
 };

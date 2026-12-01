@@ -66,6 +66,8 @@ export interface Generazione {
   rango: number;
   /** incoronato re d'Italia */
   re?: true;
+  /** anni di regno (opzione `legittimita`: il prestigio della corona si conta per anno) */
+  anniRe?: number;
   /** ha preso il posto dell'erede legittimo con una congiura: i signori fuori dalla famiglia non lo votano */
   usurpatore?: true;
   /** fratelli cadetti che hanno avuto parte dell'eredità */
@@ -133,6 +135,12 @@ export interface DinastiaState {
   testamento?: number;
   /** il notaio ha già ricordato al re di fare testamento (una volta per regno) */
   ricordato?: true;
+  /** legittimità del re, 0..100 (opzione `legittimita`, src/domain/legittimita.ts); assente: regole di prima */
+  legit?: number;
+  /** le ultime voci che hanno mosso la legittimità */
+  legitVoci?: { q: number; delta: number; voce: string }[];
+  /** anno (q) dell'ultima dieta di Pavia */
+  dieta?: number;
   /** signori che quest'anno hanno le condizioni del trono (vacante) */
   candidati?: number[];
   /** famiglia e matrimoni (src/domain/famiglia.ts) */
@@ -265,6 +273,17 @@ export const ACRI_BASE = 500;
 /** prestigio: titoli di ogni generazione (rango 1..5), corona, ricchezza finale */
 export const PRESTIGIO_RANGO = [0, 50, 120, 200, 300] as const;
 export const PRESTIGIO_RE = 400;
+/** con la legittimità: prestigio della corona per anno di regno */
+export const PRESTIGIO_RE_ANNO = 12;
+/** legittimità all'incoronazione: primo re o eletto di un'altra casata, erede eletto, usurpatore; massimo */
+export const LEGIT_INIZIO = { nuovo: 60, erede: 50, usurpatore: 30 } as const;
+export const LEGIT_MAX = 100;
+/** il testamento vale nulla fino a [0] di legittimità, pieno da [1] */
+export const LEGIT_TESTAMENTO = [30, 70] as const;
+/** probabilità che un grande senza legami voti l'erede, con legittimità piena */
+export const LEGIT_LEGITTIMISTI = 0.4;
+/** dopo tanti re di fila della stessa casata, l'erede è eleggibile solo con questa legittimità */
+export const LEGIT_TERZA = { re: 2, soglia: 70 } as const;
 /** la ricchezza conta con la radice quadrata, diviso questo valore: 1 milione vale 250 */
 export const PRESTIGIO_RICCHEZZA = 4;
 
@@ -606,13 +625,23 @@ export function candidaAlTrono(d: DinastiaState, i: number): boolean {
 }
 
 /** Il signore i diventa re: la corona alla sua generazione; il testamento è da fare (il computer indica subito il suo erede). */
-function incorona(state: GameState, d: DinastiaState, i: number): void {
+function incorona(state: GameState, d: DinastiaState, i: number, erede = false): void {
   d.re = i;
   d.reDal = state.q;
   delete d.testamento;
   delete d.ricordato;
-  signoreOf(d, i).re = true;
+  const sig = signoreOf(d, i);
+  sig.re = true;
   if (state.players[i].bot) d.testamento = i;
+  // la legittimità: piena per un re nuovo, meno per l'erede, poca per l'usurpatore
+  if (state.options.legittimita) {
+    sig.anniRe ??= 0;
+    d.legit = sig.usurpatore ? LEGIT_INIZIO.usurpatore : erede ? LEGIT_INIZIO.erede : LEGIT_INIZIO.nuovo;
+    d.legitVoci = [{ q: state.q, delta: d.legit, voce: sig.usurpatore ? "l'incoronazione dell'usurpatore" : erede ? "l'elezione dell'erede" : "l'incoronazione" }];
+  } else {
+    delete d.legit;
+    delete d.legitVoci;
+  }
 }
 
 /** Il primo re (o il trono vacante perché la casata del re è caduta): fra chi a fine anno ha le condizioni del trono, il più ricco. */
@@ -631,6 +660,29 @@ export const RANGO_ELEGGIBILE = 3;
 export const TESTAMENTO_BONUS = 3;
 /** I voti del testamento del re di questo rango. */
 export const votiTestamento = (rango: number) => rango + TESTAMENTO_BONUS;
+/** Quanto vale il testamento con questa legittimità (0..1; senza legittimità: pieno). */
+export function quotaTestamento(legit: number | undefined): number {
+  if (legit === undefined) return 1;
+  const [a, b] = LEGIT_TESTAMENTO;
+  return Math.max(0, Math.min(1, (legit - a) / (b - a)));
+}
+/** I voti del testamento del re, con la sua legittimità. */
+export const votiTestamentoOggi = (d: DinastiaState, rango: number) => Math.round(votiTestamento(rango) * quotaTestamento(d.legit));
+/** Probabilità che un grande senza legami voti l'erede: adulto o bambino, secondo la legittimità del re morto. */
+export function probLegittimista(d: DinastiaState, bambino: boolean): number {
+  if (d.legit === undefined) return bambino ? LEGITTIMITA.bambino : LEGITTIMITA.adulto;
+  const p = LEGIT_LEGITTIMISTI * (d.legit / LEGIT_MAX);
+  return bambino ? p * (LEGITTIMITA.bambino / LEGITTIMITA.adulto) : p;
+}
+/** Re di fila della casata i prima dell'erede (che è già succeduto): la terza generazione chiede legittimità alta. */
+export function reDiFila(d: DinastiaState, i: number): number {
+  const gens = d.casate[i].generazioni;
+  let n = 0;
+  for (let k = gens.length - 2; k >= 0 && gens[k].re; k--) n++;
+  return n;
+}
+/** L'erede della casata del re morto non può essere eletto: troppi re di fila, e legittimità troppo bassa. */
+export const terzaNegata = (d: DinastiaState, casaRe: number) => d.legit !== undefined && reDiFila(d, casaRe) >= LEGIT_TERZA.re && d.legit < LEGIT_TERZA.soglia;
 /** probabilità che un signore senza legami voti l'erede legittimo: adulto, bambino (sotto reggenza) */
 export const LEGITTIMITA = { adulto: 0.2, bambino: 0.05 } as const;
 
@@ -658,7 +710,7 @@ export function votoSuccessione(state: GameState, d: DinastiaState, i: number, c
   if (legittimo && parenti(d, i, casaRe)) return casaRe;
   if (legittimo && simpatia) return casaRe;
   // un erede bambino trova meno voti
-  if (legittimo && dinastiaRandom(d) < (inReggenza(d, casaRe, q) ? LEGITTIMITA.bambino : LEGITTIMITA.adulto)) return casaRe;
+  if (legittimo && dinastiaRandom(d) < probLegittimista(d, inReggenza(d, casaRe, q))) return casaRe;
   // gli altri fanno fronte comune: tutti per lo sfidante con più prestigio fuori dalla famiglia del re, perché la corona non
   // resti sempre nella stessa casata
   const fuori = ok.filter(j => j !== casaRe && !parenti(d, j, casaRe));
@@ -686,10 +738,12 @@ export interface Elezione {
  * A pari voti, il più ricco.
  */
 export function eleggiSuccessore(state: GameState, d: DinastiaState, casaRe: number, simpatia = false): Elezione {
-  const c = eleggibili(state, casaRe);
+  let c = eleggibili(state, casaRe);
+  // la terza generazione: senza legittimità alta l'erede non concorre (se c'è qualcun altro da eleggere)
+  if (terzaNegata(d, casaRe) && c.length > 1) c = c.filter(j => j !== casaRe);
   const voti: Record<number, number> = Object.fromEntries(c.map(j => [j, 0]));
   const testamento = d.testamento !== undefined && c.includes(d.testamento) ? d.testamento : undefined;
-  if (testamento !== undefined) voti[testamento] += votiTestamento(rankOf(state.players[casaRe]));
+  if (testamento !== undefined) voti[testamento] += votiTestamentoOggi(d, rankOf(state.players[casaRe]));
   state.players.forEach((p, i) => {
     if (i === casaRe || p.caduto !== undefined) return;
     const v = votoSuccessione(state, d, i, c, casaRe, simpatia);
@@ -697,7 +751,7 @@ export function eleggiSuccessore(state: GameState, d: DinastiaState, casaRe: num
   });
   const re = c.reduce((a, b) => (voti[b] > voti[a] || (voti[b] === voti[a] && wealthIndex(state.players[b]) > wealthIndex(state.players[a])) ? b : a));
   d.casaRe = casaRe;
-  incorona(state, d, re);
+  incorona(state, d, re, re === casaRe);
   return { re, voti, ...(testamento !== undefined ? { testamento } : {}) };
 }
 
@@ -777,7 +831,8 @@ export interface Prestigio {
 export function prestigioOf(d: DinastiaState, i: number, p: Player): Prestigio {
   const gens = d.casate[i].generazioni;
   const titoli = gens.reduce((a, g, k) => a + PRESTIGIO_RANGO[(k === gens.length - 1 && p.caduto === undefined ? Math.max(g.rango, rankOf(p)) : g.rango) - 1], 0);
-  const corone = gens.filter(g => g.re).length * PRESTIGIO_RE;
+  // con la legittimità la corona vale per anno di regno; senza (partite di prima), a generazione
+  const corone = gens.filter(g => g.re).reduce((a, g) => a + (g.anniRe !== undefined ? g.anniRe * PRESTIGIO_RE_ANNO : PRESTIGIO_RE), 0);
   const ricchezza = p.caduto === undefined ? Math.round(Math.sqrt(Math.max(0, wealthIndex(p))) / PRESTIGIO_RICCHEZZA) : 0;
   const nozze = d.casate[i].lustro ?? 0;
   return { titoli, corone, nozze, ricchezza, totale: titoli + corone + nozze + ricchezza };

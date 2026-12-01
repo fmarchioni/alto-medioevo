@@ -28,7 +28,8 @@ import type { Game } from '../../domain/turn';
 import type { ActionResult } from '../../domain/types';
 import { vietato } from '../../domain/vocazioni';
 import { late, rollJourney, type EventoViaggio } from './carovane';
-import { PIAZZE, travelYears, type PiazzaId } from './geografia';
+import { PEDAGGIO, PIAZZE, STRADA_DI, travelYears, type PiazzaId } from './geografia';
+import { campioneDi, FAVORE_AMICO, type FactionId } from '../../domain/fazioni';
 import { conStrade, MERCI, type Merce, type MerciState } from './merci';
 
 /** La prima fiera e ogni quanti anni si tiene. */
@@ -168,7 +169,9 @@ export type FieraDispatch =
   | { k: 'fieraPersa'; c: Contratto; price: number; winner: number; soci?: number[]; winPrice: number }
   | { k: 'fieraRifiutata'; c: Contratto; price: number }
   | { k: 'fieraSpedita'; c: Contratto; qty: number; arrive: number }
-  | { k: 'fieraPagata'; c: Contratto; qty: number; perse: number; gain: number; ritardo: boolean; evento?: EventoViaggio; prestigio: number }
+  | { k: 'fieraPagata'; c: Contratto; qty: number; perse: number; gain: number; ritardo: boolean; evento?: EventoViaggio; prestigio: number; pedaggio?: { a: number; f: FactionId; scudi: number } }
+  /** al campione di una potenza: il pedaggio di una carovana passata per le sue strade */
+  | { k: 'pedaggioRiscosso'; da: number; f: FactionId; scudi: number; piazza: PiazzaId }
   | { k: 'fieraMancata'; c: Contratto; manca: number; penale: number; prestigio: number }
   /** il vino annacquato è stato scoperto alla consegna */
   | { k: 'vinoScoperto'; c: Contratto; multa: number; prestigio: number; fino: number }
@@ -537,6 +540,27 @@ export function chiudiImpegni(c: FairCtx): { spediti: number; mancati: number } 
   return { spediti, mancati };
 }
 
+/**
+ * Il pedaggio (con le condotte): la carovana è passata per le strade di una potenza, e il suo campione (il signore che
+ * ne ha il favore più alto, almeno amico) ne prende una parte. Non paga chi è amico della stessa potenza.
+ */
+function pedaggioDi(c: FairCtx, gain: number, piazza: PiazzaId): { a: number; f: FactionId; scudi: number } | null {
+  const { g } = c, me = g.state.current, ps = g.state.players;
+  if (!g.state.options.condotte || gain <= 0) return null;
+  const f = STRADA_DI[piazza];
+  if ((ps[me].favore?.[f] ?? 0) >= FAVORE_AMICO) return null;
+  const a = campioneDi(ps, f, me);
+  if (a === null) return null;
+  const scudi = INT(gain * PEDAGGIO);
+  if (scudi <= 0) return null;
+  ps[me].scudi -= scudi;
+  ps[a].scudi += scudi;
+  c.tell(a, { k: 'pedaggioRiscosso', da: me, f, scudi, piazza });
+  c.note(me, 'pedaggioPagato', { a, scudi });
+  c.note(a, 'pedaggioRiscosso', { da: me, scudi });
+  return { a, f, scudi };
+}
+
 /** Inizio del turno: le carovane arrivate alle piazze si fanno pagare. */
 export function arrivals(c: FairCtx): void {
   const { g, st } = c, me = g.state.current, p = g.player;
@@ -556,10 +580,11 @@ export function arrivals(c: FairCtx): void {
     const arrived = s.qty - s.perse, ritardo = late(s);
     const gain = INT(arrived * imp.price * (ritardo ? PAGA_RITARDO : 1));
     p.scudi += gain;
+    const pedaggio = pedaggioDi(c, gain, imp.c.piazza);
     // consegna intera e puntuale: prestigio della fascia; ritardi e perdite lo tolgono (la consegna parziale l'ha già tolto)
     const delta = s.perse ? PRESTIGIO_FIERA.perdita : ritardo ? PRESTIGIO_FIERA.ritardo : s.qty === imp.c.qty ? deliveryPrestige(imp.c) : 0;
     const prestigio = delta ? c.prestige(me, delta) : 0;
-    c.tell(me, { k: 'fieraPagata', c: imp.c, qty: s.qty, perse: s.perse, gain, ritardo, ...(s.evento ? { evento: s.evento } : {}), prestigio });
+    c.tell(me, { k: 'fieraPagata', c: imp.c, qty: s.qty, perse: s.perse, gain, ritardo, ...(s.evento ? { evento: s.evento } : {}), prestigio, ...(pedaggio ? { pedaggio } : {}) });
     c.note(me, 'fairPaid', { good: MERCI.indexOf(imp.c.good), qty: arrived, gain, piazza: PIAZZE.findIndex(x => x.id === imp.c.piazza) });
   }
 }

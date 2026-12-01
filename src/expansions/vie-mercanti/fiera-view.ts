@@ -10,6 +10,10 @@ import {
   visibleTo, type Contratto, type FieraDispatch, type FieraState,
 } from './fiera';
 import { PIAZZE, travelYears } from './geografia';
+import type { FactionId } from '../../domain/fazioni';
+
+/** "dei Franchi", "degli Ungari": le terre di una potenza. */
+const DELLA: Record<FactionId, string> = { franchi: 'dei Franchi', ungari: 'degli Ungari', longobardi: 'dei Longobardi', bizantini: 'dei Bizantini', saraceni: 'dei Saraceni' };
 import { conStrade, MERCI, UNITA, type Merce } from './merci';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -52,8 +56,10 @@ export function fairDispatchText(d: FieraDispatch, st: GameState): string {
       const road = d.evento === 'briganti' ? ` I briganti hanno portato via ${qtyOf(d.c.good, d.perse)}.`
         : d.evento === 'rotture' ? ` Per strada sono andati perduti ${qtyOf(d.c.good, d.perse)}.`
           : d.ritardo ? ` La carovana è arrivata con un anno di ritardo: i mercanti pagano un decimo in meno.` : '';
-      return `La carovana è arrivata a ${piazzaName(d.c)}: ${committente(d.c)} pagano <b>${n(d.gain)} scudi</b> per ${qtyOf(d.c.good, arrived)}.${road}${d.prestigio ? ` Prestigio mercantile ${signed(d.prestigio)}.` : ''}`;
+      const toll = d.pedaggio ? ` La strada passa per le terre ${DELLA[d.pedaggio.f]}: ${P(d.pedaggio.a)}, loro amico, ne ha preso il pedaggio, <b>${n(d.pedaggio.scudi)} scudi</b>.` : '';
+      return `La carovana è arrivata a ${piazzaName(d.c)}: ${committente(d.c)} pagano <b>${n(d.gain)} scudi</b> per ${qtyOf(d.c.good, arrived)}.${road}${toll}${d.prestigio ? ` Prestigio mercantile ${signed(d.prestigio)}.` : ''}`;
     }
+    case 'pedaggioRiscosso': return `Una carovana di ${P(d.da)} diretta a ${PIAZZE.find(x => x.id === d.piazza)?.name ?? ''} è passata per le terre ${DELLA[d.f]}: come loro amico ne avete preso il pedaggio, <b>${n(d.scudi)} scudi</b>.`;
     case 'vinoScoperto': return `A ${piazzaName(d.c)} un mercante ha assaggiato il vostro vino e lo ha trovato annacquato! ${committente(d.c)} non pagano nulla e vi chiedono una multa di <b>${n(d.multa)} scudi</b>. Prestigio mercantile ${signed(d.prestigio)}, e alle fiere non vi vogliono fino al ${yearOf(d.fino)}.`;
     case 'consoleScoperto': return `Si è saputo che avevate comprato il console per il contratto di ${contractLine(d.c)}! Niente contratto, prestigio mercantile ${signed(d.prestigio)}, e alle fiere non vi vogliono fino al ${yearOf(d.fino)}.`;
     case 'consoleFatto': return `Il console ha fatto il suo lavoro: il contratto di ${contractLine(d.c)} è vostro al prezzo base.`;
@@ -73,6 +79,7 @@ export function fairDispatchHead(d: FieraDispatch): { from: string; title: strin
     case 'fieraSpedita': return { from: 'dalla strada', title: 'Carovana partita' };
     case 'fieraPagata': return { from: `da ${piazzaName(d.c)}`, title: 'Contratto pagato' };
     case 'fieraMancata': return { from: 'dalla fiera', title: 'Penale' };
+    case 'pedaggioRiscosso': return { from: 'dalla strada', title: 'Il pedaggio' };
     case 'vinoScoperto': return { from: `da ${piazzaName(d.c)}`, title: 'Vino annacquato!' };
     case 'consoleScoperto': return { from: 'dalla fiera', title: 'Il console ha parlato' };
     case 'consoleFatto': return { from: 'dalla fiera', title: 'Il console comprato' };

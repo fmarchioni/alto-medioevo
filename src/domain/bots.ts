@@ -26,6 +26,7 @@ import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
+import { costoDieta, dietaBlock } from './legittimita';
 
 /** Resoconto del turno di un signore guidato dal computer. */
 export interface BotTurnReport {
@@ -463,11 +464,23 @@ function nozze(c: Ctx, level: BotLevel): void {
   }
 }
 
+/** Il computer re convoca la dieta quando la legittimità vacilla e il tesoro lo consente (il facile non ci pensa). */
+function botDietaOk(g: Game, level: BotLevel): boolean {
+  const st = g.state, d = st.dinastia, me = st.current;
+  if (level === 'facile' || !d || d.re !== me || d.legit === undefined) return false;
+  if (d.legit >= (level === 'difficile' ? 55 : 45) || dietaBlock(st, me)) return false;
+  return g.player.scudi >= costoDieta(st, me) * 4;
+}
+
 function invest(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
   const p = g.player;
   g.rules?.botBeforeInvest?.({ g, level, rnd, log });
   nozze(c, level);
+  if (botDietaOk(g, level)) {
+    const r = g.convocaDieta();
+    if (r.ok) log.push(`convoca la dieta di Pavia (${r.costo} scudi ai grandi)`);
+  }
   const prestito = botPrestiti(g, level);
   if (prestito) log.push(prestito);
   // Dinastia: gli scudi avuti in prestito dalla casata si tengono da parte per renderli;

@@ -32,6 +32,8 @@ import {
 } from './rules';
 import { mercsOf, TRADITORE_MURA } from './carte';
 import { cardChronicle, cardsAside } from './carte-view';
+import { condottaDispatchItem, condottePanel, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
+import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -310,6 +312,8 @@ function battleTaleBody(w: WarResult, head: string, spoils: string): string {
 }
 
 function dispatchItem(d: Dispatch, st: GameState): ScrollItem {
+  if (d.k === 'condotteAperte' || d.k === 'condottaTornata') return condottaDispatchItem(d, st);
+  if (d.k === 'chiamataEsito' || d.k === 'giogoRata') return giogoDispatchItem(d, st);
   if (d.k === 'casata') return dispaccioCasata(d.d, st);
   if (d.k === 'attacked') return { title: d.war.win ? (d.war.siege ? 'Sotto assedio' : 'Il feudo è stato saccheggiato') : 'Assalto respinto', from: 'dalle mura', body: warText(d.war, st.players, false) };
   if (d.k === 'battle') return { title: d.war.fell ? 'Il feudo nemico è caduto' : d.war.win ? `Vittoria a ${FEUDI[st.players[d.war.defender].feudo]}` : `Sconfitta a ${FEUDI[st.players[d.war.defender].feudo]}`, from: 'dal campo di battaglia', body: warText(d.war, st.players, true) };
@@ -649,6 +653,7 @@ const PANELS: Record<string, { title: string; render: (g: Game, st: SpadeState) 
   assedio: { title: "L'assedio", render: assedioPanel },
   pace: { title: 'Trattati e alleanze', render: pacePanel },
   briganti: { title: 'I briganti', render: brigantiPanel },
+  condotte: { title: 'Le condotte', render: condottePanel },
 };
 
 // ---------------------------------------------------------------- vista
@@ -668,6 +673,7 @@ export const view: ExpansionView = {
     `Spia: gli eserciti altrui sono segreti; una spia costa ${SPY_COST} scudi, se ne tiene una sola e per ${SPY_YEARS} anni rivela i soldati di tutti i signori.`,
     `Mura: fino a ${MURA_MAX} cerchie, difendono da guerre, fazioni e briganti (+${Math.round(WALL_VS_HORDE * 100)}% di difesa contro le orde per cerchia), ma non contano per il rango.`,
     `Briganti: chi li subisce li manda sul feudo di un avversario, che perde un quarto delle rendite finché non li scaccia o non paga.`,
+    `Condotte: ogni tre anni, l'anno dopo la fiera, Franchi, Bizantini e Longobardi assoldano i vostri soldati per le loro guerre. Pagano, ma soprattutto ricordano: chi le serve ne guadagna il favore, e una potenza amica non visita più il feudo. Il nemico contro cui si combatte se ne ricorda.`,
   ],
 
   cards(g): ExtCard[] {
@@ -683,6 +689,7 @@ export const view: ExpansionView = {
       { panel: 'torri', title: 'Torri di guardia', sub: towerAlerts(g, me, 'guerra').length ? 'nemici in vista!' : `livello ${torriOf(st, me)} di ${TORRI_MAX}`, art: art.torri },
       { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} catapulte` : ''}`, art: art.esercito },
       { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 },
+      ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito }] : []),
       { panel: 'pace', title: 'Trattati e alleanze', sub: allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 },
       ...siege,
       ...(hasBand ? [band] : []),
@@ -894,6 +901,8 @@ export const view: ExpansionView = {
       case 'pace': return treatiesOf(g, me).length
         ? `${h(p)}, i trattati ci danno respiro: è il momento di arruolare e fortificarci.`
         : `Un messo e un dono, ${h(p)}, valgono a volte più di mille lance. Ma chi abbiamo offeso senza che ci rendesse il colpo vorrà la sua vendetta.`;
+      case 'condotte': if (vietato(p, 'condotte')) return `${h(p)}, i guerrieri del regno servono le potenze forestiere e ne guadagnano l'amicizia: possono chiamarle contro di noi. Un dono ben fatto ci rende loro amici, e un amico non lo si assale.`;
+        return `${h(p)}, le potenze forestiere pagano i soldati, ma ricordano soprattutto chi le ha servite. Il favore dei Franchi o dei Bizantini vale più di qualunque paga.`;
       case 'briganti': return `${h(p)}, i briganti sono nei nostri boschi e taglieggiano i mercanti. Ogni anno che restano ci costa un quarto delle rendite.`;
     }
     return '';
@@ -903,7 +912,7 @@ export const view: ExpansionView = {
     const panel = PANELS[ui.panel ?? ''];
     if (!panel) return '';
     const back = g.state.phase.kind === 'investimenti' ? 'Torna alla guerra' : 'Torna alla delibera';
-    const title = ui.panel === 'esercito' && vietato(g.player, 'marcia') ? 'La milizia' : panel.title;
+    const title = ui.panel === 'esercito' && vietato(g.player, 'marcia') ? 'La milizia' : ui.panel === 'condotte' && vietato(g.player, 'condotte') ? 'Le potenze forestiere' : panel.title;
     return `<h2>${title}</h2>${speechBox(ARDENGO, ui.say)}<div class="ext-panel">${panel.render(g, ss(g))}</div>
       <div class="btns"><button data-act="extClose" class="primary">${back}</button></div>`;
   },
@@ -911,6 +920,28 @@ export const view: ExpansionView = {
   act(g, op, data, field): ExtActionResult {
     const p = g.player, st = ss(g), me = g.state.current;
     switch (op) {
+      case 'condotta': {
+        const id = Number(data.id), k = field(`condotta-${id}`);
+        const r = takeCondotta(g, id, k);
+        return {
+          say: reaction(r, `${n(k)} soldati partono al servizio della potenza, ${h(p)}. Hanno avuto ${n(r.anticipo ?? 0)} scudi d'anticipo.`, p),
+          suono: r.ok ? 'metallo' : undefined,
+        };
+      }
+      case 'dono': {
+        const f = data.f as 'franchi' | 'bizantini' | 'longobardi';
+        const r = giftPower(g, f);
+        return { say: reaction(r, `Il dono è partito, ${h(p)}: ${n(r.costo ?? 0)} scudi. La potenza se ne ricorderà (favore ${r.favore ?? 0}).`, p), suono: r.ok ? 'corno' : undefined };
+      }
+      case 'chiama': {
+        const f = data.f as 'franchi' | 'bizantini' | 'longobardi', t = field(`chiama-${f}`);
+        const r = callPower(g, t, f);
+        return { say: reaction(r, `Il dono è partito, ${h(p)}. La potenza marcerà contro ${g.state.players[t]?.name ?? ''} l'anno prossimo.`, p) };
+      }
+      case 'richiamo': {
+        const r = recallCondotta(g, Number(data.id));
+        return { say: reaction(r, `Il messo è partito, ${h(p)}: i soldati saranno a casa all'inizio del ${900 + (r.back ?? 0)}. La potenza non ne sarà contenta.`, p) };
+      }
       case 'tower': {
         const r = buildTower(g);
         return { say: reaction(r, `Le vedette salgono sulle torri, ${h(p)}: ora sono al livello ${torriOf(st, me)}. Nessun esercito ci coglierà di sorpresa.`, p) };
@@ -1082,6 +1113,8 @@ export const view: ExpansionView = {
     const d = f.data, P = (i: number) => who(players[i]);
     const card = cardChronicle(f.kind, d, players);
     if (card !== undefined) return card;
+    const condotta = condotteChronicle(f.kind, d) ?? giogoChronicle(f.kind, d, players);
+    if (condotta) return condotta;
     switch (f.kind) {
       // gli eserciti sono segreti (si scoprono con le spie): la cronaca non ne dice il numero
       case 'recruit': return 'Arruolò nuovi soldati fra i suoi servi.';

@@ -13,6 +13,7 @@ import { annualSentence, fattoSentence, fattoTitle } from './fatti';
 import { impresaHeadline, impresaSentence } from './imprese';
 import { seizedSentence } from './pignoramenti';
 import { sensaleSentence } from './sensale';
+import { CONSIGLIERI } from '../domain/consigliere';
 import { eventArt, fattoArt, illustrationUrl, miniatureUrl } from './citta/assets';
 import { MINIATURE } from './miniature-elenco';
 import { operaScena, scenaDellAnno, titoloScena } from './investiture';
@@ -305,6 +306,8 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
 
   // il sensale di piazza
   for (const x of py.of('sensale')) put(1.8, sensaleSentence(x.who, x.cost));
+  // il consigliere di corte
+  for (const x of py.of('consigliere')) put(1.2, `Pagò ${x.cost.toLocaleString('it-IT')} scudi a ${CONSIGLIERI[x.grado].nome}, il suo consigliere di corte.`);
 
   // costruzioni
   const count = (k: string) => py.of('build').filter(b => b.kind === k).length;
@@ -328,6 +331,9 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
       ? 'Stanchi delle gabelle sul commerzio, i mercanti chiusero uno dei suoi mercati.'
       : 'Attirato dalla sua fama di signore onesto, un mercante forestiero aprì un nuovo mercato nel feudo.');
   }
+
+  // la dieta di Pavia (Dinastia, con la legittimità): c'è anche senza espansioni
+  for (const f of py.of('ext')) if (f.kind === 'dieta') put(2, `Convocò i grandi alla dieta di Pavia e divise fra loro ${f.data.scudi.toLocaleString('it-IT')} scudi di doni.`);
 
   // fatti dell'espansione che non sono in prima pagina: fondaco, prestiti, fiere, torri...
   if (view) {

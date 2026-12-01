@@ -47,6 +47,17 @@ export const PIAZZE = [
 ] as const;
 export type PiazzaId = (typeof PIAZZE)[number]['id'];
 
+/**
+ * Pedaggio (con le condotte): la potenza che controlla la strada verso ciascuna piazza. Venezia e Costantinopoli sono
+ * dell'Impero d'Oriente; Genova e Pisa stanno nel regno dei Franchi; per Amalfi e per lo stretto di Messina si passa dai
+ * principati longobardi del Sud.
+ */
+export const STRADA_DI: Record<PiazzaId, 'franchi' | 'bizantini' | 'longobardi'> = {
+  venezia: 'bizantini', costantinopoli: 'bizantini', genova: 'franchi', pisa: 'franchi', amalfi: 'longobardi', messina: 'longobardi',
+};
+/** Quota del pagamento di una carovana che va al campione della potenza che controlla la strada. */
+export const PEDAGGIO = 0.05;
+
 /** Distanza fra due zone: 0 la stessa, 1 vicine, fino a 3 (Nord e Isole). */
 export const zoneApart = (a: Zona, b: Zona) => Math.abs(ZONE.indexOf(a) - ZONE.indexOf(b));
 

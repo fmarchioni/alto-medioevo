@@ -18,6 +18,25 @@ import { INFO } from './fazioni';
 import { prestitiSection } from './prestiti';
 import { voltoPersona, voltoSrc } from './volti';
 import { SPADE_ID, usaEspansione } from '../domain/vocazioni';
+import { LEGIT_TERZA, reDiFila, votiTestamentoOggi, type DinastiaState } from '../domain/dinastia';
+import { costoDieta, DIETA, dietaBlock, gradoLegit, LEGIT_VOCI } from '../domain/legittimita';
+
+/** La legittimità del re: per il re il numero, le voci e la dieta; per gli altri una parola. */
+function legitSection(g: Game, d: DinastiaState): string {
+  if (d.legit === undefined || d.re === null) return '';
+  const st = g.state, me = st.current, grado = gradoLegit(d.legit);
+  // il re vivo è l'ultimo della casata: con i suoi predecessori di fila, il suo erede sarebbe il terzo
+  const terza = reDiFila(d, d.re) + 1 >= LEGIT_TERZA.re;
+  const regole = `Cala con il lungo regno, quando il re è troppo più ricco degli altri, quando pretende gli aiuti dei vassalli, muove guerra a un grande o chiama gli stranieri contro di lui. Cresce con la dieta di Pavia e con le nozze fra la casata del re e quella di un grande. Alla morte del re pesa sul testamento (nullo sotto 30, pieno da 70) e sui grandi che votano l'erede.`;
+  if (d.re !== me) return `<p class="hint">La legittimità del re è <b>${grado}</b>. ${regole}${terza ? ` La sua casata ha già dato ${reDiFila(d, d.re) + 1} re di fila: il suo erede sarà eleggibile solo con una legittimità alta.` : ''}</p>`;
+  const voci = (d.legitVoci ?? []).slice(-6).reverse().map(v => `<li>${900 + v.q}: ${v.voce} <b>${v.delta > 0 ? '+' : ''}${v.delta}</b></li>`).join('');
+  const no = dietaBlock(st, me);
+  return `<h3>La vostra legittimità: ${d.legit} (${grado})</h3>
+    <p class="hint">${regole}${terza ? ` La vostra casata ha già dato ${reDiFila(d, me) + 1} re di fila: alla vostra morte il vostro erede sarà eleggibile solo con legittimità almeno ${LEGIT_TERZA.soglia}.` : ''}</p>
+    <ul class="nozze-list">${voci}</ul>
+    <p class="hint">La dieta di Pavia: riunite i grandi e dividete fra loro ${costoDieta(st, me).toLocaleString('it-IT')} scudi di doni (il 5% del tesoro); la legittimità sale di ${LEGIT_VOCI.dieta}. Una volta ogni ${DIETA.ogni} anni.</p>
+    <button data-act="din" data-op="dieta" ${no ? `disabled title="${esc(no)}"` : ''}>Convoca la dieta</button>`;
+}
 
 export interface CasataUi {
   /** chiave del turno: il pannello si chiude al turno seguente */
@@ -177,14 +196,14 @@ function coronaSection(g: Game): string {
     const t = d.testamento;
     const stato = t === undefined
       ? `Non avete fatto testamento: alla vostra morte la vostra casata non voterà, e il vostro erede concorrerà come gli altri.`
-      : `Il vostro testamento indica ${t === me ? legittimo : house(g, t)}: alla vostra morte vale ${votiTestamento(rankOf(g.player))} voti.`;
+      : `Il vostro testamento indica ${t === me ? legittimo : house(g, t)}: alla vostra morte vale ${d.legit === undefined ? votiTestamento(rankOf(g.player)) : votiTestamentoOggi(d, rankOf(g.player))} voti${d.legit === undefined ? '' : ', secondo la vostra legittimità'}.`;
     const opts = [`<option value="">nessun testamento</option>`, `<option value="${me}" ${t === me ? 'selected' : ''}>${legittimo}</option>`,
       ...altri.map(j => `<option value="${j}" ${t === j ? 'selected' : ''}>${house(g, j)}</option>`)].join('');
     const cong = congiurati(d, me, q);
     const bambino = !!er && etaP(er, q) < ETA_MAGGIORE;
     const malumori = cong.length ? `<p class="hint">Malumori a corte: alla vostra morte ${cong.length === 1 ? 'potrebbe tramare' : 'potrebbero tramare'} contro l'erede (rischio ${Math.round(rischioCongiuraFratelli(cong.length, bambino) * 100)}%). Le nozze o un appannaggio di ${APPANNAGGIO.toLocaleString('it-IT')} scudi li tengono buoni.</p>
       <ul class="nozze-list">${cong.map(y => `<li><button data-act="din" data-op="appannaggio" data-id="${y.id}" ${g.player.scudi < APPANNAGGIO ? 'disabled' : ''}>Appannaggio</button> <small>${esc(y.nome)}, ${etaP(y, q)} anni</small></li>`).join('')}</ul>` : '';
-    return `<h3>Il testamento del re</h3>
+    return `${legitSection(g, d)}<h3>Il testamento del re</h3>
       <p class="hint">Alla vostra morte i grandi votano il successore: il vostro erede o un signore di rango almeno ${titleName(RANGO_ELEGGIBILE)}. Ciascuno vota con il suo rango, il vostro testamento con ${TESTAMENTO_BONUS} voti in più.</p>
       <p>${stato}</p>
       <label>Successore <select name="testamento">${opts}</select></label>
@@ -194,7 +213,7 @@ function coronaSection(g: Game): string {
   const opts = [`<option value="">decidete secondo i legami</option>`, `<option value="${re}" ${app === re ? 'selected' : ''}>l'erede legittimo di ${house(g, re)}</option>`,
     ...altri.map(j => `<option value="${j}" ${app === j ? 'selected' : ''}>${house(g, j)}</option>`)].join('');
   const voi = rankOf(g.player) >= RANGO_ELEGGIBILE ? 'Anche voi potete essere eletti.' : `Per essere eletti serve il rango di ${titleName(RANGO_ELEGGIBILE)}.`;
-  return `<h3>Alla morte del re</h3>
+  return `<h3>Alla morte del re</h3>${legitSection(g, d)}
     <p class="hint">Re d'Italia è ${house(g, re)}. Alla sua morte i grandi votano il successore: il suo erede legittimo o un signore di rango almeno ${titleName(RANGO_ELEGGIBILE)}, mai sé stessi. Votate con ${pesoVoto(d, me, g.player)} ${pesoVoto(d, me, g.player) === 1 ? 'voto' : 'voti'}, ${casaMadre(d, me) !== null ? 'metà del vostro rango, come ramo cadetto' : 'quanto il vostro rango'}. Chi non ha legami con il re vota di solito lo sfidante più illustre. ${voi}</p>
     <label>Votate per <select name="appoggio">${opts}</select></label>
     <button data-act="din" data-op="appoggio">Conferma</button>`;

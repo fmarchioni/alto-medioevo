@@ -59,6 +59,7 @@ export const view: ExpansionView = {
     'Ogni signore è mercante o guerriero. Tutti hanno vigneti, opifici, cantina, mercanti di passaggio, fondaco, mura e torri.',
     'Il mercante va alla fiera dei forestieri e tenta le imprese mercantili; i suoi soldati sono una milizia che difende la città ma non lascia il feudo, e non costruisce catapulte.',
     "Il guerriero arruola un esercito, marcia, assedia e saccheggia, e gioca le carte di guerra; commercia in piccolo, ma non va alla fiera.",
+    'Il guerriero presta i suoi soldati alle potenze forestiere nelle condotte: ne ha la paga e soprattutto il favore, che tiene lontane le loro orde.',
   ],
 
   cards(g) {

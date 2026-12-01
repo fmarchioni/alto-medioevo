@@ -228,7 +228,76 @@ export function attackSlots(p: Player): number {
   let scale = 1;
   if (hasPact(p, 'protettorato')) scale *= PROTETTORATO_SHIELD;
   if (hasPact(p, 'vassallo')) scale *= VASSALLO_SHIELD;
+  // il favore: ogni fazione viene per conto suo, quindi un'amica toglie la sua parte di visite, una ostile ne aggiunge
+  if (p.favore) scale *= favoreScale(p);
   return Math.max(0, Math.min(MAX_ATTACK_SLOTS, Math.round((BASE_ATTACK_SLOTS + extra) * scale)));
+}
+
+/** Quanto il favore cambia le visite in tutto: i pesi della città corretti dal favore, sui pesi della città. */
+function favoreScale(p: Player): number {
+  const base = CITY_WEIGHTS[p.feudo] ?? CITY_WEIGHTS[4];
+  const tot = base.reduce((a, x) => a + x, 0);
+  return tot > 0 ? FACTIONS.reduce((a, f, i) => a + base[i] * favoreMod(p.favore?.[f] ?? 0), 0) / tot : 1;
+}
+
+// ---------------------------------------------------------------- favore (le condotte di Spade e Castelli)
+
+/** Gradini del favore presso una fazione. */
+export const FAVORE_CONOSCIUTO = 25;
+export const FAVORE_AMICO = 50;
+export const FAVORE_ALLEATO = 75;
+export const FAVORE_MAX = 100;
+/** Il favore cala ogni anno di tanto, verso lo zero. */
+export const FAVORE_OBLIO = 1;
+
+/** Peso delle visite di una fazione secondo il favore: un'amica non visita più, una ostile visita di più. */
+export function favoreMod(v: number): number {
+  if (v >= FAVORE_AMICO) return 0;
+  if (v >= FAVORE_CONOSCIUTO) return 0.5;
+  if (v <= -FAVORE_AMICO) return 2;
+  if (v <= -FAVORE_CONOSCIUTO) return 1.5;
+  return 1;
+}
+
+export type GradoFavore = 'ostile' | 'diffidente' | 'neutrale' | 'conosciuto' | 'amico' | 'alleato';
+export function gradoFavore(v: number): GradoFavore {
+  if (v >= FAVORE_ALLEATO) return 'alleato';
+  if (v >= FAVORE_AMICO) return 'amico';
+  if (v >= FAVORE_CONOSCIUTO) return 'conosciuto';
+  if (v <= -FAVORE_AMICO) return 'ostile';
+  if (v <= -FAVORE_CONOSCIUTO) return 'diffidente';
+  return 'neutrale';
+}
+
+/** Varia il favore del signore presso la fazione, fra −100 e 100; ritorna il nuovo valore. */
+export function addFavore(p: Player, f: FactionId, delta: number): number {
+  const fav = (p.favore ??= {});
+  const v = Math.max(-FAVORE_MAX, Math.min(FAVORE_MAX, (fav[f] ?? 0) + delta));
+  fav[f] = v;
+  return v;
+}
+
+/**
+ * Il campione di una potenza: il signore in gioco con il favore più alto, almeno amico (a pari favore nessuno). Il
+ * pedaggio delle sue strade va a lui; `escluso` (chi paga) non conta.
+ */
+export function campioneDi(players: readonly Player[], f: FactionId, escluso = -1): number | null {
+  let best: number | null = null, top = FAVORE_AMICO - 1, pari = false;
+  players.forEach((p, i) => {
+    if (i === escluso || p.caduto !== undefined) return;
+    const v = p.favore?.[f] ?? 0;
+    if (v > top) { best = i; top = v; pari = false; } else if (v === top && best !== null) pari = true;
+  });
+  return pari ? null : best;
+}
+
+/** Inizio dell'anno: il favore si dimentica un poco, verso lo zero. */
+export function oblioFavore(p: Player): void {
+  if (!p.favore) return;
+  for (const f of FACTIONS) {
+    const v = p.favore[f];
+    if (v) p.favore[f] = v > 0 ? Math.max(0, v - FAVORE_OBLIO) : Math.min(0, v + FAVORE_OBLIO);
+  }
 }
 
 /** Peso di ogni fazione per il feudo del signore, corretto dai patti. */
@@ -237,6 +306,7 @@ export function factionWeights(p: Player): Record<FactionId, number> {
   const w = Object.fromEntries(FACTIONS.map((f, i) => [f, base[i]])) as Record<FactionId, number>;
   for (const x of pactsOf(p)) w[x.faction] *= WEIGHT_MOD[x.kind];
   for (const x of pactsOf(p).filter(y => y.kind === 'parentela')) for (const r of RIVALI[x.faction] ?? []) w[r] *= RIVALI_PESO;
+  if (p.favore) for (const f of FACTIONS) w[f] *= favoreMod(p.favore[f] ?? 0);
   return w;
 }
 
@@ -286,7 +356,7 @@ export interface FactionOutcome extends EventOutcome {
  * Applica la scelta. Le battaglie consumano 2 RND (esito ed entità), le altre
  * scelte nessuno. `chance` è la probabilità di vittoria (da winChance).
  */
-export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng: Rng, q: number, chance = 0.5, cigno = false): FactionOutcome {
+export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng: Rng, q: number, chance = 0.5, cigno = false, chiamata = false): FactionOutcome {
   const out: FactionOutcome = { faction: f, option: opt, scudi: 0, servi: 0 };
   const scudi = (v: number) => { v = INT(v); p.scudi += v; out.scudi += v; };
   const servi = (pct: number) => {
@@ -395,7 +465,8 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
       if (clausoleNascoste(p, q)) pact('clausole');
       break;
     case 'sottomettersi':
-      pact('giogo');
+      // la visita chiamata: il giogo lo chiede chi ha chiamato la fazione (condotte, Spade e Castelli)
+      if (!chiamata) pact('giogo');
       break;
   }
   return out;

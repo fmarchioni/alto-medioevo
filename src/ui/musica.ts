@@ -42,7 +42,7 @@ export const CONFIG_DEFAULT: ConfigMusica = {
   modalita: {
     base: ['pax-lombardiae.mp3', 'main_game2.mp3'],
     'vie-mercanti': ['pax-lombardiae.mp3', 'main_game2.mp3'],
-    'spade-castelli': ['main_battle_expansion.mp3', 'main_battle_expansion2.mp3'],
+    'spade-castelli': ['free.mp3','main_battle_expansion.mp3', 'main_battle_expansion2.mp3'],
   },
   momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3' },
   volume: 0.35,

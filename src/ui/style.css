@@ -1116,3 +1116,8 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 }
 @media (prefers-reduced-motion: reduce) { .turno-pop { animation-name: turno-fade-piano; } }
 @keyframes turno-fade-piano { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
+
+/* il consiglio di fine anno di Frate Anselmo (src/ui/consiglio.ts) */
+.consiglio { margin: 10px 0 14px; }
+.consiglio p { margin: .45em 0; line-height: 1.5; }
+.consiglio-fine { padding: 6px 10px; border-left: 4px solid #8b2a1e; background: rgba(139, 42, 30, .08); }

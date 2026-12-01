@@ -185,6 +185,7 @@ export const rules: ExpansionRules = {
     parti: (g, dalFortino, totale) => con(g.state, SPADE_ID, () => spade.leva!.parti(g, dalFortino, totale)),
   },
   factionDefense: g => con(g.state, SPADE_ID, () => spade.factionDefense?.(g) ?? { soldati: 0, mura: 1 }),
+  visitaChiamata: g => con(g.state, SPADE_ID, () => spade.visitaChiamata?.(g) ?? null),
   // alla successione l'erede può cambiare vocazione
   cambiaVocazione: (g, v) => void converti(g, v, true),
   botVocazioneErede: g => ereditaVocazione(g),

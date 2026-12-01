@@ -8,7 +8,7 @@ import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/g
 import type { FactionOption } from '../domain/fazioni';
 import type { Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
-import { cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
+import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
 import { EVENTS } from '../domain/events';
 import { COSTS, type InvestmentKind } from '../domain/investments';
 import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, wealthIndex } from '../domain/rank';
@@ -46,6 +46,10 @@ import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vi
 import { cityExtra, cityModel, sceneOf, showCity } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
 import { ANSELMO } from './advisor';
+import { consiglioAnnuale } from './consiglio';
+import { avviaOmbra, pianoOmbra, svelaOmbra, type Ombra } from './ombra';
+import { renderConsigliereRendite, renderPiano } from './consigliere';
+import { assumiConsigliere, CONSIGLIERI, congedaConsigliere, consigliereDi, incaricaGabelle, type GradoConsigliere } from '../domain/consigliere';
 import { isPainted, setPainted, speechBox } from './speaker';
 import { miniaturizza } from './miniatura';
 import { aggiornaVolumeMusica, cambiaMusica, lasciaStacco, modalitaMusica, musicaAccesa, preparaMusica, suonaStacco } from './musica';
@@ -108,6 +112,8 @@ interface UiState {
   /** anno di cui si sta leggendo il libro delle cronache */
   chronicleYear: number | null;
   realmText: { key: string; text: string };
+  /** l'ombra del turno: il bot esperto ha giocato lo stesso anno su una copia (src/ui/ombra.ts) */
+  ombra: Ombra | null;
   /** atto di acquisto mostrato come pergamena dopo un investimento */
   deed: Deed | null;
   deedCount: number;
@@ -142,6 +148,8 @@ interface RealmReview {
   player: Player;
   year: number;
   comment: string;
+  /** la lettera del siniscalco, con la mossa del consigliere */
+  consiglio?: string;
 }
 
 /** Nomi per i signori del computer lasciati senza nome (nomi del tempo). */
@@ -223,6 +231,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     notice: null,
     confirm: null,
     realmText: { key: '', text: '' },
+    ombra: null,
   };
 
   const render = () => {
@@ -243,11 +252,17 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const ph = g?.state.phase;
     if (g && ph?.kind === 'evento') {
       const key = `${turnKey(g)}-${ph.eventId}`;
-      if (ui.comic.key !== key) ui.comic = { key, event: ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi) };
+      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi) };
       if (ph.outcome?.choice && !ph.faction && !ui.comic.outcome) ui.comic.outcome = outcomeText(ph.outcome, g.player);
       // attacco di una fazione: dopo la scelta la vignetta racconta l'esito, non più l'arrivo
       if (ph.faction && ph.outcome && !ph.awaitingChoice && !ui.comic.outcome) ui.comic.outcome = factionOutcomeText(ph.outcome, g.player);
     }
+    // all'inizio del turno di un giocatore, il bot esperto gioca lo stesso anno su una copia: a fine anno si confrontano le mosse
+    if (g && ph && !g.player.bot && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
+      ui.ombra = avviaOmbra(g, turnKey(g));
+    }
+    // alle rendite il consigliere che giudica le gabelle è già al lavoro
+    if (g && ph?.kind === 'rendite' && consigliereDi(g)) incaricaGabelle(g);
     if (g && ph?.kind === 'reame' && ui.realmText.key !== turnKey(g)) {
       ui.realmText = { key: turnKey(g), text: realmComment(g.player) };
     }
@@ -289,14 +304,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null) }
         : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? {}
         : undefined;
-      page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'moderna', over);
+      page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'moderna', over, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
     } else if (ui.tutorial) page = renderTutorial(ui.tutorial.page, ui.tutorial.inGame);
     else if (!g) page = ui.screen === 'welcome' ? `<section class="card castle setup-card">${battlements}${renderWelcome(ui.welcome)}</section>` : renderSetup(ui);
     else if (ui.realmReview) page = renderRealmReview(ui.realmReview);
     else if (ui.chronicleYear !== null) page = renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null);
     // sotto il sipario e le scene di fine anno non si vede nulla: l'anno nuovo (e le sue notizie) comincia dopo la cronaca
     else if ((ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine') page = '';
-    else page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, ui.vista);
+    else page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, ui.vista, undefined, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
     // la pergamena compare solo durante i dispendimenti
     if (ui.deed && g?.state.phase.kind !== 'investimenti') ui.deed = null;
     const deed = ui.deed && !ui.tutorial && !ui.realmReview ? renderDeed(ui.deed) : '';
@@ -641,6 +656,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         } else if (op === 'testamento') {
           const v = root.querySelector<HTMLSelectElement>('[name="testamento"]')?.value ?? '';
           say(g!.testamento(v === '' ? undefined : Number(v)), v === '' ? 'Nessun testamento.' : 'Il notaio ha messo il testamento sotto sigillo.');
+        } else if (op === 'dieta') {
+          const r = g!.convocaDieta();
+          say(r, `I grandi sono riuniti a Pavia: ${(r.costo ?? 0).toLocaleString('it-IT')} scudi di doni, e la vostra legittimità sale.`);
         } else if (op === 'appannaggio') {
           say(g!.appannaggio(Number(btn.dataset.id)), "L'appannaggio è concesso: non tramerà contro il vostro erede.");
         } else if (op === 'prestito') {
@@ -763,6 +781,20 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         // il sensale mette subito sui cursori le gabelle che consiglia
         const c = r.ok ? sensaleConsiglio(g!) : null;
         if (c) ui.rendite.draft = { ...c.ideali };
+        return render();
+      }
+      case 'consigliere': {
+        const grado = Number(btn.dataset.grado) as GradoConsigliere, r = assumiConsigliere(g!, grado);
+        const h = g!.player.gender === 1 ? 'Messere' : 'Madonna';
+        ui.rendite.sensaleSay = r.ok ? undefined : `Non si può, ${h}: ${r.reason}.`;
+        // chi giudica le gabelle mette subito sui cursori quelle che consiglia
+        const c = r.ok && CONSIGLIERI[grado].sensale ? sensaleConsiglio(g!) : null;
+        if (c) ui.rendite.draft = { ...c.ideali };
+        return render();
+      }
+      case 'congedaConsigliere': {
+        const r = congedaConsigliere(g!);
+        ui.rendite.sensaleSay = r.ok ? undefined : r.reason;
         return render();
       }
       case 'sensaleRates': {
@@ -893,10 +925,22 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'next': {
         const idx = g!.state.current, year = g!.year;
         g!.nextYear();
-        // il reame del signore a fine anno (dopo usura, titoli e tributi), prima di passare oltre
+        // il reame del signore a fine anno (dopo usura, titoli e tributi), prima di passare oltre: la battuta di Frate Anselmo,
+        // la mossa del consigliere (il bot esperto contro le vostre scelte) e la sua lettera
         if (g!.state.phase.kind !== 'fine') {
           const player = structuredClone(g!.state.players[idx]);
-          ui.realmReview = { player, year, comment: realmComment(player) };
+          const grado = consigliereDi(g!, idx);
+          let consiglio: string | undefined;
+          if (grado) {
+            const c = CONSIGLIERI[grado];
+            const mossa = ui.ombra?.i === idx ? svelaOmbra(g!, ui.ombra, c.mosse) : null;
+            const salvo = g!.state.current;
+            g!.state.current = idx;
+            consiglio = consiglioAnnuale(g!, mossa, `di ${c.nome}`);
+            g!.state.current = salvo;
+          }
+          ui.ombra = null;
+          ui.realmReview = { player, year, comment: realmComment(player), consiglio };
         }
         ui.message = '';
         return render();
@@ -936,6 +980,7 @@ function renderRealmReview(r: RealmReview): string {
     <p class="realm-heading">${realmHeading(r.player, r.year)}</p>
     <div class="realm-frame">${realmScene(r.player)}</div>
     ${speechBox(ANSELMO, r.comment)}
+    ${r.consiglio ?? ''}
     ${realmLegend(r.player)}
     <div class="btns"><button data-act="reviewDone" class="primary">Prosegui</button></div>
   </section>`;
@@ -946,6 +991,7 @@ function renderRealmReviewColumn(r: RealmReview): string {
   return `<h2>Lo reame alla fine dell'anno ${r.year}</h2>
     <p class="realm-heading">${realmHeading(r.player, r.year)}</p>
     ${speechBox(ANSELMO, r.comment)}
+    ${r.consiglio ?? ''}
     ${realmLegend(r.player)}
     <div class="btns"><button data-act="reviewDone" class="primary">Prosegui</button></div>`;
 }
@@ -1144,7 +1190,7 @@ function resources(g: Game): string {
   return `<dl class="res">${items.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 }
 
-function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi, comic: ComicUi, cantiere: CantiereUi, theme: Theme, realmText: string, exp: Expansion | null, ext: ExtUi, casata?: CasataUi, vista: Vista = 'classica', over?: ModernOver): string {
+function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi, comic: ComicUi, cantiere: CantiereUi, theme: Theme, realmText: string, exp: Expansion | null, ext: ExtUi, casata?: CasataUi, vista: Vista = 'classica', over?: ModernOver, ombra: Ombra | null = null): string {
   const p = g.player, st = g.state, ph = st.phase, sc = st.scalars;
   const moderna = vista === 'moderna';
   let end = '';
@@ -1188,7 +1234,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       if (exp && ext.panel) body = exp.view.panel(g, ext);
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
-        body = `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${renderTrade(g, trade, extras)}`;
+        body = `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
       }
       break;
     }
@@ -1211,12 +1257,13 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       const proceed = (!ph.awaitingChoice && exp?.view.eventPanel?.(g)) || PROSEGUI_EVENTO;
       const out = ph.outcome;
       if (ph.faction) {
-        const f = ph.faction, info = ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : FACTION_INFO[f];
+        const nomeChiama = ph.chiamata ? g.state.players[ph.chiamata.da]?.name ?? '' : '';
+        const f = ph.faction, info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : FACTION_INFO[f];
         const head = `<div class="faction-head">${crest(f, 56)}<div><h2>${info.name}</h2><p class="faction-sub">${info.headline} Prendono di mira: ${info.target}.</p></div></div>`;
         if (ph.awaitingChoice) {
           const winP = g.factionWinChance();
           const cards = g.factionOptions().map(o => {
-            const t = optionText(p, f, o.id, winP, g.luckCap(), g.levaSoldati());
+            const t = optionText(p, f, o.id, winP, g.luckCap(), g.levaSoldati(), ph.chiamata ? { nome: nomeChiama, giogo: ph.chiamata.giogo } : undefined);
             return `<button class="action-card" data-act="faction" data-opt="${o.id}" ${o.ok ? '' : 'disabled'}><span class="card-emblem" aria-hidden="true">${t.emblem}</span>
               <span class="card-title">${t.label}</span><span class="card-sub">${o.ok ? t.sub : o.id === 'concedere' ? 'fra soldati e servi non arrivate a mille uomini: è guerra' : 'non avete abbastanza scudi in contanti'}</span></button>`;
           }).join('');
@@ -1258,7 +1305,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         <div class="btns"><button data-act="afterArrest" class="primary">Lasciate il feudo</button></div>`;
       break;
     case 'rendite':
-      body = `<h2>Rendite</h2>${renderRendite(g, rendite, rateBadgesFor(g), renderSensaleOffer(g, rendite.sensaleSay))}`;
+      body = `<h2>Rendite</h2>${renderRendite(g, rendite, rateBadgesFor(g), st.options.consigliere ? renderConsigliereRendite(g, rendite.sensaleSay) : renderSensaleOffer(g, rendite.sensaleSay))}`;
       break;
     case 'reame':
       body = `<h2>Lo reame</h2>
@@ -1279,7 +1326,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else if (ext.menu === 'guerra' && war.length) {
         body = `<h2>Guerra</h2>${exp?.view.alert?.(g, 'guerra') ?? ''}${renderExtCards(war, '')}
           <div class="btns"><button data-act="warMenu" data-close="1">Torna ai dispendimenti</button><button data-act="next" class="primary">Proximus: fine dell'anno</button></div>`;
-      } else body = `<h2>Dispendimenti</h2>${exp?.view.alert?.(g, 'dispendimenti') ?? ''}${renderCantiere(g, cantiere, war.length > 0, renderSignoriBuildCard(signori))}${st.dinastia?.persone ? dinastiaCard(g) : ''}${renderExtCards(rest)}`;
+      } else body = `<h2>Dispendimenti</h2>${exp?.view.alert?.(g, 'dispendimenti') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'investimenti')) : ''}${renderCantiere(g, cantiere, war.length > 0, renderSignoriBuildCard(signori))}${st.dinastia?.persone ? dinastiaCard(g) : ''}${renderExtCards(rest)}`;
       break;
     }
   }

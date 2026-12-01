@@ -76,6 +76,8 @@ export interface Player {
   abitudine?: number;
   /** patti con le fazioni in vigore (solo con `fazioni`) */
   patti?: Pact[];
+  /** favore presso le fazioni, da −100 a 100 (le condotte di Spade e Castelli, src/expansions/spade-castelli/condotte.ts) */
+  favore?: Partial<Record<import('./fazioni').FactionId, number>>;
   /** cigno nero: anno (q) in cui una fazione ha mandato il grande esercito (una volta sola) */
   cignoNero?: number;
   /** effetti dei fatti del reame in corso (solo con `fatti`) */
@@ -203,6 +205,12 @@ export interface Options {
   crescitaCerta?: boolean;
   /** saldo dei cittadini: a fine anno arrivano o partono fino a 100 servi secondo umore, annata, fiducia dei mercanti e guerre (src/domain/migrazioni.ts) */
   migrazioni?: boolean;
+  /** condotte: con Spade e Castelli le potenze forestiere assoldano i soldati dei signori, e ne nasce il favore (src/expansions/spade-castelli/condotte.ts) */
+  condotte?: boolean;
+  /** Dinastia: la legittimità del re pesa sull'elezione, la corona vale per anno di regno (src/domain/legittimita.ts) */
+  legittimita?: boolean;
+  /** il consigliere di corte prende il posto del sensale per i giocatori: lettera e mosse a fine anno (src/domain/consigliere.ts) */
+  consigliere?: boolean;
 }
 
 /**
@@ -246,6 +254,9 @@ export const GAME_OPTIONS: Options = {
   ere: true,
   crescitaCerta: true,
   migrazioni: true,
+  condotte: true,
+  legittimita: true,
+  consigliere: true,
 };
 
 export type Phase =
@@ -260,7 +271,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean }
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number } }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
   | { kind: 'investimenti' }
@@ -295,6 +306,8 @@ export interface EventOutcome {
   palazzo?: number;
   /** leva dei Franchi: uomini partiti (soldati e servi arruolati) */
   leva?: number;
+  /** visita chiamata (condotte): chi ha chiamato la fazione e il giogo che chiede */
+  chiamata?: { da: number; nome: string; giogo: number };
   pacts?: Pact[];
   choice?: 'pugna' | 'riscatto';
 }
@@ -314,6 +327,8 @@ export interface GameState {
   rngState: number[];
   /** sensale al servizio di ciascun signore (solo con `sensale`) */
   sensale?: (SensaleHire | null)[];
+  /** consigliere di corte al servizio di ciascun signore (solo con `consigliere`, src/domain/consigliere.ts) */
+  consiglieri?: (import('./consigliere').GradoConsigliere | null)[];
   /** signori che quest'anno hanno superato la soglia del trono (solo con `tieBreakWealth`) */
   contenders?: number[];
   /** sorte dei fatti del reame (solo con `options.fatti`) */
@@ -342,6 +357,8 @@ export type ChronicleFact =
       t: 'event'; id: number; scudi: number; servi: number; grano?: number; choice?: 'pugna' | 'riscatto';
       faction?: FactionId; option?: FactionOption; win?: boolean; mercati?: number; opifici?: number; palazzo?: number;
       nemici?: number; difesa?: number; cigno?: boolean; leva?: number;
+      /** visita chiamata: il signore che l'ha chiamata e il giogo chiesto (scudi in tutto) */
+      chiamata?: number; giogo?: number;
     }
   /** tributo annuo pagato per un patto (protettorato bizantino) */
   | { t: 'pactTribute'; faction: FactionId; amount: number; /** il giogo del cigno nero (altrimenti il protettorato bizantino) */ giogo?: boolean; /** le clausole nascoste negli accordi saraceni */ clausole?: boolean }
@@ -385,6 +402,8 @@ export type ChronicleFact =
     }
   /** sensale di piazza assoldato per l'anno */
   | { t: 'sensale'; who: SensaleId; cost: number }
+  /** compenso annuo del consigliere di corte */
+  | { t: 'consigliere'; grado: import('./consigliere').GradoConsigliere; cost: number }
   | {
       t: 'yearEnd';
       usury: number;
