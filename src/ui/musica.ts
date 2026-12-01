@@ -47,9 +47,9 @@ export interface ConfigMusica {
 /** Valori se public/musica/musica.json manca o è sbagliato (gli stessi del file). */
 export const CONFIG_DEFAULT: ConfigMusica = {
   modalita: {
-    base: ['pax-lombardiae.mp3', 'main_game2.mp3'],
-    'vie-mercanti': ['pax-lombardiae.mp3', 'main_game2.mp3'],
-    'spade-castelli': ['Ohrata_The_Final_Surge.mp3', 'Vows_of_the_Stone_Road.mp3', 'main_battle_expansion.mp3', 'main_battle_expansion2.mp3'],
+    base: ['pax-lombardiae.mp3', 'main_game2.mp3', 'Ohrata_The_Final_Surge.mp3'],
+    'vie-mercanti': ['pax-lombardiae.mp3', 'main_game2.mp3', 'Ohrata_The_Final_Surge.mp3'],
+    'spade-castelli': ['main_battle_expansion.mp3', 'main_battle_expansion2.mp3', 'Vows_of_the_Stone_Road.mp3'],
   },
   momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3' },
   volume: 0.35,

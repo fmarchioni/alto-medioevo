@@ -1,9 +1,9 @@
 {
   "_istruzioni": "Musica del gioco. I file .mp3 stanno in questa cartella (public/musica). 'modalita': le tracce di sottofondo di ogni modalita' (base = gioco base, vie-mercanti, spade-castelli), suonate una dopo l'altra e poi da capo. 'momenti': le tracce brevi dei momenti forti. 'volume' da 0 a 1; 'sfumatura': secondi in cui una traccia cala prima di finire; 'silenzio': secondi di pausa prima della traccia seguente; 'durataMomenti': secondi al piu' di una traccia breve (alleluia e sin, dopo la distribuzione del grano, suonano fino in fondo).",
   "modalita": {
-    "base": ["pax-lombardiae.mp3", "main_game2.mp3"],
-    "vie-mercanti": ["pax-lombardiae.mp3", "main_game2.mp3"],
-    "spade-castelli": ["Ohrata_The_Final_Surge.mp3", "Vows_of_the_Stone_Road.mp3", "main_battle_expansion.mp3", "main_battle_expansion2.mp3"]
+    "base": ["pax-lombardiae.mp3", "main_game2.mp3", "Ohrata_The_Final_Surge.mp3"],
+    "vie-mercanti": ["pax-lombardiae.mp3", "main_game2.mp3", "Ohrata_The_Final_Surge.mp3"],
+    "spade-castelli": ["main_battle_expansion.mp3", "main_battle_expansion2.mp3", "Vows_of_the_Stone_Road.mp3"]
   },
   "momenti": {
     "requiem": "requiem.mp3",

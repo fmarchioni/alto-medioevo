@@ -22,6 +22,8 @@ export const pick = <T>(arr: readonly T[]): T => arr[Math.floor(flavor.next() * 
 const PAINTED: Record<string, string> = {
   'Frate Anselmo': 'anselmo', 'Ser Bonifacio': 'bonifacio', 'Mastro Ugolino': 'ugolino', 'Ser Gualtiero': 'gualtiero', 'Messer Lapo': 'lapo',
   'Baldo Orecchiofine': 'baldo', 'Cecco il Mormoratore': 'cecco', 'Taddeo Linguasciolta': 'taddeo', 'Ser Ardengo': 'ardengo', 'Ser Iacopo da Asti': 'iacopo',
+  // i consiglieri di corte (src/domain/consigliere.ts), da tools/ritratto-consigliere.mjs
+  'Frate Ilario': 'ilario', 'Maestro Gerberto': 'gerberto', 'Ser Liutprando': 'liutprando',
 };
 /** Busti dipinti rivolti a sinistra: gli altri guardano a destra, e l'impaginazione li specchia di conseguenza. */
 const FACES_LEFT = new Set(['baldo', 'taddeo']);
@@ -36,7 +38,7 @@ export const isPainted = (): boolean => painted;
  * Busti che parlano: hanno anche la bocca aperta ("-parla") e gli occhi chiusi ("-occhi"), ricavati
  * dal ritratto (tools/ritratti-animati.mjs) e quindi sovrapponibili al pixel.
  */
-const ANIMATI = new Set(['anselmo', 'bonifacio', 'ugolino', 'gualtiero', 'lapo', 'giullare']);
+const ANIMATI = new Set(['anselmo', 'bonifacio', 'ugolino', 'gualtiero', 'lapo', 'giullare', 'ilario', 'gerberto', 'liutprando']);
 
 const hashOf = (text: string) => {
   let h = 0;
