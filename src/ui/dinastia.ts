@@ -212,7 +212,7 @@ export function renderDinastiaEnd(g: Game, winner: number): string {
        <p>Il 2 febbraio Ottone di Sassonia è incoronato imperatore a Roma, e il Regno d'Italia passa all'Impero.</p>`
     : `<h1>La casata di ${esc(d.casate[winner].fondatore)} da ${FEUDI[w.feudo]} resta la più illustre del regno</h1><p>Anno ${g.year}: non restano rivali in gioco.</p>`;
   const items = rows.map(({ i, p, pr }) => `<li><b>Casata di ${esc(d.casate[i].fondatore)} da ${FEUDI[p.feudo]}</b>: ${fmt(pr.totale)} di prestigio
-      <small>(titoli ${fmt(pr.titoli)}, corone ${fmt(pr.corone)}, nozze ${pr.nozze < 0 ? '−' : ''}${fmt(pr.nozze)}, ricchezza ${fmt(pr.ricchezza)})</small>
+      <small>(titoli ${fmt(pr.titoli)}, corone ${fmt(pr.corone)}, nozze ${pr.nozze < 0 ? '−' : ''}${fmt(pr.nozze)}${pr.onore ? `, parola mancata −${fmt(-pr.onore)}` : ''}, ricchezza ${fmt(pr.ricchezza)})</small>
       <ol class="genealogy">${albero(d, i, p)}</ol>${ramiDi(d, i).map(j => `<p class="hint">Ramo cadetto di ${esc(d.casate[j].fondatore)} da ${FEUDI[st.players[j].feudo]}: ${fmt(prestigioOf(d, j, st.players[j]).totale)} di prestigio.</p>`).join('')}</li>`).join('');
   const gloria = scenaFigure({ art: 'casata', caption: 'La gloria della casata' }, `Nella sala grande l'albero della casata di ${esc(d.casate[winner].fondatore)} porta i volti di tutti i suoi signori.`);
   return `<section class="card end">${head}${gloria}

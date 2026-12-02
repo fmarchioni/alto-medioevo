@@ -86,6 +86,12 @@ import {
 import {
   cardOf, CARTA_EVENT, CARTA_PESO, CARTE_ID, cartaOfEvent, discard, drawCard, expireCards, handOf, MERC_PAGA, mercsOf, playedThisYear, scadenzaCarta, TRADITORE_MURA, traitorsAt, truceOn, type CartaGuerra,
 } from './carte';
+import {
+  attiva, cartaBlock, chiediBlock, chiediProtezione, chiedeProtezione, disdiciProtezione, giocaCartaProtezione, inizioTurnoProtezione, pagaProtezione, patto, propostaDi,
+  proposteA, protettiDa, protezioneDi, quotaRilancio, quotaSuggerita, rispondiProtezione, ritorsione, ritorsioneBlock, rompiAssedi, sciogliProtezioni, soccorri, vendicabili, cartePro,
+  PROTEZIONE_ANNI, PROTEZIONE_MIN, RITORSIONE_ANNI,
+  type ProtezioneCtx, type ProtezioneDispatch, type ProtezioneState,
+} from './protezione';
 
 export const ID = 'spade-castelli';
 
@@ -274,7 +280,11 @@ export type Dispatch =
   /** le condotte: il bando dell'anno, i soldati tornati dal servizio di una potenza */
   | CondottaDispatch
   /** la visita chiamata e il giogo */
-  | GiogoDispatch;
+  | GiogoDispatch
+  /** la protezione del mercante (protezione.ts) */
+  | ProtezioneDispatch
+  /** Dinastia a vocazioni: l'alleanza con un signore diventato mercante si scioglie */
+  | { k: 'allianceSciolta'; with: number };
 
 /** Una schiera di ritorno da una campagna. */
 export interface March {
@@ -304,6 +314,10 @@ export interface Campaign {
   q: number;
   /** anno (q) alla cui chiusura si combatte */
   arrive: number;
+  /** il protettore del feudo assalito ha già mandato il soccorso contro questo esercito */
+  scortata?: boolean;
+  /** la ritorsione: l'esercito del protettore marcia per conto del mercante `per` */
+  per?: number;
 }
 
 /** Un esercito che assedia un feudo. */
@@ -324,7 +338,7 @@ export interface Siege {
   merc?: number;
 }
 
-export interface SpadeState extends CondotteState, GiogoState {
+export interface SpadeState extends CondotteState, GiogoState, ProtezioneState {
   mura: number[];
   /** soldati nel fortino, gli unici che difendono, combattono e si congedano */
   soldati: number[];
@@ -483,6 +497,46 @@ function giogoCtx(g: Game): GiogoCtx {
     },
   };
 }
+
+/** Perché `da` non può muovere guerra ad `a`: trattato, alleanza, parentela (null: può). */
+function intoccabile(g: Game, da: number, a: number): string | null {
+  const nome = g.state.players[a].name, tr = treatyOf(g, da, a);
+  if (tr) return `ha un trattato di pace con ${nome} fino al ${900 + tr.fino}`;
+  if (alleati(ss(g), da, a)) return `è alleato di ${nome}`;
+  if (g.parenti(da, a)) return `è imparentato con ${nome}`;
+  return null;
+}
+
+// ---------------------------------------------------------------- protezione (protezione.ts)
+
+/** Ciò che la protezione chiede: notizie (subito al signore di turno), viaggi, ritorni e chi non si può colpire. */
+function protCtx(g: Game, subito = false): ProtezioneCtx {
+  const st = ss(g);
+  return {
+    g, st, rnd: roll(st),
+    note: (i, kind, data) => note(g, i, kind, data),
+    tell: (i, d) => (subito && i === g.state.current ? st.inbox.push(d) : send(st, i, d)),
+    travelYears: (from, to) => travelYears(g, from, to),
+    goHome: (owner, n, cat, from) => goHome(g, st, owner, n, cat, from),
+    alive: i => alive(g, i),
+    intoccabile: (da, a) => intoccabile(g, da, a),
+  };
+}
+
+/** Il mercante di turno chiede protezione al guerriero `target`. */
+export const askProtection = (g: Game, target: number, n: number, anni: number, quota: number) => chiediProtezione(protCtx(g), target, n, anni, quota);
+export const askProtectionBlock = (g: Game, target: number) => chiediBlock(protCtx(g), target);
+/** Il guerriero di turno risponde al mercante `from`: sì, no, o rilancio (indice di RILANCI). */
+export const answerProtection = (g: Game, from: number, esito: 'si' | 'no' | 'rilancio', k = 0) => rispondiProtezione(protCtx(g), from, esito, k);
+/** Il mercante di turno gioca la carta del rilancio del guerriero `p`. */
+export const playProtectionCard = (g: Game, p: number) => giocaCartaProtezione(protCtx(g), p);
+export const protectionCardBlock = (g: Game, p: number) => cartaBlock(protCtx(g), p);
+/** Disdice il patto: il mercante il suo (m assente), il protettore quello con il mercante `m`. */
+export const cancelProtection = (g: Game, m?: number) => disdiciProtezione(protCtx(g), m);
+/** Il protetto di turno paga la ritorsione contro `target`. */
+export const revenge = (g: Game, target: number) => ritorsione(protCtx(g), target);
+export const revengeBlock = (g: Game, target: number) => ritorsioneBlock(protCtx(g), target);
+export const revengeTargets = (g: Game) => vendicabili(protCtx(g));
 
 /** Chiama la potenza `f` (di cui si è amici) contro il signore `target`. */
 export const callPower = (g: Game, target: number, f: (typeof COMMITTENTI)[number]) => chiamaPotenza(giogoCtx(g), target, f);
@@ -947,8 +1001,9 @@ function conquer(g: Game, attacker: number, target: number, w: WarResult, socio?
   }
   st.soldati[target] = 0;
   if (st.catapulte) st.catapulte[target] = 0;
-  st.marcia = (st.marcia ?? []).filter(m => m.owner !== target);
   sciogliAlleanze(g, target);
+  sciogliProtezioni(protCtx(g), target);
+  st.marcia = (st.marcia ?? []).filter(m => m.owner !== target);
   for (const s of siegesOn(st, target).filter(s => s.owner !== attacker && s.owner !== socio?.owner)) {
     goHome(g, st, s.owner, s.n, s.cat, target);
     send(st, s.owner, { k: 'lifted', by: target });
@@ -990,6 +1045,7 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   const tr = treatyOf(g, me, target);
   if (tr) return { ok: false, reason: `avete un trattato di pace con ${g.state.players[target].name} fino al ${900 + tr.fino}` };
   if (alleati(st, me, target)) return { ok: false, reason: `siete alleati di ${g.state.players[target].name}: per muovergli guerra rompete prima l'alleanza` };
+  if (patto(st, me, target)) return { ok: false, reason: `avete un patto di protezione con ${g.state.players[target].name}: chi protegge non assale il protetto` };
   // Dinastia: fra casate imparentate non ci si fa guerra (prima bisogna ripudiare)
   if (g.parenti(me, target)) return { ok: false, reason: `siete imparentati con ${g.state.players[target].name}: per muovergli guerra dovete prima sciogliere il matrimonio` };
   if ((st.proposte ?? []).some(x => x.from === me && x.to === target)) return { ok: false, reason: `avete proposto la pace a ${g.state.players[target].name}: attendete la sua risposta` };
@@ -1020,6 +1076,9 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   note(g, me, siege ? 'reinforce' : 'march', { target, n: sent, cat, goal: goal === 'distruzione' ? 1 : 0, arrive: 900 + arrive, merc });
   // il re che muove guerra a un grande del regno perde legittimità (non per i rinforzi a un assedio)
   if (!siege) seRe(g.state, me, LEGIT_VOCI.guerra, 'muove guerra a un grande del regno');
+  // contro un protetto: il soccorso del protettore si mette in marcia (non contro i rinforzi di un assedio)
+  if (siege) c.scortata = true;
+  else soccorri(protCtx(g));
   return { ok: true, campaign: c, joined: !!siege };
 }
 
@@ -1050,6 +1109,8 @@ function openBattle(g: Game, c: Campaign, p?: Campaign): void {
   publish(g, w);
   send(st, c.owner, { k: 'battle', war: w });
   if (p) send(st, p.owner, { k: 'battle', war: { ...perAlleato(w), anni: travelYears(g, p.owner, c.target) } });
+  // la ritorsione: il mercante che l'ha pagata sa com'è andata
+  if (c.per !== undefined && alive(g, c.per)) send(st, c.per, { k: 'protVendetta', by: c.owner, target: c.target, win: w.win, scudi: w.scudi });
 }
 
 /**
@@ -1089,12 +1150,15 @@ export function resolveBattles(g: Game): void {
       siege.cat += c.cat;
       if (c.merc) siege.merc = (siege.merc ?? 0) + c.merc;
     } else if (alive(g, c.target) && truceOn(g, st, c.target)) {
-      // tregua di Dio: l'esercito si ferma un anno e combatterà alla chiusura del prossimo
+      // tregua di Dio: l'esercito si ferma un anno e combatterà alla chiusura del prossimo (e il presidio del protettore lo aspetta)
       c.arrive = q + 1;
       st.campagne.push(c);
+      for (const a of (st.aiuti ?? []).filter(a => a.tutela && a.to === c.target && (a.fino ?? a.arrive) === q)) a.fino = q + 1;
       send(st, c.owner, { k: 'truce', by: c.target, siege: false });
     } else fresh.push(c);
   }
+  // il soccorso del protettore arrivato sotto le mura di un protetto assediato assalta il campo dell'assedio
+  rompiAssedi(protCtx(g));
   for (const s of [...(st.assedi ?? [])].filter(x => x.last < q)) {
     if (!(st.assedi ?? []).includes(s) || s.last >= q || !alive(g, s.owner) || !alive(g, s.target)) continue;
     if (truceOn(g, st, s.target)) { truceRound(g, s); continue; }
@@ -1115,11 +1179,11 @@ export function resolveBattles(g: Game): void {
   }
 }
 
-/** Chiusura dell'anno, dopo le battaglie: i soldati mandati in aiuto tornano a casa. */
+/** Chiusura dell'anno, dopo le battaglie: i soldati mandati in aiuto che hanno finito il servizio tornano a casa. */
 function rimandaAiuti(g: Game): void {
-  const st = ss(g), q = g.state.q;
-  for (const a of (st.aiuti ?? []).filter(x => x.arrive <= q)) if (alive(g, a.owner)) goHome(g, st, a.owner, a.n, 0, a.to);
-  st.aiuti = (st.aiuti ?? []).filter(x => x.arrive > q);
+  const st = ss(g), q = g.state.q, finito = (a: Aiuto) => (a.fino ?? a.arrive) <= q;
+  for (const a of (st.aiuti ?? []).filter(finito)) if (alive(g, a.owner)) goHome(g, st, a.owner, a.n, 0, a.to);
+  st.aiuti = (st.aiuti ?? []).filter(a => !finito(a));
 }
 
 /** Tregua di Dio sull'assedio: niente assalto, ma il campo si ammala come sempre. */
@@ -1512,8 +1576,11 @@ export interface Alleanza {
 export interface PropostaAlleanza { from: number; to: number; q: number }
 /** `from` chiede a `to` `n` soldati (o il loro valore in scudi, se `to` è un mercante) */
 export interface RichiestaAiuto { from: number; to: number; n: number; q: number }
-/** soldati di `owner` in difesa del feudo `to`: combattono alla chiusura dell'anno `arrive`, poi tornano */
-export interface Aiuto { owner: number; to: number; n: number; arrive: number }
+/**
+ * soldati di `owner` in difesa del feudo `to`: arrivano alla chiusura dell'anno `arrive` e combattono le battaglie fino a
+ * quella dell'anno `fino` (assente: solo quella dell'arrivo), poi tornano. `tutela`: il presidio di un protettore.
+ */
+export interface Aiuto { owner: number; to: number; n: number; arrive: number; fino?: number; tutela?: true }
 
 /** Scudi che un mercante manda per ogni soldato chiesto: armi, soldo e un compenso per i mercenari. */
 export const AIUTO_SCUDI = 10;
@@ -1556,6 +1623,10 @@ export function aidBlock(g: Game, me = g.state.current): string | null {
 export function allianceBlock(g: Game, target: number, me = g.state.current): string | null {
   const st = ss(g), ps = g.state.players;
   if (target === me || !ps[target] || !alive(g, target)) return 'scegliete il feudo di un altro signore';
+  // Dinastia a vocazioni: il mercante non stringe alleanze, chiede protezione
+  const voc = vietato(ps[me], 'alleanza');
+  if (voc) return voc;
+  if (vietato(ps[target], 'alleanza')) return `${ps[target].name} è un signore mercante: non stringe alleanze`;
   if (alleati(st, me, target)) return `siete già alleati di ${ps[target].name}`;
   if (allyOf(st, me) !== null) return `avete già un alleato, ${ps[allyOf(st, me)!].name}: per allearvi con altri rompete prima l'alleanza`;
   if (allyOf(st, target) !== null) return `${ps[target].name} ha già un alleato`;
@@ -1594,7 +1665,8 @@ export function answerAlliance(g: Game, from: number, accept: boolean): ActionRe
 function settleAlliance(g: Game, x: PropostaAlleanza, accept: boolean): void {
   const st = ss(g), q = g.state.q;
   st.proposteAlleanza = (st.proposteAlleanza ?? []).filter(y => y !== x);
-  const ok = accept && alive(g, x.to) && alive(g, x.from) && allyOf(st, x.from) === null && allyOf(st, x.to) === null;
+  const ok = accept && alive(g, x.to) && alive(g, x.from) && allyOf(st, x.from) === null && allyOf(st, x.to) === null
+    && !vietato(g.state.players[x.from], 'alleanza') && !vietato(g.state.players[x.to], 'alleanza');
   send(st, x.from, { k: 'allianceAnswer', by: x.to, ok });
   if (!ok) {
     note(g, x.from, 'allianceRefused', { target: x.to });
@@ -1734,9 +1806,21 @@ function settleAid(g: Game, x: RichiestaAiuto, accept: boolean, subito = false):
   return { ok: true, n: k, scudi: 0, arrive };
 }
 
-/** Inizio del turno: le proposte d'alleanza e le richieste d'aiuto rimaste senza risposta decadono. */
+/**
+ * Inizio del turno: le proposte d'alleanza e le richieste d'aiuto rimaste senza risposta decadono. Dinastia a vocazioni:
+ * le alleanze con un mercante (un salvataggio vecchio, o un signore che ha cambiato vocazione) si sciolgono.
+ */
 function allianceTurn(g: Game): void {
-  const st = ss(g), me = g.state.current, q = g.state.q;
+  const st = ss(g), me = g.state.current, q = g.state.q, ps = g.state.players;
+  for (const x of [...(st.alleanze ?? [])].filter(y => vietato(ps[y.a], 'alleanza') || vietato(ps[y.b], 'alleanza'))) {
+    chiudiAlleanza(g, x.a, x.b);
+    for (const [i, other] of [[x.a, x.b], [x.b, x.a]]) {
+      if (i === me) st.inbox.push({ k: 'allianceSciolta', with: other });
+      else send(st, i, { k: 'allianceSciolta', with: other });
+      note(g, i, 'allianceEnd', { other, broke: 0, mercante: 1 });
+    }
+  }
+  st.proposteAlleanza = (st.proposteAlleanza ?? []).filter(y => !vietato(ps[y.from], 'alleanza') && !vietato(ps[y.to], 'alleanza'));
   for (const x of (st.proposteAlleanza ?? []).filter(y => y.from === me && y.q < q)) st.inbox.push({ k: 'allianceAnswer', by: x.to, ok: false, scaduta: true });
   st.proposteAlleanza = (st.proposteAlleanza ?? []).filter(y => !(y.from === me && y.q < q));
   for (const x of (st.richieste ?? []).filter(y => y.from === me && y.q < q)) st.inbox.push({ k: 'aidAnswer', by: x.to, ok: false, n: x.n, scudi: 0, scaduta: true });
@@ -1911,6 +1995,74 @@ function botAskAid(c: BotCtx): void {
   if (n <= 0) return;
   const r = requestAid(g, n);
   if (r.ok) log.push(`chiede aiuto a ${g.state.players[ally].name}${r.answered ? (r.accepted ? `: ${r.sent ? `${r.sent} soldati` : `${r.scudi} scudi`}` : ': negato') : ''}`);
+}
+
+/** La quota che il mercante del computer spende volentieri: un decimo del tesoro l'anno. */
+const quotaSostenibile = (p: Player) => Math.max(0, p.scudi) * 0.1;
+
+/**
+ * Mercanti del computer (non il facile, che ci pensa di rado): con la guerra in vista, un assalto subito o una minaccia più
+ * forte della milizia chiedono protezione al guerriero più vicino senza conti aperti (a pari distanza, il più forte),
+ * per i soldati che mancano alla difesa. Giocano il rilancio se la quota è sostenibile e non troppo cara; protetti e
+ * assaliti, pagano a volte la ritorsione.
+ */
+function botProtezione(c: BotCtx): void {
+  const { g, level, rnd, log } = c;
+  const st = ss(g), me = g.state.current, p = g.player, ps = g.state.players, q = g.state.q;
+  if (!chiedeProtezione(p) || (level === 'facile' && rnd() < 0.7)) return;
+  const mio = protezioneDi(st, me);
+  if (mio) {
+    if (!attiva(mio, q) || level === 'facile' || rnd() >= 0.5 || p.scudi < mio.quota * RITORSIONE_ANNI * 5) return;
+    const t = revengeTargets(g).find(i => !revengeBlock(g, i));
+    if (t === undefined) return;
+    const r = revenge(g, t);
+    if (r.ok) log.push(`paga a ${ps[mio.p].name} la ritorsione contro ${ps[t].name}`);
+    return;
+  }
+  // il rilancio di un guerriero: si gioca se costa al più la metà in più del giusto e il tesoro lo regge
+  const carta = cartePro(st, me, q).filter(k => !protectionCardBlock(g, k.p) && k.quota <= quotaSuggerita(k.n) * 1.5 && k.quota <= quotaSostenibile(p)).sort((a, b) => a.quota - b.quota)[0];
+  if (carta) {
+    const r = playProtectionCard(g, carta.p);
+    if (r.ok) log.push(`accetta il rilancio di ${ps[carta.p].name}: ${carta.quota} scudi l'anno per la protezione`);
+    return;
+  }
+  if (propostaDi(st, me) || q < 3) return;
+  const minaccia = threatOf(g, me), def = defenseOf(p, st.soldati[me], st.mura[me]);
+  const temo = recentlyAttacked(st, me, q) > 0 || towerAlerts(g, me, 'dispendimenti').length > 0 || minaccia > def;
+  if (!temo && rnd() >= 0.08) return;
+  // i soldati che mancano alla difesa, a cinquantine, entro la quota che il tesoro regge
+  const voglio = Math.max(PROTEZIONE_MIN, Math.min(1000, Math.ceil(Math.max(minaccia - def * 0.5, 150) / 50) * 50));
+  const posso = Math.floor(quotaSostenibile(p) / quotaSuggerita(1) / 50) * 50;
+  const n = Math.min(voglio, posso);
+  if (n < PROTEZIONE_MIN) return;
+  const pool = others(g, me).filter(i => !askProtectionBlock(g, i) && feud(g, me, i).conto <= 0 && feud(g, i, me).conto <= 0);
+  if (!pool.length) return;
+  const best = pool.sort((a, b) => travelYears(g, a, me) - travelYears(g, b, me) || guessSoldiers(g, me, b) - guessSoldiers(g, me, a))[0];
+  // il difficile tira sul prezzo e si lega per più anni quando ha paura
+  const quota = level === 'difficile' ? Math.ceil(quotaSuggerita(n) * 0.85) : quotaSuggerita(n);
+  const anni = level === 'difficile' && temo ? PROTEZIONE_ANNI[1] : PROTEZIONE_ANNI[0];
+  const r = askProtection(g, best, n, anni, quota);
+  if (r.ok) log.push(`chiede protezione a ${ps[best].name}: ${n} soldati per ${anni} anni, ${quota} scudi l'anno`);
+}
+
+/**
+ * Guerrieri del computer: rispondono alle richieste di protezione. Respingono chi hanno nel mirino o chi li ha offesi, e
+ * chi chiede più soldati di quanti ne hanno; accettano la quota giusta (il difficile a volte rilancia lo stesso), rilanciano
+ * una quota un po' bassa, respingono quella troppo bassa.
+ */
+function botAnswerProtezione(c: BotCtx): void {
+  const { g, level, rnd, log } = c;
+  const st = ss(g), me = g.state.current, ps = g.state.players;
+  for (const y of proposteA(st, me)) {
+    const r = y.quota / quotaSuggerita(y.n);
+    const ostile = feud(g, me, y.from).conto > 0 || campaignsBy(st, me).some(k => k.target === y.from) || siegesBy(st, me).some(s => s.target === y.from);
+    const forte = st.soldati[me] >= y.n * (level === 'difficile' ? 1.5 : 1);
+    const esito = ostile || !forte || r < 0.6 ? 'no' : r >= 1 && !(level === 'difficile' && rnd() < 0.3) ? 'si' : 'rilancio';
+    const k = r >= 0.8 ? 0 : 1;
+    const x = answerProtection(g, y.from, esito, k);
+    if (!x.ok) continue;
+    log.push(esito === 'si' ? `accetta di proteggere ${ps[y.from].name}` : esito === 'no' ? `respinge la richiesta di protezione di ${ps[y.from].name}` : `rilancia a ${quotaRilancio(y.quota, k)} scudi la protezione di ${ps[y.from].name}`);
+  }
 }
 
 // ---------------------------------------------------------------- carte di guerra (carte.ts)
@@ -2114,7 +2266,9 @@ function presidio(g: Game, level: string): number {
   if (level === 'facile') return 0;
   const milizia = vietato(p, 'marcia') ? Math.ceil(threatOf(g, me) * (MILIZIA_BOT[level] ?? 0)) : 0;
   const rivolte = p.umore !== undefined && !sereno(livelloOf(p.umore)) && reprime(st, me) ? repressNeed(p) : 0;
-  return Math.min(maxArmy(p, st.soldati[me] + awayOf(st, me)), Math.max(milizia, rivolte));
+  // il protettore tiene nel fortino i soldati promessi ai suoi protetti
+  const promessi = protettiDa(st, me).reduce((a, c) => a + c.n, 0);
+  return Math.min(maxArmy(p, st.soldati[me] + awayOf(st, me)), Math.max(milizia, rivolte, promessi));
 }
 
 function botDefend(c: BotCtx): void {
@@ -2553,6 +2707,8 @@ export const rules: ExpansionRules = {
     st.mail = st.mail.filter(m => m.to !== me);
     treatyTurn(g);
     allianceTurn(g);
+    // la protezione: richieste e carte scadute, patti finiti, e il soccorso contro gli eserciti in marcia verso un protetto
+    inizioTurnoProtezione(protCtx(g, true));
     // le condotte: il favore si dimentica un poco, e tornano i soldati del servizio finito
     if (g.state.options.condotte) {
       oblioFavore(g.player);
@@ -2672,6 +2828,8 @@ export const rules: ExpansionRules = {
       p.scudi -= soldo;
       note(g, me, 'army', { soldati: army, soldo, mura: st.mura[me], cat });
     }
+    // il protetto paga la quota dell'anno al protettore
+    pagaProtezione(protCtx(g));
   },
 
   // tutte le battaglie dell'anno si combattono quando tutti hanno giocato; poi le mura nuove sono pronte
@@ -2708,7 +2866,9 @@ export const rules: ExpansionRules = {
   botBeforeInvest(c) {
     botAnswerTreaties(c);
     botAnswerAlliances(c);
+    botAnswerProtezione(c);
     botAlliance(c);
+    botProtezione(c);
     botCards(c);
     botBrigands(c);
     botSpy(c);

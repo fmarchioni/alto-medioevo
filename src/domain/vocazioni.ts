@@ -8,6 +8,7 @@
  * | Fiera e contratti per i forestieri, imprese mercantili | sì | no |
  * | Soldati, mura e torri | sì (milizia: non lascia il feudo) | sì |
  * | Marciare, assediare, saccheggiare, catapulte | no | sì |
+ * | Alleanze fra signori | no (chiede protezione a un guerriero) | sì |
  *
  * Lo stato dell'espansione composta tiene separati gli stati delle due espansioni (le chiavi `mail`, `inbox` e `rng` ci sono in
  * tutte e due): ciascuna li vede come se fosse sola (vedi `con` in src/expansions/vocazioni/rules.ts).
@@ -79,7 +80,7 @@ export function bilanciaVocazioni(players: Player[], rnd: () => number = Math.ra
   }
 }
 
-export type Divieto = 'fiera' | 'imprese' | 'marcia' | 'catapulte' | 'condotte';
+export type Divieto = 'fiera' | 'imprese' | 'marcia' | 'catapulte' | 'condotte' | 'alleanza';
 
 /** Che cosa la vocazione del signore vieta (null: si può). Fuori dalle vocazioni non vieta nulla. */
 export function vietato(p: Player | undefined, cosa: Divieto): string | null {
@@ -90,5 +91,6 @@ export function vietato(p: Player | undefined, cosa: Divieto): string | null {
   if (v === 'mercante' && cosa === 'marcia') return 'la milizia di un signore mercante difende la città, ma non lascia il feudo';
   if (v === 'mercante' && cosa === 'condotte') return 'la milizia di un signore mercante non va a combattere per le potenze forestiere';
   if (v === 'mercante' && cosa === 'catapulte') return 'un signore mercante non costruisce macchine da assedio';
+  if (v === 'mercante' && cosa === 'alleanza') return 'un signore mercante non stringe alleanze: chiede protezione a un guerriero';
   return null;
 }

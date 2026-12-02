@@ -88,6 +88,8 @@ export interface Casata {
   pericoli: Partial<Record<Pericolo, number>>;
   /** prestigio dei matrimoni illustri, meno quello perduto con i ripudi */
   lustro?: number;
+  /** prestigio perduto per la parola mancata (Spade e Castelli: il protettore che abbandona il mercante); negativo */
+  onore?: number;
   /** alla morte del re la casata vota per questa casata (la casata del re: il suo erede legittimo), se può essere eletta (assente: sceglie da sé) */
   appoggio?: number;
   /** la corona da annunciare al giocatore all'inizio del suo prossimo turno */
@@ -823,6 +825,8 @@ export interface Prestigio {
   corone: number;
   /** matrimoni illustri, meno i ripudi */
   nozze: number;
+  /** la parola mancata (negativo) */
+  onore: number;
   ricchezza: number;
   totale: number;
 }
@@ -834,15 +838,15 @@ export function prestigioOf(d: DinastiaState, i: number, p: Player): Prestigio {
   // con la legittimità la corona vale per anno di regno; senza (partite di prima), a generazione
   const corone = gens.filter(g => g.re).reduce((a, g) => a + (g.anniRe !== undefined ? g.anniRe * PRESTIGIO_RE_ANNO : PRESTIGIO_RE), 0);
   const ricchezza = p.caduto === undefined ? Math.round(Math.sqrt(Math.max(0, wealthIndex(p))) / PRESTIGIO_RICCHEZZA) : 0;
-  const nozze = d.casate[i].lustro ?? 0;
-  return { titoli, corone, nozze, ricchezza, totale: titoli + corone + nozze + ricchezza };
+  const nozze = d.casate[i].lustro ?? 0, onore = d.casate[i].onore ?? 0;
+  return { titoli, corone, nozze, onore, ricchezza, totale: titoli + corone + nozze + onore + ricchezza };
 }
 
 /** Prestigio della casata con quello dei suoi rami cadetti legati dal vincolo. */
 export function prestigioCasata(state: GameState, d: DinastiaState, i: number): Prestigio {
   const all = [i, ...ramiDi(d, i)].map(j => prestigioOf(d, j, state.players[j]));
   const sum = (k: keyof Prestigio) => all.reduce((a, x) => a + x[k], 0);
-  return { titoli: sum('titoli'), corone: sum('corone'), nozze: sum('nozze'), ricchezza: sum('ricchezza'), totale: sum('totale') };
+  return { titoli: sum('titoli'), corone: sum('corone'), nozze: sum('nozze'), onore: sum('onore'), ricchezza: sum('ricchezza'), totale: sum('totale') };
 }
 
 /** Casate che concorrono alla vittoria: i rami legati dal vincolo corrono con la casata madre. */

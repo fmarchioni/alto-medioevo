@@ -35,6 +35,9 @@ import { mercsOf, TRADITORE_MURA } from './carte';
 import { cardChronicle, cardsAside } from './carte-view';
 import { condottaDispatchItem, condottePanel, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
 import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
+import { answerProtection, askProtection, cancelProtection, playProtectionCard, revenge } from './rules';
+import { protezioneDi, quotaSuggerita, PROTEZIONE_SOLDATI } from './protezione';
+import { PROTEZIONE_SUMMARY, protAside, protBottone, protChronicle, protDecisione, protDispatchItem, protSezione, protStato, vedeProtezione } from './protezione-view';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -363,10 +366,14 @@ function battleTaleBody(w: WarResult, head: string, spoils: string): string {
   return `${head} <b>Le difese sono crollate</b>${spoils ? `: bottino di ${spoils}` : ''}${w.rings ? ', e una cerchia di mura è crollata' : ''}.${shots}${w.siege ? " L'esercito resta sotto le mura: l'assedio continua." : ''}`;
 }
 
+/** Le notizie della protezione (e dell'alleanza sciolta con un mercante): le scrive protezione-view.ts. */
+const isProt = (d: Dispatch): d is Parameters<typeof protDispatchItem>[0] => d.k.startsWith('prot') || d.k === 'allianceSciolta';
+
 function dispatchItem(d: Dispatch, st: GameState): ScrollItem {
   if (d.k === 'condotteAperte' || d.k === 'condottaTornata') return condottaDispatchItem(d, st);
   if (d.k === 'chiamataEsito' || d.k === 'giogoRata') return giogoDispatchItem(d, st);
   if (d.k === 'casata') return dispaccioCasata(d.d, st);
+  if (isProt(d)) return protDispatchItem(d, st);
   if (d.k === 'attacked') return { title: d.war.win ? (d.war.siege ? 'Sotto assedio' : 'Il feudo è stato saccheggiato') : 'Assalto respinto', from: 'dalle mura', body: warText(d.war, st.players, false) };
   if (d.k === 'battle') return { title: d.war.fell ? 'Il feudo nemico è caduto' : d.war.win ? `Vittoria a ${FEUDI[st.players[d.war.defender].feudo]}` : `Sconfitta a ${FEUDI[st.players[d.war.defender].feudo]}`, from: 'dal campo di battaglia', body: warText(d.war, st.players, true) };
   if (d.k === 'siege') return { title: d.war.fell ? 'Il feudo nemico è caduto' : d.war.win ? "L'assalto è riuscito" : "L'assalto è fallito", from: "dal campo dell'assedio", body: warText(d.war, st.players, true) };
@@ -653,7 +660,9 @@ function pacePanel(g: Game, st: SpadeState): string {
   const rows = lords.map(i => {
     const t = treatyOf(g, me, i), x = treatyOfferBetween(st, me, i), block = treatyBlock(g, i);
     const ally = allyOf(st, me) === i, ax = allianceOfferBetween(st, me, i), aBlock = allianceBlock(g, i);
+    const prot = protStato(g, st, i);
     const state = ally ? `<b>alleato</b> dal ${900 + allianceOf(st, me)!.dal}`
+      : prot ? prot
       : t ? `<b>in pace</b> fino al ${900 + t.fino}`
       : ax ? (ax.from === me ? 'alleanza proposta' : "vi ha proposto l'alleanza")
       : x ? (x.from === me ? `proposta inviata: ${x.anni} anni${x.dono ? `, dono di ${n(x.dono)} scudi` : ''}` : 'vi ha proposto la pace')
@@ -664,7 +673,7 @@ function pacePanel(g: Game, st: SpadeState): string {
       <td data-label="Offese">${feudWords(g, i)}</td>
       <td data-label="Stato">${state}</td>
       <td data-label="" class="war-acts">${block ? '' : `<button data-act="ext" data-op="treaty" data-target="${i}">Trattato di Pace</button>`}
-        ${ally ? `<button data-act="ext" data-op="allianceBreak">Rompete l'alleanza</button>` : aBlock ? '' : `<button data-act="ext" data-op="allianceOffer" data-target="${i}">Alleanza</button>`}</td>
+        ${ally ? `<button data-act="ext" data-op="allianceBreak">Rompete l'alleanza</button>` : aBlock ? '' : `<button data-act="ext" data-op="allianceOffer" data-target="${i}">Alleanza</button>`}${protBottone(g, i)}</td>
     </tr>`;
   }).join('');
   const anno = chiesteAnno(g, me).map(x => `${x.k === 'pace' ? 'la pace' : "l'alleanza"} a ${esc(ps[x.to].name)}`);
@@ -679,8 +688,8 @@ function pacePanel(g: Game, st: SpadeState): string {
       <li>Il dono esce subito dalle casse (solo denaro che avete, non a credito) e passa all'altro signore se accetta; se rifiuta, o non risponde entro il vostro prossimo turno, torna a voi.</li>
       <li><b>Conto delle offese</b>: la pace si fa volentieri a conti pari, quando nessuno ha assalito l'altro o il colpo è stato reso. Chi è stato assalito senza rendere il colpo cerca vendetta: accetterà solo un dono che ripari il bottino perduto (almeno ${n(RIPARAZIONE_MIN)} scudi per offesa).</li>
       <li>Chi vi muove guerra respinge la pace che gli avevate proposto. Con un feudo che assediate, o che vi assedia, la pace si tratta al campo dell'assedio.</li>
-      <li><b>Alleanza</b>: un solo alleato per volta, finché uno dei due non la rompe (non costa nulla). Fra alleati niente guerra. Se i vostri eserciti arrivano alla fine dello stesso anno contro lo stesso feudo, per lo stesso scopo, combattono insieme: le forze si sommano, perdite e bottino si dividono in proporzione ai soldati. Dal pannello dell'esercito potete chiedere all'alleato i suoi volontari in difesa, a turno. Chi rompe l'alleanza richiama i soldati in viaggio.</li>
-    </ul>`;
+      ${vedeProtezione(g) ? '' : `<li><b>Alleanza</b>: un solo alleato per volta, finché uno dei due non la rompe (non costa nulla). Fra alleati niente guerra. Se i vostri eserciti arrivano alla fine dello stesso anno contro lo stesso feudo, per lo stesso scopo, combattono insieme: le forze si sommano, perdite e bottino si dividono in proporzione ai soldati. Dal pannello dell'esercito potete chiedere all'alleato i suoi volontari in difesa, a turno. Chi rompe l'alleanza richiama i soldati in viaggio.${ps.some(x => x.vocazione === 'mercante') ? ' Con i signori mercanti non ci si allea: chiedono protezione.' : ''}</li>`}
+    </ul>${protSezione(g, st)}`;
 }
 
 function brigantiPanel(g: Game, st: SpadeState): string {
@@ -721,7 +730,8 @@ export const view: ExpansionView = {
     `Una volta l'anno potete assalire un feudo, per le risorse (saccheggio e ritorno) o per la distruzione (l'esercito resta ad assediare finché il feudo cade, e il suo signore esce dalla partita; non prima dell'anno ${900 + DESTROY_FROM_Q}). Ci si può sempre ritirare; l'assediato può proporre la pace, e l'assediante decide se accettarla. I soldati che tornano restano in marcia: un anno di ritorno dai confinanti, due dai feudi lontani, e intanto il feudo resta sguarnito. Per via la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno.`,
     `Usura: il feudo minacciato da un esercito o assediato paga agli usurai il ${USURA_MINACCIA}% in più, chi ha l'esercito in campo il ${USURA_CAMPAGNA}% in più; il feudo in pace il ${-USURA_PACE}% in meno.`,
     `Trattati di pace: proponete a un signore la pace per ${TRATTATO_MIN}-${TRATTATO_MAX} anni, con un dono in scudi se volete; finché dura nessuno dei due può assalire l'altro. A conti pari la pace si fa volentieri; chi è stato assalito senza rendere il colpo cerca vendetta, e vuole un dono che ripari.`,
-    `Alleanze: un alleato per volta. Gli eserciti di due alleati che arrivano nello stesso anno contro lo stesso feudo combattono insieme e si dividono il bottino; in difesa si chiede all'alleato, a turno, di mandare i suoi volontari (un mercante manda scudi).`,
+    `Alleanze: un alleato per volta. Gli eserciti di due alleati che arrivano nello stesso anno contro lo stesso feudo combattono insieme e si dividono il bottino; in difesa si chiede all'alleato, a turno, di mandare i suoi volontari.`,
+    PROTEZIONE_SUMMARY,
     `Spia: gli eserciti altrui sono segreti; una spia costa ${SPY_COST} scudi, se ne tiene una sola e per ${SPY_YEARS} anni rivela i soldati di tutti i signori.`,
     `Mura: fino a ${MURA_MAX} cerchie, difendono da guerre, fazioni e briganti (+${Math.round(WALL_VS_HORDE * 100)}% di difesa contro le orde per cerchia), ma non contano per il rango.`,
     `Briganti: chi li subisce li manda sul feudo di un avversario, che perde un quarto delle rendite finché non li scaccia o non paga.`,
@@ -742,7 +752,7 @@ export const view: ExpansionView = {
       { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} catapulte` : ''}`, art: art.esercito },
       { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 },
       ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito }] : []),
-      { panel: 'pace', title: 'Trattati e alleanze', sub: allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 },
+      { panel: 'pace', title: vedeProtezione(g) ? 'Trattati e protezione' : 'Trattati e alleanze', sub: protezioneDi(st, me) ? `protetto da ${esc(g.state.players[protezioneDi(st, me)!.p].name)}` : allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 },
       ...siege,
       ...(hasBand ? [band] : []),
     ] as ExtCard[]).map(c => ({ ...c, menu: 'guerra' as const }));
@@ -756,6 +766,11 @@ export const view: ExpansionView = {
         case 'peaceAnswer': case 'treatyAnswer': case 'allianceAnswer': return d.ok ? 'festa' : null;
         case 'aidAnswer': return d.ok ? 'festa' : null;
         case 'allianceEnd': return 'scongiuro';
+        case 'protRisposta': return d.esito === 'si' ? 'festa' : null;
+        case 'protCarta': return 'festa';
+        case 'protFine': return d.motivo === 'scaduta' || d.motivo === 'vocazione' ? null : 'scongiuro';
+        case 'protAssedio': return d.win ? 'festa' : 'scongiuro';
+        case 'protVendetta': return d.win ? 'festa' : null;
         case 'casata': return d.d.k === 'negato' || d.d.k === 'mancato' ? 'scongiuro' : null;
         default: return null;
       }
@@ -800,7 +815,7 @@ export const view: ExpansionView = {
     const spy = hasSpy(g, me) ? `<br>Spia fino al ${900 + spyUntil(st, me)}` : '';
     const away = awayOf(st, me);
     const sieged = siegesOn(st, me).length ? '<br><b class="warn">Sotto assedio!</b>' : '';
-    return `<p class="exp-aside">Mura ${st.mura[me]} · Soldati ${n(st.soldati[me])}${away ? ` (+${n(away)} lontani)` : ''}${catapultsOf(st, me) ? ` · Catapulte ${catapultsOf(st, me)}` : ''}${torriOf(st, me) ? ` · Torri ${torriOf(st, me)}` : ''}${sieged}<br>Briganti: ${band}${spy}${mercsOf(g, st, me) ? `<br>Mercenari ${n(mercsOf(g, st, me))}` : ''}</p>${cardsAside(g)}`;
+    return `<p class="exp-aside">Mura ${st.mura[me]} · Soldati ${n(st.soldati[me])}${away ? ` (+${n(away)} lontani)` : ''}${catapultsOf(st, me) ? ` · Catapulte ${catapultsOf(st, me)}` : ''}${torriOf(st, me) ? ` · Torri ${torriOf(st, me)}` : ''}${sieged}<br>Briganti: ${band}${spy}${mercsOf(g, st, me) ? `<br>Mercenari ${n(mercsOf(g, st, me))}` : ''}</p>${protAside(g)}${cardsAside(g)}`;
   },
 
   cost(g, op, data, field) {
@@ -815,6 +830,10 @@ export const view: ExpansionView = {
       case 'mercHire': return mercCost(g);
       case 'war': return k('war-sent') * CAMPAIGN_COST;
       case 'pay': return BRIGAND_PAY;
+      case 'protRevenge': {
+        const c = protezioneDi(st, me);
+        return c ? c.quota : 0;
+      }
       case 'peace': {
         const sg = siegesOn(st, me).find(x => x.owner === Number(data.target));
         return sg ? peacePrice(sg) : 0;
@@ -841,6 +860,8 @@ export const view: ExpansionView = {
         ],
       };
     }
+    const pd = s ? null : protDecisione(g);
+    if (pd) return pd;
     const rq = aidRequestsTo(st, me)[0];
     if (!s && rq) {
       const room = aidRoom(g, me), scudi = !!vietato(p, 'marcia');
@@ -951,7 +972,7 @@ export const view: ExpansionView = {
     const panel = PANELS[ui.panel ?? ''];
     if (!panel) return '';
     const back = g.state.phase.kind === 'investimenti' ? 'Torna alla guerra' : 'Torna alla delibera';
-    const title = ui.panel === 'esercito' && vietato(g.player, 'marcia') ? 'La milizia' : ui.panel === 'condotte' && vietato(g.player, 'condotte') ? 'Le potenze forestiere' : panel.title;
+    const title = ui.panel === 'esercito' && vietato(g.player, 'marcia') ? 'La milizia' : ui.panel === 'pace' && vedeProtezione(g) ? 'Trattati e protezione' : ui.panel === 'condotte' && vietato(g.player, 'condotte') ? 'Le potenze forestiere' : panel.title;
     return `<h2>${title}</h2>${speechBox(ARDENGO, ui.say)}<div class="ext-panel">${panel.render(g, ss(g))}</div>
       <div class="btns"><button data-act="extClose" class="primary">${back}</button></div>`;
   },
@@ -1056,6 +1077,49 @@ export const view: ExpansionView = {
           notice: { title: 'Ambasceria di pace', body: `Avete proposto a ${foe} un trattato di pace per <b>${anni} anni</b>${gift}. Risponderà nel suo turno e la risposta vi arriverà con un dispaccio; se rifiuta, o non risponde entro il vostro prossimo turno, il dono torna a voi. ${treasury(p)}` },
         };
       }
+      case 'protAsk': {
+        const t = Number(data.target), foe = who(g.state.players[t]);
+        const num = (k: string, d: number) => (Number.isFinite(field(k)) && field(k) > 0 ? field(k) : d);
+        const k = num('prot-n', PROTEZIONE_SOLDATI), anni = num('prot-anni', 5), quota = num('prot-quota', quotaSuggerita(k));
+        const r = askProtection(g, t, k, anni, quota);
+        if (!r.ok) return { say: reaction(r, '', p) };
+        return { say: `Il messo è partito per ${FEUDI[g.state.players[t].feudo]}, ${h(p)}. ${foe} risponderà nel suo turno.`, notice: { title: 'Richiesta di protezione', body: `Avete chiesto a ${foe} di proteggervi con <b>${plural(k, 'soldato', 'soldati')}</b> per ${anni} anni, a <b>${n(quota)} scudi l'anno</b>. Risponderà nel suo turno: può accettare, respingere o rilanciare. Se non risponde entro il vostro prossimo turno, la richiesta decade.` } };
+      }
+      case 'protAccept':
+      case 'protRaise0':
+      case 'protRaise1':
+      case 'protReject': {
+        const t = Number(data.target), foe = who(g.state.players[t]);
+        const r = answerProtection(g, t, op === 'protAccept' ? 'si' : op === 'protReject' ? 'no' : 'rilancio', op === 'protRaise1' ? 1 : 0);
+        if (!r.ok) return { say: reaction(r, '', p) };
+        if (r.patto) return { say: `Patto firmato, ${h(p)}: dal ${900 + r.patto.dal} proteggiamo ${foe}.`, suono: 'corno', notice: { title: 'Patto di protezione', body: `Proteggerete ${foe} con <b>${plural(r.patto.n, 'soldato', 'soldati')}</b> dal ${900 + r.patto.dal} al ${900 + r.patto.fino}, per <b>${n(r.patto.quota)} scudi l'anno</b>. Tenete i soldati nel fortino: quando qualcuno marcerà contro di lui partiranno da soli.` } };
+        if (r.carta) return { say: `Il messo riparte con il nostro prezzo, ${h(p)}: ${n(r.carta.quota)} scudi l'anno.`, notice: { title: 'Rilancio', body: `Avete chiesto a ${foe} <b>${n(r.carta.quota)} scudi l'anno</b> per proteggerlo. Fino al ${900 + r.carta.dal + 3} può accettare, e allora sarete vincolato alla vostra parola.` } };
+        return { say: `Il messo di ${foe} riparte senza protezione, ${h(p)}.` };
+      }
+      case 'protCard': {
+        const t = Number(data.target), foe = who(g.state.players[t]);
+        const r = playProtectionCard(g, t);
+        if (!r.ok || !r.patto) return { say: reaction(r, '', p) };
+        return { say: `Accettato il prezzo di ${foe}, ${h(p)}: dal ${900 + r.patto.dal} ci protegge.`, suono: 'corno', notice: { title: 'Patto di protezione', body: `${foe} vi proteggerà con <b>${plural(r.patto.n, 'soldato', 'soldati')}</b> dal ${900 + r.patto.dal} al ${900 + r.patto.fino}, per <b>${n(r.patto.quota)} scudi l'anno</b>, da pagare alla fine di ogni anno.` } };
+      }
+      case 'protCancel':
+      case 'protDrop': {
+        const t = op === 'protDrop' ? Number(data.target) : undefined;
+        const c = t === undefined ? protezioneDi(st, me) : protezioneDi(st, t);
+        const r = cancelProtection(g, t);
+        if (!r.ok || !c) return { say: reaction(r, '', p) };
+        const other = who(g.state.players[t === undefined ? c.p : t]);
+        return r.risarcimento
+          ? { say: `Patto disdetto, ${h(p)}: abbiamo risarcito ${other} con ${n(r.risarcimento)} scudi, e la casata ne perde in prestigio.`, notice: { title: 'Patto disdetto', body: `Non proteggete più ${other}. Avete mancato alla parola: <b>${n(r.risarcimento)} scudi</b> di risarcimento, e la casata perde prestigio. ${treasury(p)}` } }
+          : { say: `Patto disdetto, ${h(p)}: ${other} non ci protegge più.`, notice: { title: 'Patto disdetto', body: `Non siete più sotto la protezione di ${other}. La quota già pagata resta a lui.` } };
+      }
+      case 'protRevenge': {
+        const t = Number(data.target);
+        const r = revenge(g, t);
+        if (!r.ok || !r.campagna) return { say: reaction(r, '', p) };
+        const pr = who(g.state.players[r.campagna.owner]), foe = who(g.state.players[t]);
+        return { say: `Pagati ${n(r.scudi ?? 0)} scudi, ${h(p)}: ${pr} marcia contro ${foe}.`, suono: 'corno', notice: { title: 'La ritorsione', body: `Avete pagato <b>${n(r.scudi ?? 0)} scudi</b> a ${pr}: ${plural(r.campagna.n, 'suo soldato marcia', 'suoi soldati marciano')} contro ${foe}, per le risorse, e combatteranno alla fine del ${900 + r.campagna.arrive}. Il bottino sarà suo. ${treasury(p)}` } };
+      }
       case 'allianceOffer': {
         const t = Number(data.target), foe = who(g.state.players[t]);
         const r = proposeAlliance(g, t);
@@ -1155,7 +1219,7 @@ export const view: ExpansionView = {
 
   chronicle(f, players) {
     const d = f.data, P = (i: number) => who(players[i]);
-    const card = cardChronicle(f.kind, d, players);
+    const card = cardChronicle(f.kind, d, players) ?? protChronicle(f.kind, d, players);
     if (card !== undefined) return card;
     const condotta = condotteChronicle(f.kind, d) ?? giogoChronicle(f.kind, d, players);
     if (condotta) return condotta;
@@ -1203,7 +1267,7 @@ export const view: ExpansionView = {
       case 'treatyOffer': return null;
       case 'alliance': return `Strinse alleanza con ${P(d.other)}.`;
       case 'allianceRefused': return `Propose l'alleanza a ${P(d.target)}, che la respinse.`;
-      case 'allianceEnd': return d.broke ? `Ruppe l'alleanza con ${P(d.other)}.` : `${P(d.other)} ruppe l'alleanza con lui.`;
+      case 'allianceEnd': return d.mercante ? `L'alleanza con ${P(d.other)} si sciolse: i mercanti non stringono alleanze.` : d.broke ? `Ruppe l'alleanza con ${P(d.other)}.` : `${P(d.other)} ruppe l'alleanza con lui.`;
       case 'aidSent': return d.scudi ? `Mandò ${n(d.scudi)} scudi al suo alleato ${P(d.other)} per la difesa.` : `Mandò soldati in difesa del suo alleato ${P(d.other)}.`;
       case 'aidGot': return d.scudi ? `Ricevette ${n(d.scudi)} scudi dal suo alleato ${P(d.other)}.` : `Il suo alleato ${P(d.other)} gli mandò soldati in difesa.`;
       case 'treaty': return d.gave
