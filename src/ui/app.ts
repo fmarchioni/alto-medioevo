@@ -46,10 +46,10 @@ import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
 import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vista } from './theme';
 import { cityExtra, cityModel, sceneOf, showCity } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
-import { ANSELMO } from './advisor';
+import { ANSELMO, honorific } from './advisor';
 import { consiglioAnnuale } from './consiglio';
 import { avviaOmbra, pianoOmbra, svelaOmbra, type Ombra } from './ombra';
-import { renderConsigliereRendite, renderPiano } from './consigliere';
+import { CONSIGLIERE_SPEAKERS, renderConsigliereRendite, renderPiano } from './consigliere';
 import { assumiConsigliere, CONSIGLIERI, congedaConsigliere, consigliereDi, incaricaGabelle, type GradoConsigliere } from '../domain/consigliere';
 import { isPainted, setPainted, speechBox } from './speaker';
 import { miniaturizza } from './miniatura';
@@ -153,8 +153,16 @@ interface RealmReview {
   player: Player;
   year: number;
   comment: string;
-  /** la lettera del siniscalco, con la mossa del consigliere */
+  /** la lettera del consigliere, con la sua mossa */
   consiglio?: string;
+  /** il consigliere al servizio: parla lui al posto di Frate Anselmo */
+  grado?: GradoConsigliere;
+}
+
+/** Chi parla a fine anno: il consigliere assoldato, o Frate Anselmo con la sua battuta. */
+function reviewSpeech(r: RealmReview): string {
+  if (!r.grado) return speechBox(ANSELMO, r.comment);
+  return speechBox(CONSIGLIERE_SPEAKERS[r.grado], `${honorific(r.player)}, finito l'anno vi scrivo come stanno le cose, e che cosa avrei fatto al vostro posto.`);
 }
 
 /** Nomi per i signori del computer lasciati senza nome (nomi del tempo). */
@@ -968,8 +976,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'next': {
         const idx = g!.state.current, year = g!.year;
         g!.nextYear();
-        // il reame del signore a fine anno (dopo usura, titoli e tributi), prima di passare oltre: la battuta di Frate Anselmo,
-        // la mossa del consigliere (il bot esperto contro le vostre scelte) e la sua lettera
+        // il reame del signore a fine anno (dopo usura, titoli e tributi), prima di passare oltre: con un consigliere al servizio
+        // parla lui (la sua mossa, il bot esperto contro le vostre scelte, e la sua lettera); senza, la battuta di Frate Anselmo
         if (g!.state.phase.kind !== 'fine') {
           const player = structuredClone(g!.state.players[idx]);
           const grado = consigliereDi(g!, idx);
@@ -983,7 +991,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
             g!.state.current = salvo;
           }
           ui.ombra = null;
-          ui.realmReview = { player, year, comment: realmComment(player), consiglio };
+          ui.realmReview = { player, year, comment: realmComment(player), consiglio, ...(grado ? { grado } : {}) };
         }
         ui.message = '';
         return render();
@@ -1022,7 +1030,7 @@ function renderRealmReview(r: RealmReview): string {
     <h2>Lo reame alla fine dell'anno ${r.year}</h2>
     <p class="realm-heading">${realmHeading(r.player, r.year)}</p>
     <div class="realm-frame">${realmScene(r.player)}</div>
-    ${speechBox(ANSELMO, r.comment)}
+    ${reviewSpeech(r)}
     ${r.consiglio ?? ''}
     ${realmLegend(r.player)}
     <div class="btns"><button data-act="reviewDone" class="primary">Prosegui</button></div>
@@ -1033,7 +1041,7 @@ function renderRealmReview(r: RealmReview): string {
 function renderRealmReviewColumn(r: RealmReview): string {
   return `<h2>Lo reame alla fine dell'anno ${r.year}</h2>
     <p class="realm-heading">${realmHeading(r.player, r.year)}</p>
-    ${speechBox(ANSELMO, r.comment)}
+    ${reviewSpeech(r)}
     ${r.consiglio ?? ''}
     ${realmLegend(r.player)}
     <div class="btns"><button data-act="reviewDone" class="primary">Prosegui</button></div>`;

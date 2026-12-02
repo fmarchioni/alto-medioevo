@@ -770,7 +770,8 @@ export const rules: ExpansionRules = {
     const arrested = settleImprese(g, st, roll(st), d => changePrestige(g, me, d), d => send(st, me, d), (kind, data) => note(g, me, kind, data));
     for (const id of expireImprese(g, st, me)) note(g, me, 'impresaLost', { card: IMPRESE_MERC.indexOf(id) });
     if (arrested) g.arrestCurrent();
-    if (isFairYear(g.state.q) && st.fiera) send(st, me, { k: 'fieraAperta', q: g.state.q, n: st.fiera.contratti.length });
+    // il guerriero non tratta con i mercanti forestieri: niente annuncio della fiera
+    if (isFairYear(g.state.q) && st.fiera && !vietato(p, 'fiera')) send(st, me, { k: 'fieraAperta', q: g.state.q, n: st.fiera.contratti.length });
     st.inbox = st.mail.filter(m => m.to === me).map(m => m.d);
     st.mail = st.mail.filter(m => m.to !== me);
     // il denaro che nessun signore ha voluto: ai mercanti di passaggio o in cassa; i mercanti rendono i prestiti scaduti
