@@ -716,6 +716,11 @@ b, strong { color: var(--gold); }
 .ext-table td:last-child { white-space: nowrap; }
 .ext-table td.war-acts { white-space: normal; }
 .ext-table td.war-acts button { display: block; width: 100%; margin: 3px 0; }
+.ext-table.borghi td:last-child { white-space: normal; width: 42%; }
+.borgo-dai { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.borgo-dai input { flex: 0 0 6em; margin-right: 0; }
+.borgo-dai button { padding: 4px 8px; }
+.ext-table.borghi tr.off { opacity: 0.6; }
 .ext-table small { font-size: 11px; }
 .ext-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .ext-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }

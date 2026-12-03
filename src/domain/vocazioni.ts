@@ -4,7 +4,7 @@
  *
  * | | Mercante | Guerriero |
  * |---|---|---|
- * | Vigneti, opifici, cantina, mercanti di passaggio, fondaco | sì | sì |
+ * | Vigneti, opifici, cantina, mercato dei mercanti di passaggio | sì | sì |
  * | Fiera e contratti per i forestieri, imprese mercantili | sì | no |
  * | Soldati, mura e torri | sì (milizia: non lascia il feudo) | sì |
  * | Marciare, assediare, saccheggiare, catapulte | no | sì |

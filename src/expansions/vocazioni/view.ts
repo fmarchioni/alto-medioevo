@@ -1,6 +1,6 @@
 /**
  * Vista della Dinastia a vocazioni: le viste delle due espansioni insieme. Pannelli e azioni portano il prefisso
- * dell'espansione (`vie-mercanti:fondaco`, `spade-castelli:war`): qui si toglie, si chiama la vista giusta con il suo stato
+ * dell'espansione (`vie-mercanti:mercato`, `spade-castelli:war`): qui si toglie, si chiama la vista giusta con il suo stato
  * (`con`), e nell'HTML che torna si rimette, così i pulsanti delle due espansioni non si confondono.
  * La vocazione toglie le carte che non può usare: la fiera al guerriero, la guerra al mercante (che ha la milizia).
  */
@@ -20,7 +20,7 @@ const SEP = ':';
 /** I pulsanti dell'espansione `sub` nell'HTML: pannelli e azioni con il prefisso. */
 export const prefissa = (html: string, sub: Sub) => html.replace(/data-(op|panel)="/g, (_, k: string) => `data-${k}="${sub}${SEP}`);
 
-/** `vie-mercanti:fondaco` → ['vie-mercanti', 'fondaco']; senza prefisso: la vista della vocazione. */
+/** `vie-mercanti:mercato` → ['vie-mercanti', 'mercato']; senza prefisso: la vista della vocazione. */
 function separa(g: Game, s: string): [Sub, string] {
   const k = s.indexOf(SEP);
   const sub = k > 0 ? (s.slice(0, k) as Sub) : null;
@@ -56,7 +56,7 @@ export const view: ExpansionView = {
   motto: 'Mercanti e guerrieri nello stesso regno: ogni casata sceglie la sua strada.',
   miniature: vie.miniature,
   summary: [
-    'Ogni signore è mercante o guerriero. Tutti hanno vigneti, opifici, cantina, mercanti di passaggio, fondaco, mura e torri.',
+    'Ogni signore è mercante o guerriero. Tutti hanno vigneti, opifici, il mercato dei mercanti di passaggio, mura e torri.',
     'Il mercante va alla fiera dei forestieri e tenta le imprese mercantili; i suoi soldati sono una milizia che difende la città ma non lascia il feudo, e non costruisce catapulte.',
     "Il guerriero arruola un esercito, marcia, assedia e saccheggia, e gioca le carte di guerra; commercia in piccolo, ma non va alla fiera.",
     'Il guerriero presta i suoi soldati alle potenze forestiere nelle condotte: ne ha la paga e soprattutto il favore, che tiene lontane le loro orde.',

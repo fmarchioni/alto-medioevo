@@ -143,7 +143,7 @@ export function fieraPanel(g: Game, st: FieraState): string {
   }).join('');
   return `${fair}
     ${going ? `<h3>Contratti in corso</h3><ul class="ext-ledger">${going}</ul>` : ''}
-    <p class="hint">La fiera si tiene ogni ${FIERA_OGNI} anni. Chi vince spedisce la merce con una carovana: si incassa all'arrivo. Alla scadenza la carovana parte da sola con quello che c'è in magazzino; la merce che manca costa una penale del ${Math.round(PENALE * 100)}% del suo prezzo. Chi arriva in ritardo è pagato il ${Math.round((1 - PAGA_RITARDO) * 100)}% in meno, e la merce perduta per strada non si paga. Consegna intera e puntuale fa salire il prestigio. Consegne parziali o mancate fanno diminuire il prestigio.<br>Se la merce non basta, compratela al fondaco a buon cuore degli offerenti.</p>`;
+    <p class="hint">La fiera si tiene ogni ${FIERA_OGNI} anni. Chi vince spedisce la merce con una carovana: si incassa all'arrivo. Alla scadenza la carovana parte da sola con quello che c'è in magazzino; la merce che manca costa una penale del ${Math.round(PENALE * 100)}% del suo prezzo. Chi arriva in ritardo è pagato il ${Math.round((1 - PAGA_RITARDO) * 100)}% in meno, e la merce perduta per strada non si paga. Consegna intera e puntuale fa salire il prestigio. Consegne parziali o mancate fanno diminuire il prestigio.</p>`;
 }
 
 /**

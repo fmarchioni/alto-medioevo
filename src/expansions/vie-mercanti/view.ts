@@ -1,6 +1,6 @@
 /**
  * Vista dell'espansione "Le vie dei mercanti": il banchiere Ser Iacopo guida
- * magazzino, fondaco, vigne, fiera e banco dei prestiti. Solo presentazione: le
+ * mercato, vigne, fiera e banco dei prestiti. Solo presentazione: le
  * regole sono in rules.ts, merci.ts, fiera.ts e geografia.ts.
  */
 import { bottegheBar } from '../../ui/botteghe-bar';
@@ -15,13 +15,13 @@ import { piuForte } from '../../ui/stacchi';
 import { pick, speechBox, type Speaker } from '../../ui/speaker';
 import type { ExpansionView, ExtActionResult, ExtCard, ExtUi } from '../types';
 import {
-  banquet, bid, divisibili, divisioniA, splitAnswer, splitOffer, buyLot, cantinaOf, feast, fulfilRequest, joinFair, playBankrupt, playConsole, playSmuggle, playWater, prestigeOf, shipContract, buyPassing, passingBlock, LOAN_MAX_RATE, LOAN_MAX_YEARS, LOAN_MIN, loanDue, MERCANTI_FALLIMENTO, merchantsTake, ms, plant, postLoan, postLot, sellPassing, takeLoan, withdrawLoan, withdrawLot, type Dispatch, type MercantiState,
+  banquet, bid, divisibili, divisioniA, splitAnswer, splitOffer, cantinaOf, feast, fulfilRequest, joinFair, playBankrupt, playConsole, playSmuggle, playWater, prestigeOf, shipContract, buyPassing, passingBlock, LOAN_MAX_RATE, LOAN_MAX_YEARS, LOAN_MIN, loanDue, MERCANTI_FALLIMENTO, merchantsTake, ms, plant, postLoan, sellPassing, takeLoan, withdrawLoan, type Dispatch, type MercantiState,
 } from './rules';
 import {
-  ACRI_GRANO_MIN, caravansFrom, caravansTo, conStrade, FORESTIERI_MAX, FORESTIERI_MIN, passaggioFinito, passingLeft, passingOffer, LOT_MAX_PRICE, MANUFATTI_PER_OPIFICIO, maxVigneti, MERCI, passingPrices, passingTakes, UNITA, VIGNETO_ACRI, VIGNETO_COST, VINO_GUASTO, VINO_PER_VIGNETO, type Merce,
+  ACRI_GRANO_MIN, caravansFrom, caravansTo, conRe, FORESTIERI_MAX, FORESTIERI_MIN, passingLeft, passingOffer, MANUFATTI_PER_OPIFICIO, maxVigneti, MERCI, passingPrices, UNITA, VIGNETO_ACRI, VIGNETO_COST, VINO_GUASTO, VINO_PER_VIGNETO, type Merce,
 } from './merci';
-import { specialitaText, SPECIALITA, travelYears, ZONA_FEUDO, ZONA_NOME } from './geografia';
-import { VIAGGIO, type EventoViaggio } from './carovane';
+import { specialitaText, SPECIALITA, ZONA_FEUDO, ZONA_NOME } from './geografia';
+import type { EventoViaggio } from './carovane';
 import { MERCATI_MAX, MERCATI_PER_PUNTO, PRESTIGIO, prestigeName } from './prestigio';
 import { fairOpen, FIERA_OGNI, impegniOf, metaDi, QUOTE, type FieraDispatch } from './fiera';
 import { consumiChronicle, festaTitoloText, festeCardSub, festePanel, palaceLine, requestNote } from './consumi-view';
@@ -80,12 +80,9 @@ const bancoArt = svg(`<rect x="6" y="26" width="52" height="16" fill="#6b4a2c"/>
     <rect x="12" y="12" width="18" height="11" fill="#efe2bf" stroke="#8a6a3a"/><path d="M15 16 h12 M15 19 h9" stroke="#8a6a3a"/>
     <g fill="#e3bb4f" stroke="#a8801f"><ellipse cx="44" cy="20" rx="7" ry="2.5"/><ellipse cx="44" cy="17" rx="7" ry="2.5"/><ellipse cx="44" cy="14" rx="7" ry="2.5"/></g>`, 'banco dei prestiti');
 
-const cantinaArt = svg(`<path d="M4 44 h56" stroke="#6b4a2c" stroke-width="2"/>
-    <ellipse cx="20" cy="32" rx="12" ry="11" fill="#8a5a34" stroke="#4a3424"/><path d="M10 26 h20 M10 38 h20" stroke="#4a3424" stroke-width="2"/><circle cx="20" cy="32" r="2.5" fill="#4a3424"/>
-    <rect x="36" y="24" width="20" height="20" fill="#c9a86a" stroke="#6b4a2c"/><path d="M36 30 h20 M46 24 v20" stroke="#6b4a2c"/>`, 'magazzino');
-const fondacoArt = svg(`<rect x="6" y="18" width="52" height="26" fill="#8a5a34"/><path d="M2 20 L32 4 L62 20z" fill="#7a1f2b"/>
+const mercatoArt = svg(`<rect x="6" y="18" width="52" height="26" fill="#8a5a34"/><path d="M2 20 L32 4 L62 20z" fill="#7a1f2b"/>
     <path d="M14 44 v-12 h10 v12z" fill="#3e2617"/>
-    <ellipse cx="42" cy="37" rx="7" ry="6" fill="#7a2a3a" stroke="#4a1a24"/><rect x="48" y="32" width="9" height="10" fill="#c9a86a" stroke="#6b4a2c"/>`, 'fondaco');
+    <ellipse cx="42" cy="37" rx="7" ry="6" fill="#7a2a3a" stroke="#4a1a24"/><rect x="48" y="32" width="9" height="10" fill="#c9a86a" stroke="#6b4a2c"/>`, 'mercato');
 const fieraArt = svg(`<path d="M2 44 h60" stroke="#6b4a2c" stroke-width="2"/>
     <path d="M6 44 V22 L18 12 L30 22 V44z" fill="#e9d7a8" stroke="#6b4a2c"/><path d="M6 22 L18 12 L30 22" fill="none" stroke="#a82c22" stroke-width="3"/>
     <path d="M34 44 V24 L46 14 L58 24 V44z" fill="#f3e6c4" stroke="#6b4a2c"/><path d="M34 24 L46 14 L58 24" fill="none" stroke="#2e5fa3" stroke-width="3"/>
@@ -230,76 +227,39 @@ function banco(g: Game, st: MercantiState): string {
     <p class="hint">Gli usurai lombardi chiedono quest'anno il ${sc.usura}% sui debiti, e a fine anno pignorano i beni di chi deve loro oltre il credito concesso. Chi non rende un prestito fra signori si vede pignorare i beni dal creditore, al loro prezzo pieno.</p>`;
 }
 
-function cantina(g: Game): string {
-  const p = g.player, c = cantinaOf(g), prices = passingPrices(g.state.q);
+/** Il mercato: la merce in magazzino, e i mercanti di passaggio che la comprano e ne vendono un poco. */
+function mercato(g: Game, st: MercantiState): string {
+  const p = g.player, me = g.state.current, ps = g.state.players, c = cantinaOf(g), prices = passingPrices(g.state.q);
   const made = c.prodotto?.q === g.state.q ? c.prodotto : null;
-  const rows = MERCI.map(good => `<tr>
-      <th scope="row" data-label="Merce">${NOME[good][0].toUpperCase()}${NOME[good].slice(1)}</th>
-      <td data-label="In magazzino">${n(c[good])} ${UNITA[good][1]}</td>
-      <td data-label="Prodotti quest'anno">${made ? n(made[good]) : 0}</td>
-      <td data-label="Mercanti di passaggio">${prices[good]} scudi l'unità</td>
-      <td data-label="Vendere"><input type="number" name="sell-${good}" min="0" max="${c[good]}" value="${c[good]}" inputmode="numeric" aria-label="${UNITA[good][1]} da vendere">
-        <button data-act="ext" data-op="sellPassing" data-good="${good}" ${c[good] ? '' : 'disabled'}>Vendi</button></td>
-    </tr>`).join('');
-  return `<table class="ext-table"><thead><tr><th>Merce</th><th>In magazzino</th><th>Prodotti quest'anno</th><th>Mercanti di passaggio</th><th>Vendere</th></tr></thead><tbody>${rows}</tbody></table>
-    <ul class="ext-ledger">
-      <li><b>Vino</b>: ogni vigneto dà circa ${VINO_PER_VIGNETO} botti l'anno, di più nelle annate buone. Avete ${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'}. Il vino non sfama il popolo, e in magazzino se ne guasta il ${Math.round(VINO_GUASTO * 100)}% l'anno.</li>
-      <li><b>Manufatti</b>: ogni opificio ne fa fino a ${MANUFATTI_PER_OPIFICIO} pezzi l'anno, meno se gli artigiani sono scontenti. Avete ${p.opificio - 1} ${p.opificio - 1 === 1 ? 'opificio' : 'opifici'}. I manufatti non si guastano.</li>
-      <li><b>Mercanti di passaggio</b>: comprano tutto e pagano subito, ma poco; il prezzo cambia ogni anno. Al fondaco si vende meglio, ma si incassa all'arrivo della carovana.</li>
-      <li><b>Prestigio mercantile</b>: ${n(prestigeOf(g))} su 100 (${prestigeName(prestigeOf(g))}). Sale con le carovane puntuali (${signed(PRESTIGIO.consegna)}), i prestiti resi al banco (${signed(PRESTIGIO.prestitoReso)}) e i mercati (${signed(PRESTIGIO.mercati)} l'anno ogni ${MERCATI_PER_PUNTO}, al più ${signed(MERCATI_MAX)}); scende con ritardi e merce perduta (${signed(PRESTIGIO.ritardo)}) e con i pignoramenti (${signed(PRESTIGIO.pignoramento)}). Alla fiera i mercanti forestieri preferiscono chi ne ha di più.</li>
-    </ul>`;
-}
-
-function fondaco(g: Game, st: MercantiState): string {
-  const me = g.state.current, p = g.player, ps = g.state.players, prices = passingPrices(g.state.q);
-  const others = st.lots.filter(l => l.seller !== me).sort((a, b) => a.good.localeCompare(b.good) || a.price - b.price);
-  const rows = others.map(l => {
-    const max = Math.min(l.qty, Math.max(0, Math.floor((p.scudi + p.credito) / l.price)));
-    const years = travelYears(ps[l.seller].feudo, { feudo: p.feudo }, conStrade(ps[l.seller], p));
+  const re = conRe(g), offer = passingOffer(g.state.q, re), blocked = passingBlock(g);
+  const rows = MERCI.map(good => {
+    const left = passingLeft(g, st, me, good), price = offer[good].price;
+    const max = blocked ? 0 : Math.min(left, Math.max(0, Math.floor((p.scudi + p.credito) / price)));
     return `<tr>
-      <th scope="row" data-label="Banco">${who(ps[l.seller])}</th>
-      <td data-label="Merce">${qtyOf(l.good, l.qty)}</td>
-      <td data-label="Prezzo">${l.price} scudi l'unità<br><small>i mercanti di passaggio pagano ${prices[l.good]}</small></td>
-      <td data-label="Viaggio">${years} ${years === 1 ? 'anno' : 'anni'}</td>
-      <td data-label="Comprare"><input type="number" name="lot-${l.id}" min="0" max="${max}" value="${max}" inputmode="numeric" aria-label="quantità da comprare">
-        <button data-act="ext" data-op="buyLot" data-id="${l.id}" ${max === 0 ? 'disabled' : ''}>Compra</button></td>
+      <th scope="row" data-label="Merce">${NOME[good][0].toUpperCase()}${NOME[good].slice(1)}</th>
+      <td data-label="In magazzino">${n(c[good])} ${UNITA[good][1]}<br><small>prodotti quest'anno: ${made ? n(made[good]) : 0}</small></td>
+      <td data-label="Vendere">${prices[good]} scudi l'unità
+        <span class="ext-form"><input type="number" name="sell-${good}" min="0" max="${c[good]}" value="${c[good]}" inputmode="numeric" aria-label="${UNITA[good][1]} da vendere">
+        <button data-act="ext" data-op="sellPassing" data-good="${good}" ${c[good] ? '' : 'disabled'}>Vendi</button></span></td>
+      <td data-label="Comprare">${price} scudi l'unità<br><small>ne hanno ancora ${n(left)}</small>
+        <span class="ext-form"><input type="number" name="pass-${good}" min="0" max="${max}" value="${max}" inputmode="numeric" aria-label="${UNITA[good][1]} da comprare">
+        <button data-act="ext" data-op="buyPassing" data-good="${good}" ${max === 0 ? 'disabled' : ''}>Compra</button></span></td>
     </tr>`;
   }).join('');
-  const table = others.length
-    ? `<table class="ext-table"><thead><tr><th>Banco</th><th>Merce</th><th>Prezzo</th><th>Viaggio</th><th>Comprare</th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<p class="hint">Nessun altro signore vende merci al fondaco, per ora.</p>';
-  const c = cantinaOf(g);
-  const mine = MERCI.map(good => {
-    const lot = st.lots.find(l => l.seller === me && l.good === good);
-    if (lot) return `<p>Al vostro banco: <b>${qtyOf(good, lot.qty)}</b> a <b>${lot.price}</b> scudi l'unità. ${passingTakes(lot) ? 'Se nessun signore la compra, la prenderanno i mercanti di passaggio.' : 'Ai mercanti di passaggio costa troppo: se nessun signore la compra, tornerà in magazzino.'} <button data-act="ext" data-op="withdrawLot" data-good="${good}">Ritira</button></p>`;
-    return `<div class="ext-form"><b>${NOME[good][0].toUpperCase()}${NOME[good].slice(1)}</b>
-        <label>Quantità <input type="number" name="lot-qty-${good}" min="1" max="${c[good]}" value="${c[good]}" inputmode="numeric"></label>
-        <label>Prezzo l'unità <input type="number" name="lot-price-${good}" min="1" max="${LOT_MAX_PRICE[good]}" value="${prices[good] + 2}" inputmode="numeric"></label>
-        <button data-act="ext" data-op="postLot" data-good="${good}" ${c[good] ? '' : 'disabled'}>Porta al fondaco</button></div>`;
-  }).join('');
+  // carovane del vecchio fondaco ancora in viaggio (salvataggi di prima della 1.17.0)
   const going = [
     ...caravansTo(st, me).map(k => `<li>In arrivo da ${who(ps[k.seller])}: ${qtyOf(k.good, k.qty)}, nell'anno ${yearOf(k.arrive)}.</li>`),
     ...caravansFrom(st, me).map(k => `<li>In viaggio verso ${who(ps[k.buyer])}: ${qtyOf(k.good, k.qty)}; incasserete ${n(k.paid)} scudi nell'anno ${yearOf(k.arrive)}.</li>`),
   ].join('');
-  const offer = passingOffer(g.state.q), dinastia = !!g.state.options.dinastia;
-  const blocked = passingBlock(g);
-  const passing = passaggioFinito(g) ? '' : blocked ? `<h3>Mercanti di passaggio</h3><p class="hint">Non vendono a voi: ${blocked}.</p>` : `<h3>Mercanti di passaggio</h3>
-    <table class="ext-table"><thead><tr><th>Merce</th><th>Ne vendono ancora</th><th>Prezzo</th><th>Comprare</th></tr></thead><tbody>${MERCI.map(good => {
-      const left = passingLeft(g, st, me, good), price = offer[good].price;
-      const max = Math.min(left, Math.max(0, Math.floor((p.scudi + p.credito) / price)));
-      return `<tr>
-        <th scope="row" data-label="Merce">${NOME[good][0].toUpperCase()}${NOME[good].slice(1)}</th>
-        <td data-label="Ne vendono ancora">${qtyOf(good, left)}</td>
-        <td data-label="Prezzo">${price} scudi l'unità</td>
-        <td data-label="Comprare"><input type="number" name="pass-${good}" min="0" max="${max}" value="${max}" inputmode="numeric" aria-label="quantità da comprare">
-          <button data-act="ext" data-op="buyPassing" data-good="${good}" ${max === 0 ? 'disabled' : ''}>Compra</button></td>
-      </tr>`;
-    }).join('')}</tbody></table>
-    <p class="hint">Ogni anno passano dal fondaco mercanti con un poco di vino e di manufatti (da ${FORESTIERI_MIN} a ${FORESTIERI_MAX} unità per merce): costano qualche scudo più di un banco del fondaco, ma si pagano e si ricevono subito, senza carovana.${dinastia ? " Quando l'Italia avrà un re non passeranno più." : ''} Non vendono a chi tratta con i mercanti forestieri: a chi è entrato alla fiera dell'anno, o ha contratti della fiera da spedire.</p>`;
-  return `${passing}<h3>Merci in vendita</h3>${table}${going ? `<h3>Carovane in viaggio</h3><ul class="ext-ledger">${going}</ul>` : ''}
-    <h3>Il vostro banco</h3>${mine}
-    <p class="hint">Chi compra paga subito; la merce viaggia con una carovana e il venditore incassa al suo arrivo. Il viaggio dura un anno nella stessa zona, due in una zona vicina, tre a due zone di distanza e quattro fra il Nord e le Isole; un anno in meno da o per un porto. Il vostro feudo è nella zona ${ZONA_NOME[ZONA_FEUDO[p.feudo]]}. Gli altri signori hanno la precedenza; la merce che nessuno compra, al vostro prossimo turno, la prendono i mercanti di passaggio e la pagano subito, se non chiedete più di quanto pagano loro quest'anno (${prices.vino} scudi la botte di vino, ${prices.manufatti} il pezzo di manufatti). Altrimenti torna in magazzino.</p>
-    <p class="hint">Per strada può succedere di tutto: briganti e botti rotte portano via fino a un decimo del carico (${Math.round((VIAGGIO.briganti.p + VIAGGIO.rotture.p) * 100)}% dei viaggi), temporali e ponti crollati fanno ritardare di un anno (${Math.round((VIAGGIO.temporali.p + VIAGGIO.ponte.p) * 100)}%), a volte si arriva prima. La merce perduta non si paga. Chi vende risponde della carovana: consegna puntuale e intatta ${signed(PRESTIGIO.consegna)} di prestigio mercantile, ritardo o merce perduta ${signed(PRESTIGIO.ritardo)}.</p>`;
+  return `<table class="ext-table"><thead><tr><th>Merce</th><th>In magazzino</th><th>Vendere ai mercanti</th><th>Comprare dai mercanti</th></tr></thead><tbody>${rows}</tbody></table>
+    ${blocked ? `<p class="hint">I mercanti di passaggio non vi vendono nulla: ${blocked}.</p>` : ''}
+    ${going ? `<h3>Carovane in viaggio</h3><ul class="ext-ledger">${going}</ul>` : ''}
+    <ul class="ext-ledger">
+      <li><b>Mercanti di passaggio</b>: comprano tutto e pagano subito, ma poco; il prezzo cambia ogni anno. Vendono poca merce (da ${FORESTIERI_MIN} a ${FORESTIERI_MAX} unità l'anno per merce), qualche scudo più cara${re ? ", e da quando l'Italia ha un re ancora di più" : ''}, e la si riceve subito. Non vendono a chi tratta con i mercanti forestieri: a chi è entrato alla fiera dell'anno, o ha contratti della fiera da spedire.</li>
+      <li><b>Vino</b>: ogni vigneto dà circa ${VINO_PER_VIGNETO} botti l'anno, di più nelle annate buone. Avete ${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'}. Il vino non sfama il popolo, e in magazzino se ne guasta il ${Math.round(VINO_GUASTO * 100)}% l'anno.</li>
+      <li><b>Manufatti</b>: ogni opificio ne fa fino a ${MANUFATTI_PER_OPIFICIO} pezzi l'anno, meno se gli artigiani sono scontenti. Avete ${p.opificio - 1} ${p.opificio - 1 === 1 ? 'opificio' : 'opifici'}. I manufatti non si guastano.</li>
+      <li><b>Prestigio mercantile</b>: ${n(prestigeOf(g))} su 100 (${prestigeName(prestigeOf(g))}). Sale con le consegne puntuali alla fiera (${signed(PRESTIGIO.consegna)}), i prestiti resi al banco (${signed(PRESTIGIO.prestitoReso)}) e i mercati (${signed(PRESTIGIO.mercati)} l'anno ogni ${MERCATI_PER_PUNTO}, al più ${signed(MERCATI_MAX)}); scende con ritardi e merce perduta (${signed(PRESTIGIO.ritardo)}) e con i pignoramenti (${signed(PRESTIGIO.pignoramento)}). Alla fiera i mercanti forestieri preferiscono chi ne ha di più.</li>
+    </ul>`;
 }
 
 function vigne(g: Game): string {
@@ -314,8 +274,7 @@ function vigne(g: Game): string {
 }
 
 const PANELS: Record<string, { title: string; render: (g: Game, st: MercantiState) => string }> = {
-  cantina: { title: 'Il magazzino', render: g => cantina(g) },
-  fondaco: { title: 'Il fondaco delle merci', render: fondaco },
+  mercato: { title: 'Il mercato', render: mercato },
   vigne: { title: 'Le vigne', render: g => vigne(g) },
   fiera: { title: 'La fiera dei mercanti forestieri', render: fieraPanel },
   feste: { title: 'Feste, banchetti e doni', render: festePanel },
@@ -356,8 +315,8 @@ export const view: ExpansionView = {
   motto: 'Vino, manufatti e denaro corrono per le strade del regno.',
   miniature,
   summary: [
-    'Vino e manufatti: piantate vigneti al posto del grano, e gli opifici producono manufatti. Si vendono ai mercanti di passaggio, che pagano subito ma poco, o agli altri signori al fondaco.',
-    'Carovane: la merce venduta al fondaco viaggia da uno a quattro anni secondo la distanza, e si incassa al suo arrivo. La merce che nessun signore compra la prendono i mercanti di passaggio, se non chiedete più di loro.',
+    'Vino e manufatti: piantate vigneti al posto del grano, e gli opifici producono manufatti. Al mercato i mercanti di passaggio li comprano, pagando subito ma poco, e ne vendono un poco.',
+    'Carovane: la merce dei contratti della fiera viaggia da uno a quattro anni secondo la distanza, e si incassa al suo arrivo.',
     'Specialità: ogni feudo ha la sua (più vino, più manufatti, più grano, un porto, più prestigio).',
     `Banco: prestate denaro agli altri signori o prendetelo in prestito; chi non rende subisce il pignoramento. Il denaro che nessun signore prende va ai mercanti di passaggio, se l'interesse annuo non supera l'usura dell'anno: più è cattivo il raccolto, più rende fare l'usuraio (ma uno su ${Math.round(1 / MERCANTI_FALLIMENTO)} l'anno fallisce).`,
     `Fiera: ogni ${FIERA_OGNI} anni i mercanti forestieri offrono grandi contratti; vince chi chiede meno, e a parità di prezzo chi ha più prestigio mercantile; a parità di entrambi la commessa si divide.`,
@@ -369,10 +328,8 @@ export const view: ExpansionView = {
   cards(g): ExtCard[] {
     const st = ms(g), me = g.state.current, c = cantinaOf(g);
     const offers = st.offers.filter(o => o.lender !== me).length;
-    const lots = st.lots.filter(l => l.seller !== me).length;
     const cards: ExtCard[] = [
-      { panel: 'cantina', title: 'Magazzino', sub: `${n(c.vino)} botti, ${n(c.manufatti)} pezzi`, art: cantinaArt },
-      { panel: 'fondaco', title: 'Fondaco', sub: lots ? `${lots} ${lots === 1 ? 'banco aperto' : 'banchi aperti'}` : 'vendete agli altri signori', art: fondacoArt },
+      { panel: 'mercato', title: 'Mercato', sub: `${n(c.vino)} botti, ${n(c.manufatti)} pezzi`, art: mercatoArt },
     ];
     cards.push({ panel: 'feste', title: 'Feste', sub: festeCardSub(g, st), art: festeArt });
     if (g.state.phase.kind === 'investimenti') cards.push({ panel: 'vigne', title: 'Vigne', sub: `${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'}`, art: vigneArt });
@@ -442,13 +399,12 @@ export const view: ExpansionView = {
 
   open(g, panel) {
     const p = g.player, c = cantinaOf(g), prices = passingPrices(g.state.q);
-    if (panel === 'cantina') {
+    if (panel === 'mercato') {
       const made = c.prodotto?.q === g.state.q ? c.prodotto : null;
       return made && (made.vino || made.manufatti)
         ? `${h(p)}, quest'anno sono entrati in magazzino ${list([made.vino ? qtyOf('vino', made.vino) : '', made.manufatti ? qtyOf('manufatti', made.manufatti) : ''].filter(Boolean))}. I mercanti di passaggio pagano ${prices.vino} scudi la botte e ${prices.manufatti} il pezzo.`
         : `Il magazzino aspetta, ${h(p)}: piantate vigneti e costruite opifici, e qui arriveranno vino e manufatti da vendere.`;
     }
-    if (panel === 'fondaco') return pick([`Al fondaco si vende a chi paga di più, ${h(p)}, ma il denaro arriva con la carovana.`, `Qui vino e manufatti cambiano mano fra signori, ${h(p)}. Fissate voi il prezzo.`]);
     if (panel === 'vigne') return `${SPECIALITA[p.feudo].kind === 'vino' ? `Le colline di ${FEUDI[p.feudo]} sono fatte per la vite, ${h(p)}: qui il vino rende di più.` : `La vite rende più del grano, ${h(p)}, ma il vino non sfama nessuno.`}`;
     if (panel === 'fiera') {
       const f = fairOpen(ms(g), g.state.q), todo = impegniOf(ms(g), g.state.current).filter(x => !x.spedito);
@@ -529,21 +485,10 @@ export const view: ExpansionView = {
         const r = sellPassing(g, good, qty);
         return { say: reaction(r, `Venduto ai mercanti di passaggio: ${qtyOf(good, qty)} per ${n(r.gain ?? 0)} scudi, pagati sull'unghia.`, p) };
       }
-      case 'postLot': {
-        const good = data.good as Merce, qty = field(`lot-qty-${good}`), price = field(`lot-price-${good}`);
-        return { say: reaction(postLot(g, good, qty, price), `${qtyOf(good, qty)} al fondaco, a ${price} scudi l'unità. Vi farò sapere.`, p) };
-      }
-      case 'withdrawLot':
-        return { say: reaction(withdrawLot(g, data.good as Merce), 'La merce è tornata nei vostri magazzini.', p) };
       case 'buyPassing': {
         const good = data.good as Merce, qty = field(`pass-${good}`);
         const r = buyPassing(g, good, qty);
         return { say: reaction(r, `Dai mercanti di passaggio: ${qtyOf(good, qty)} per ${n(r.cost ?? 0)} scudi, già nei vostri magazzini.`, p) };
-      }
-      case 'buyLot': {
-        const id = Number(data.id), qty = field(`lot-${id}`), lot = st.lots.find(l => l.id === id);
-        const r = buyLot(g, id, qty);
-        return { say: reaction(r, lot ? `Affare fatto: ${qtyOf(lot.good, qty)} per ${n(qty * lot.price)} scudi. La carovana è partita.` : '', p) };
       }
       case 'joinFair': {
         const t = Number(data.tier);
@@ -606,7 +551,7 @@ export const view: ExpansionView = {
     return { say: '' };
   },
 
-  cost(g, op, data, field) {
+  cost(g, op, data) {
     const st = ms(g);
     if (op === 'plant') return VIGNETO_COST;
     if (op === 'console') return 2000;
@@ -617,10 +562,6 @@ export const view: ExpansionView = {
     if (op === 'joinFair') {
       const f = fairOpen(st, g.state.q), had = f?.quote[g.state.current] ?? -1, t = QUOTE[Number(data.tier)];
       return t ? t.fee - (had >= 0 ? QUOTE[had].fee : 0) : 0;
-    }
-    if (op === 'buyLot') {
-      const id = Number(data.id), lot = st.lots.find(l => l.id === id);
-      return lot ? (field(`lot-${id}`) || 0) * lot.price : 0;
     }
     return 0;
   },

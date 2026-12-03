@@ -10,7 +10,8 @@
  *   inizio turno, ma qualcuno fallisce e ne rende solo la metà.
  *
  * - Merci (merci.ts): vigneti e vino, manufatti degli opifici, mercanti di
- *   passaggio e fondaco fra signori, con le carovane.
+ *   passaggio che comprano e vendono al mercato. Il fondaco fra signori è
+ *   stato tolto (1.17.0): banchi e carovane dei salvataggi vecchi si chiudono da soli.
  * - Specialità dei feudi e tempi di viaggio (geografia.ts), imprevisti delle
  *   carovane (carovane.ts).
  * - Prestigio mercantile (prestigio.ts): l'affidabilità di chi commercia.
@@ -34,8 +35,8 @@ import { victoryRule, wealthIndex } from '../../domain/rank';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, Player } from '../../domain/types';
 import {
-  buyLot as buyLotOf, buyFromPassing, passingLeft, emptyCantina, yearlyOutput, PREZZO_PASSAGGIO, MERCI, maxVigneti, passingPrices, plantVineyard, postLot as postLotOf, produce, sellToPassing, settleCaravans, spoilWine, UNITA, VIGNETO_COST,
-  sellerShare, sellUnsold, withdrawLot as withdrawLotOf, type Merce, conStrade,
+  buyFromPassing, passingLeft, emptyCantina, yearlyOutput, PREZZO_PASSAGGIO, MERCI, maxVigneti, plantVineyard, produce, sellToPassing, settleCaravans, spoilWine, UNITA, VIGNETO_COST,
+  sellerShare, sellUnsold, type Merce,
 } from './merci';
 import { bonusOf } from './geografia';
 import { late, type EventoViaggio } from './carovane';
@@ -47,7 +48,6 @@ import {
   impegniOf, visibleTo, type FairCtx, type FieraDispatch, type FieraState,
   answerSplit, divisibili, divisioniA, expireSplits, metaDi, offerSplit, type Divisione, type Impegno,
 } from './fiera';
-import { travelYears } from './geografia';
 import {
   BANCHETTI, BANCHETTI_ID, banchettoFatto, drawRequest, expireRequests, festaDi, festaOf, FESTA_PRESTIGIO_MERCANTILE, fulfil, holdBanquet, holdFeast, offerFeast,
   palaceNeeds, RICHIESTA_EVENT, RICHIESTA_PESO, RICHIESTE, RICHIESTE_ID, richiestaOfEvent, richiesteOf, type Banchetto, type ConsumiState, type RichiestaId,
@@ -315,14 +315,6 @@ export function sellPassing(g: Game, good: Merce, qty: number): ActionResult & {
   return r;
 }
 
-export function postLot(g: Game, good: Merce, qty: number, price: number): ActionResult {
-  const r = postLotOf(g, ms(g), good, qty, price);
-  if (r.ok) note(g, g.state.current, 'lotPost', { good: MERCI.indexOf(good), qty, price });
-  return r;
-}
-
-export const withdrawLot = (g: Game, good: Merce) => withdrawLotOf(g, ms(g), good);
-
 /**
  * I mercanti di passaggio sono concorrenti dei mercanti forestieri: non vendono a chi è entrato alla fiera
  * dell'anno (ne ha visto i contratti) né a chi ha contratti della fiera ancora da spedire. Così la merce per
@@ -335,24 +327,12 @@ export function passingBlock(g: Game, i = g.state.current): string | null {
   return null;
 }
 
-/** Compra dai mercanti di passaggio al fondaco: poca merce, subito (con la Dinastia finché non c'è un re). */
+/** Compra dai mercanti di passaggio al mercato: poca merce, subito (con la Dinastia, dopo il primo re, più cara). */
 export function buyPassing(g: Game, good: Merce, qty: number): ActionResult & { cost?: number } {
   const block = passingBlock(g);
   if (block) return { ok: false, reason: block };
   const r = buyFromPassing(g, ms(g), good, qty);
   if (r.ok) note(g, g.state.current, 'passingBuy', { good: MERCI.indexOf(good), qty, cost: r.cost! });
-  return r;
-}
-
-export function buyLot(g: Game, lotId: number, qty: number): ActionResult {
-  const st = ms(g), me = g.state.current;
-  const lot = st.lots.find(l => l.id === lotId);
-  const r = buyLotOf(g, st, lotId, qty, roll(st));
-  if (r.ok && lot && r.caravan) {
-    const c = r.caravan;
-    send(st, c.seller, { k: 'lotSold', buyer: me, good: c.good, qty: c.qty, gain: c.paid, arrive: c.arrive });
-    note(g, me, 'lotBuy', { seller: c.seller, good: MERCI.indexOf(c.good), qty: c.qty, price: lot.price, arrive: 900 + c.arrive });
-  }
   return r;
 }
 
@@ -491,15 +471,14 @@ function botBorrow(c: BotCtx): void {
   }
 }
 
-/** Vende le merci: il difficile ne porta una parte al fondaco a un prezzo migliore, il resto ai mercanti di passaggio. */
+/** Vende le merci ai mercanti di passaggio (la merce promessa ai forestieri resta in magazzino). */
 function botSell(c: BotCtx, afterFair = false): void {
   const { g, level, rnd, log } = c;
-  const st = ms(g), me = g.state.current, cant = cantinaOf(g), prices = passingPrices(g.state.q);
-  const rivals = g.state.players.some((x, i) => i !== me && x.caduto === undefined);
+  const st = ms(g), me = g.state.current, cant = cantinaOf(g);
   const f = fairOpen(st, g.state.q);
   // l'anno prima della fiera si riempiono i magazzini, se le casse lo permettono; nell'anno della fiera si vende dopo le offerte
   // vicino al trono non si accumula più per la fiera: la merce diventa prestigio, che conta nella ricchezza
-  // il guerriero non va alla fiera: vende tutto ai mercanti di passaggio e al fondaco (piccolo commercio)
+  // il guerriero non va alla fiera: vende tutto ai mercanti di passaggio (piccolo commercio)
   const hoard = level !== 'facile' && !vietato(g.player, 'fiera') && g.player.scudi > 0 && !nearThrone(g) && (isFairYear(g.state.q + 1) || (!!f && !afterFair));
   botConsume(c, hoard);
   if (hoard) return;
@@ -509,13 +488,6 @@ function botSell(c: BotCtx, afterFair = false): void {
       const k = f.contratti.find(x => x.id === o.contract);
       return a + (k?.good === good ? k.qty : 0);
     }, 0) : 0;
-    const free = cant[good] - promised(st, me, good) - bids;
-    if (free <= 0) continue;
-    // all'asta del fondaco va metà, a un prezzo più alto di quello dei mercanti di passaggio
-    if (rivals && level !== 'facile' && free >= 40 && !st.lots.some(l => l.seller === me && l.good === good)) {
-      const qty = Math.floor(free / 2), price = prices[good] + (level === 'difficile' ? 2 : 1);
-      if (postLot(g, good, qty, price).ok) log.push(`porta al fondaco ${qty} ${UNITA[good][1]} di ${good} a ${price} scudi`);
-    }
     const left = cant[good] - promised(st, me, good) - bids;
     const sell = level === 'facile' ? Math.floor(left * rnd()) : left;
     if (sell > 0) {
@@ -525,23 +497,14 @@ function botSell(c: BotCtx, afterFair = false): void {
   }
 }
 
-/**
- * Compra al fondaco la merce che costa meno di quanto la pagano i mercanti di passaggio (per rivenderla).
- * Medio e difficile comprano dai mercanti di passaggio i manufatti che mancano al prossimo piano del palazzo.
- */
-function botBuyLots(c: BotCtx): void {
+/** Medio e difficile comprano dai mercanti di passaggio i manufatti che mancano al prossimo piano del palazzo. */
+function botBuyPalace(c: BotCtx): void {
   const { g, level, log } = c;
   if (level === 'facile') return;
-  const st = ms(g), me = g.state.current, p = g.player, prices = passingPrices(g.state.q);
+  const st = ms(g), me = g.state.current, p = g.player;
   if (!passingBlock(g) && canInvest(p, 'palazzo').ok) {
     const qty = Math.min(passingLeft(g, st, me, 'manufatti'), palaceNeeds(p, st.cantine[me], committed(st, me, 'manufatti')).comprati);
     if (qty > 0 && p.scudi > COSTS.palazzo && buyPassing(g, 'manufatti', qty).ok) log.push(`compra ${qty} manufatti dai mercanti di passaggio, per il palazzo`);
-  }
-  if (level !== 'difficile') return;
-  for (const lot of st.lots.filter(l => l.seller !== me && l.price < prices[l.good])) {
-    const qty = Math.min(lot.qty, Math.floor(Math.max(0, p.scudi - 500) / lot.price));
-    const seller = g.state.players[lot.seller].name, good = lot.good, price = lot.price;
-    if (qty > 0 && buyLot(g, lot.id, qty).ok) log.push(`compra al fondaco ${qty} ${UNITA[good][1]} di ${good} da ${seller} a ${price} scudi`);
   }
 }
 
@@ -567,13 +530,6 @@ function botConsume(c: BotCtx, hoard: boolean): void {
   if (hoard || banchettoFatto(g, st, me)) return;
   const kind = [...BANCHETTI_ID].reverse().find(k => free('vino') >= BANCHETTI[k].vino);
   if (kind && banquet(g, kind).ok) log.push(`dà un banchetto ${kind}`);
-}
-
-/** Merce che manca per i contratti: promessa meno magazzino e produzione attesa fino alla scadenza. */
-function shortage(g: Game, good: Merce, entro: number): number {
-  const st = ms(g), me = g.state.current, p = g.player, cant = cantinaOf(g);
-  const out = yearlyOutput(p, cant)[good] * Math.max(0, entro - g.state.q);
-  return promised(st, me, good) - cant[good] - out;
 }
 
 /**
@@ -674,26 +630,6 @@ function botShip(c: BotCtx): void {
   const st = ms(g), me = g.state.current, cant = cantinaOf(g);
   for (const imp of impegniOf(st, me).filter(x => !x.spedito && cant[x.c.good] >= x.c.qty)) {
     if (shipContract(g, imp.id, imp.c.qty).ok) log.push(`spedisce ${imp.c.qty} ${UNITA[imp.c.good][1]} di ${imp.c.good} ai mercanti forestieri`);
-  }
-}
-
-/** Compra al fondaco la merce che manca per un contratto, se arriva in tempo e costa meno del pattuito. */
-function botRescue(c: BotCtx): void {
-  const { g, level, log } = c;
-  if (level === 'facile') return;
-  const st = ms(g), me = g.state.current, p = g.player, ps = g.state.players;
-  for (const imp of impegniOf(st, me).filter(x => !x.spedito)) {
-    let need = shortage(g, imp.c.good, imp.entro);
-    for (const lot of st.lots.filter(l => l.seller !== me && l.good === imp.c.good && l.price < imp.price).sort((a, b) => a.price - b.price)) {
-      if (need <= 0) break;
-      if (g.state.q + travelYears(ps[lot.seller].feudo, { feudo: p.feudo }, conStrade(ps[lot.seller], p)) > imp.entro) continue;
-      const qty = Math.min(lot.qty, need, Math.floor(Math.max(0, p.scudi + p.credito / 2) / lot.price));
-      const name = ps[lot.seller].name, price = lot.price;
-      if (qty > 0 && buyLot(g, lot.id, qty).ok) {
-        need -= qty;
-        log.push(`compra al fondaco ${qty} ${UNITA[imp.c.good][1]} di ${imp.c.good} da ${name} a ${price} scudi per un contratto`);
-      }
-    }
   }
 }
 
@@ -897,8 +833,7 @@ export const rules: ExpansionRules = {
     botImprese(c);
     botBorrow(c);
     botShip(c);
-    botRescue(c);
-    botBuyLots(c);
+    botBuyPalace(c);
     botSell(c);
   },
   // la fiera si fa dopo le rendite, quando le casse sono piene; poi si vende quel che avanza

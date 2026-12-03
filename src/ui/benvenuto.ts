@@ -66,7 +66,7 @@ const PUOI: Record<Vocazione, { si: string[]; no: string[] }> = {
     no: ['la fiera dei forestieri', 'le imprese mercantili'],
   },
 };
-const PER_TUTTI = 'Per tutti: vigneti, opifici, cantina, mercanti di passaggio e fondaco.';
+const PER_TUTTI = 'Per tutti: vigneti, opifici e il mercato dei mercanti di passaggio.';
 
 /** Le fazioni che assaltano la città, dalla più frequente: [fazione, quota su 100]. */
 const minacce = (feudo: number): [FactionId, number][] =>

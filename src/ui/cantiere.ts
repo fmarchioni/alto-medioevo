@@ -16,6 +16,7 @@ import { honorific } from './advisor';
 import { foreclosureWarning } from './pignoramenti';
 import { builderPortrait, buildingArt, operaArt } from './art';
 import { pick, speechBox, type Speaker } from './speaker';
+import { menuBuildCard } from './trade';
 
 export const UGOLINO: Speaker = { name: 'Mastro Ugolino', role: 'capomastro del feudo', portrait: builderPortrait };
 
@@ -87,7 +88,7 @@ export function opificioYield(p: Player, umore = livelloOf(umoreOf(p))): number 
 export function effectText(p: Player, k: InvestmentKind, reale = false, certa = false): string {
   // la città: ogni bottega vuole i suoi addetti e una manutenzione annua
   if (p.citta && (k === 'mercato' || k === 'opificio')) {
-    const extra = ` Vuole ${addettiDi(k)} servi liberi che ci lavorino e ${k === 'mercato' ? CITTA.manutenzioneMercato : CITTA.manutenzioneOpificio} scudi l'anno di manutenzione.`;
+    const extra = ` Vuole ${addettiDi(k)} servi liberi e ${k === 'mercato' ? CITTA.manutenzioneMercato : CITTA.manutenzioneOpificio} scudi l'anno di manutenzione.`;
     return effectBase(p, k, reale, certa) + extra;
   }
   return effectBase(p, k, reale, certa);
@@ -96,23 +97,23 @@ export function effectText(p: Player, k: InvestmentKind, reale = false, certa = 
 function effectBase(p: Player, k: InvestmentKind, reale: boolean, certa: boolean): string {
   switch (k) {
     case 'terre':
-      return `+25 acri: il raccolto può crescere fino a ${n((p.acri + 25) * 75)} misure. ${p.botteghe ? 'Ogni 100 acri consentono un mercato e un opificio.' : 'Ogni 500 acri in più consentono un mercato e un opificio in più.'}`;
+      return `Raccolto fino a ${n((p.acri + 25) * 75)} misure. ${p.botteghe ? 'Ogni 100 acri, un mercato e un opificio.' : 'Ogni 500 acri in più, un mercato e un opificio in più.'}`;
     case 'mercato':
-      if (p.rateCommerzio === 0) return 'Rende solo se tassate il commerzio: con la gabella a zero non frutta nulla.';
+      if (p.rateCommerzio === 0) return 'Con la gabella sul commerzio a zero non rende nulla.';
       return p.fiducia === undefined
-        ? `Rende circa ${n(marketYield(p))} scudi l'anno con la gabella corrente sul commerzio, e cresce con il numero dei servi.`
-        : `Rende circa ${n(marketYield(p, 'buono'))} scudi l'anno con la gabella corrente sul commerzio e i mercanti fiduciosi.`;
+        ? `Rende circa ${n(marketYield(p))} scudi l'anno con la gabella sul commerzio; cresce con i servi.`
+        : `Rende circa ${n(marketYield(p, 'buono'))} scudi l'anno con la gabella sul commerzio e i mercanti fiduciosi.`;
     case 'opificio':
-      if (p.rateCommerzio === 0) return 'Rende solo se tassate il commerzio: con la gabella a zero non frutta nulla.';
+      if (p.rateCommerzio === 0) return 'Con la gabella sul commerzio a zero non rende nulla.';
       return p.umore === undefined
-        ? `Rende fino a ${n(opificioYield(p))} scudi l'anno con la gabella corrente sul commerzio, se i servi crescono: la resa varia con la loro crescita.`
-        : `Rende circa ${n(opificioYield(p, 'buono'))} scudi l'anno con la gabella corrente sul commerzio e il popolo felice.`;
+        ? `Rende fino a ${n(opificioYield(p))} scudi l'anno con la gabella sul commerzio, secondo la crescita dei servi.`
+        : `Rende circa ${n(opificioYield(p, 'buono'))} scudi l'anno con la gabella sul commerzio e il popolo felice.`;
     case 'palazzo':
       return reale
-        ? `Non rende scudi, ma conta per il rango quanto costa e ogni piano attira da ${palazzoServiMin(certa)} a ${n(PALAZZO_SERVI[1])} servi nel feudo. Per salire al trono servono tutti gli ${MAX_PALAZZO} piani.`
-        : 'Non rende nulla, ma conta per il rango quanto costa. Il massimo è di 11 piani.';
+        ? `Conta per il rango quanto costa e attira da ${palazzoServiMin(certa)} a ${n(PALAZZO_SERVI[1])} servi. Per il trono servono tutti gli ${MAX_PALAZZO} piani.`
+        : `Non rende, ma conta per il rango quanto costa. Al massimo ${MAX_PALAZZO} piani.`;
     case 'granaio':
-      return `I granai tengono ${n(GRANAIO_CAPACITY)} misure in più (ora ${n(granaryCapacity(p))}). Grano comprato nelle annate buone e venduto in carestia rende, e ${certa ? 'il grano venduto dalle scorte in carestia attira tante famiglie quante ne nascerebbero distribuendolo' : `ogni ${SETTLER_GRAIN} misure vendute dalle scorte attirano una famiglia nel feudo`}.`;
+      return `Aggiungi ${n(GRANAIO_CAPACITY)} misure in più di grano. Grano comprato nelle annate buone e venduto in carestia rende, e ${certa ? 'il grano venduto dalle scorte in carestia attira tante famiglie' : `ogni ${SETTLER_GRAIN} misure vendute dalle scorte attirano una famiglia`}.`;
   }
 }
 
@@ -260,9 +261,16 @@ function cittaLine(g: Game): string {
     <p>Spese della città a fine anno: circa <b>${n(s.totale)}</b> scudi <small>(manutenzione edifici ${n(s.manutenzione)} + spese cittadine ${n(s.servizi)})</small></p>`;
 }
 
-/** war: dopo il cantiere viene il menu Guerra dell'espansione */
-/** extra: altre carte grandi accanto alle costruzioni (es. "Fra signori", accanto al palazzo) */
-export function renderCantiere(g: Game, ui: CantiereUi, war = false, extra = ''): string {
+/** Il sole che tramonta sui campi: la carta "Fine anno". */
+const fineAnnoArt = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true" data-label="fine anno">
+  <path d="M2 4 h60 v32 h-60z" fill="#e8b46a"/><path d="M2 24 h60 v12 h-60z" fill="#d9894a"/>
+  <circle cx="32" cy="34" r="11" fill="#c0442a"/>
+  <path d="M2 34 h60 v12 h-60z" fill="#5d6b2e"/><path d="M2 38 q15 -3 30 0 t30 0 M2 42 q15 -3 30 0 t30 0" stroke="#3f4a1e" stroke-width="1.5" fill="none"/>
+  <path d="M12 12 l3 2 l3 -2 M44 9 l3 2 l3 -2" stroke="#4a2e1a" stroke-width="1.5" fill="none"/>
+</svg>`;
+
+/** extra: altre carte grandi dopo le costruzioni (Guerra, Fra signori, Dinastia...); in fondo, sempre, la carta "Fine anno" */
+export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
   const p = g.player, sc = g.state.scalars;
   const ka = wealthIndex(p);
   const goal = nextGoal(p, victoryRule(g.state.options));
@@ -291,8 +299,8 @@ export function renderCantiere(g: Game, ui: CantiereUi, war = false, extra = '')
       <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
       ${titoloInAttesa(p, ka)}
     </div>
-    <div class="build-cards">${operaCard(p)}${cards}${extra}</div>
+    <div class="build-cards">${operaCard(p)}${cards}${extra}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
     <p>Tesoro: <b>${n(p.scudi)}</b> scudi · credito degli usurai fino a <b>${n(-p.credito)}</b></p>
     ${cittaLine(g)}${usury}${g.state.options.pignoramenti ? foreclosureWarning(p, sc) : ''}
-    <div class="btns"><button data-act="karta">Karta: guarda lo reame</button>${war ? '<button data-act="warMenu" class="primary">Proximus: guerra</button>' : '<button data-act="next" class="primary">Proximus: fine dell\'anno</button>'}</div>`;
+    <div class="btns"><button data-act="karta">Karta: guarda lo reame</button></div>`;
 }

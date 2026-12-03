@@ -13,6 +13,7 @@ import { DECIMA, hasEffetto, pilgrimIncome } from '../domain/fatti';
 import { bottegheAttive, spesaCitta } from '../domain/citta';
 import { abitudineOf, fiduciaOf, livelloOf, MAX_RICARICO, sereno, TOLLERANZA_MAX, umoreOf, type Livello } from '../domain/gabelle';
 export { bestRates, currentRates, KINDS, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates };
+import { consigliereDi } from '../domain/consigliere';
 import type { Game } from '../domain/turn';
 import type { Player, RenditePreview, Scalars } from '../domain/types';
 import { treasurerPortrait } from './art';
@@ -91,6 +92,10 @@ export function treasurerGreeting(g: Game): string {
       `Un avvertimento: ogni volta che si riscrivono le gabelle i granai restano incustoditi, e una parte del grano marcisce.`,
       `Badate che ogni ritocco delle gabelle costa grano: mentre i messi girano per il feudo, i sorci banchettano nei granai.`,
     ]));
+  }
+  // il primo anno, senza consigliere di corte, l'ultima parola è per lui: lo si assume qui sotto
+  if (g.state.options.consigliere && g.state.q === 0 && !consigliereDi(g)) {
+    lines.push(`Un'ultima cosa, ${h}: chi regna da solo vede solo il suo castello. Assumete un consigliere di corte, che vi dica dove sbagliate e che cosa farebbe al posto vostro: qui sotto trovate chi è disposto a servirvi, e il suo compenso.`);
   }
   // una frase per volta nel fumetto
   return lines.join('\n');

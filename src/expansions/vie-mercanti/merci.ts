@@ -8,14 +8,11 @@
  *   artigiani sono contenti. I manufatti non si guastano.
  * - Mercanti di passaggio: ogni anno comprano qualunque quantità, pagando
  *   subito ma poco (il prezzo cambia di anno in anno).
- * - Al fondaco ci sono sempre anche i mercanti di passaggio che vendono: poca merce,
- *   al più FORESTIERI_MAX unità l'anno per merce, un poco più cara di quanto si spunta
- *   al fondaco; si paga e si riceve subito. Con la Dinastia solo finché non c'è un re.
- * - Fondaco: ogni signore mette in vendita vino o manufatti al prezzo che
- *   vuole. Chi compra paga subito; la merce parte con una carovana e il
- *   venditore incassa solo quando la carovana arriva. La merce che nessun
- *   signore compra la prendono i mercanti di passaggio, se il prezzo chiesto
- *   non supera il loro; altrimenti torna in magazzino.
+ * - Al mercato i mercanti di passaggio anche vendono: poca merce, al più
+ *   FORESTIERI_MAX unità l'anno per merce, qualche scudo più cara di quanto la
+ *   pagano; si paga e si riceve subito. Con la Dinastia, quando c'è un re, costano di più.
+ * - Il fondaco fra signori non c'è più (1.17.0): i banchi e le carovane dei
+ *   salvataggi vecchi si chiudono da soli (sellUnsold, settleCaravans).
  */
 import { INT } from '../../domain/economy';
 import { livelloMid, livelloOf, umoreOf, workFactor } from '../../domain/gabelle';
@@ -23,8 +20,8 @@ import { ACRI_PER_ACQUISTO, COSTS } from '../../domain/investments';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, Player } from '../../domain/types';
-import { rollJourney, type EventoViaggio } from './carovane';
-import { bonusOf, travelYears } from './geografia';
+import type { EventoViaggio } from './carovane';
+import { bonusOf } from './geografia';
 import { haOpera } from '../../domain/ere';
 
 /** Le ere: una carovana viaggia più veloce se chi spedisce o chi riceve ha costruito strade e ponti. */
@@ -47,8 +44,6 @@ export const MANUFATTI_PER_OPIFICIO = 120;
 export const VINO_GUASTO = 0.02;
 /** Prezzi dei mercanti di passaggio (scudi l'unità): da min a max, secondo l'anno. */
 export const PREZZO_PASSAGGIO: Record<Merce, { min: number; max: number }> = { vino: { min: 4, max: 6 }, manufatti: { min: 4, max: 6 } };
-/** Prezzo massimo al fondaco (scudi l'unità). */
-export const LOT_MAX_PRICE: Record<Merce, number> = { vino: 60, manufatti: 60 };
 
 export interface Cantina {
   vino: number;
@@ -58,20 +53,19 @@ export interface Cantina {
   prodotto?: { q: number; vino: number; manufatti: number };
 }
 
-/** Mercanti di passaggio che vendono al fondaco: al più tante unità l'anno per merce e per signore, e il ricarico sul loro prezzo d'acquisto. */
+/** Mercanti di passaggio che vendono al mercato: al più tante unità l'anno per merce e per signore, e il ricarico sul loro prezzo d'acquisto. */
 export const FORESTIERI_MAX = 50;
 export const FORESTIERI_MIN = 20;
 export const FORESTIERI_RICARICO = 3;
-/**
- * Con la Dinastia i mercanti di passaggio vendono finché non c'è un re d'Italia: dalla prima incoronazione
- * (reDal resta anche col trono vacante) il regno ha le sue vie, e la merce si trova al fondaco o fra parenti.
- */
-export const passaggioFinito = (g: Game) => g.state.dinastia?.reDal !== undefined;
+/** Con la Dinastia, dalla prima incoronazione (reDal resta anche col trono vacante), il ricarico in più dei mercanti di passaggio. */
+export const RICARICO_CON_RE = 4;
+/** C'è stato un re d'Italia: i mercanti di passaggio vendono ancora, ma più cari. */
+export const conRe = (g: Game) => g.state.dinastia?.reDal !== undefined;
 
-/** Merce al fondaco; q: anno in cui è stata portata (assente nei salvataggi vecchi). */
+/** Merce al fondaco dei salvataggi vecchi; q: anno in cui è stata portata. */
 export interface Lot { id: number; seller: number; good: Merce; qty: number; price: number; q?: number }
 
-/** Una carovana del fondaco: la merce arriva al compratore, il denaro al venditore, nell'anno `arrive`. */
+/** Una carovana del fondaco (salvataggi vecchi): la merce arriva al compratore, il denaro al venditore, nell'anno `arrive`. */
 export interface Carovana {
   id: number;
   seller: number;
@@ -117,32 +111,29 @@ export function passingPrices(q: number): Record<Merce, number> {
 }
 
 /**
- * Merce che i mercanti di passaggio vendono al fondaco nell'anno q, uguale per tutti: da FORESTIERI_MIN a
- * FORESTIERI_MAX unità per merce, a FORESTIERI_RICARICO scudi più di quanto la pagano (un banco del fondaco
- * chiede di solito uno o due scudi in più).
+ * Merce che i mercanti di passaggio vendono al mercato nell'anno q, uguale per tutti: da FORESTIERI_MIN a
+ * FORESTIERI_MAX unità per merce, a FORESTIERI_RICARICO scudi più di quanto la pagano (re: RICARICO_CON_RE in più).
  */
-export function passingOffer(q: number): Record<Merce, { qty: number; price: number }> {
-  const r = new Mulberry32(((q + 1) * 40503) ^ 0x51f0), buy = passingPrices(q);
-  const one = (m: Merce) => ({ qty: FORESTIERI_MIN + Math.floor(r.next() * (FORESTIERI_MAX - FORESTIERI_MIN + 1)), price: buy[m] + FORESTIERI_RICARICO });
+export function passingOffer(q: number, re = false): Record<Merce, { qty: number; price: number }> {
+  const r = new Mulberry32(((q + 1) * 40503) ^ 0x51f0), buy = passingPrices(q), extra = re ? RICARICO_CON_RE : 0;
+  const one = (m: Merce) => ({ qty: FORESTIERI_MIN + Math.floor(r.next() * (FORESTIERI_MAX - FORESTIERI_MIN + 1)), price: buy[m] + FORESTIERI_RICARICO + extra });
   return { vino: one('vino'), manufatti: one('manufatti') };
 }
 
-/** Quanta merce i mercanti di passaggio vendono ancora quest'anno al signore i (0: niente, o c'è già stato un re). */
+/** Quanta merce i mercanti di passaggio vendono ancora quest'anno al signore i. */
 export function passingLeft(g: Game, st: MerciState, i: number, good: Merce): number {
-  if (passaggioFinito(g)) return 0;
   const a = st.acquisti?.[i], q = g.state.q;
   return Math.max(0, passingOffer(q)[good].qty - (a?.q === q ? a[good] : 0));
 }
 
 /** Compra dai mercanti di passaggio: si paga e si riceve subito. */
 export function buyFromPassing(g: Game, st: MerciState, good: Merce, qty: number): ActionResult & { cost?: number } {
-  const no = fondacoOpen(g);
+  const no = mercatoOpen(g);
   if (no) return no;
-  if (passaggioFinito(g)) return { ok: false, reason: "c'è un re d'Italia: i mercanti di passaggio non vendono più" };
   const me = g.state.current, p = g.player, q = g.state.q, left = passingLeft(g, st, me, good);
   if (!isCount(qty)) return { ok: false, reason: 'quantità non valida' };
   if (qty > left) return { ok: false, reason: left ? `quest'anno ne hanno ancora ${left}` : `quest'anno non hanno più ${UNITA[good][1]}` };
-  const cost = qty * passingOffer(q)[good].price;
+  const cost = qty * passingOffer(q, conRe(g))[good].price;
   if (!canSpend(p, cost)) return { ok: false, reason: 'spesa oltre il credito concesso' };
   p.scudi -= cost;
   st.cantine[me][good] += qty;
@@ -226,32 +217,18 @@ export function sellToPassing(g: Game, c: Cantina, good: Merce, qty: number): Ac
   return { ok: true, gain };
 }
 
-// ---------------------------------------------------------------- fondaco
+// ---------------------------------------------------------------- mercato e vecchio fondaco
 
-const fondacoOpen = (g: Game): ActionResult | null => {
+const mercatoOpen = (g: Game): ActionResult | null => {
   const k = g.state.phase.kind;
-  return k === 'signori' || k === 'investimenti' ? null : { ok: false, reason: 'il fondaco è aperto fra signori e nei dispendimenti' };
+  return k === 'signori' || k === 'investimenti' ? null : { ok: false, reason: 'il mercato è aperto fra signori e nei dispendimenti' };
 };
-
-/** Porta merce al fondaco (un banco per merce): resta in vendita fino al prossimo turno. */
-export function postLot(g: Game, st: MerciState, good: Merce, qty: number, price: number): ActionResult {
-  const no = fondacoOpen(g);
-  if (no) return no;
-  const me = g.state.current, c = st.cantine[me];
-  if (!isCount(qty)) return { ok: false, reason: 'quantità non valida' };
-  if (!isCount(price) || price > LOT_MAX_PRICE[good]) return { ok: false, reason: `prezzo fra 1 e ${LOT_MAX_PRICE[good]} scudi l'unità` };
-  if (qty > c[good]) return { ok: false, reason: `non avete tante ${UNITA[good][1]}` };
-  if (st.lots.some(l => l.seller === me && l.good === good)) return { ok: false, reason: 'avete già un banco per questa merce' };
-  c[good] -= qty;
-  st.lots.push({ id: st.nextId++, seller: me, good, qty, price, q: g.state.q });
-  return { ok: true };
-}
 
 /** I mercanti di passaggio prendono la merce invenduta se il prezzo chiesto non supera il loro dell'anno in cui fu portata. */
 export const passingTakes = (l: Lot) => l.q !== undefined && l.price <= passingPrices(l.q)[l.good];
 
 /**
- * Inizio del turno del venditore: la merce che nessun signore ha comprato la
+ * Salvataggi vecchi, inizio del turno del venditore: la merce rimasta al fondaco la
  * prendono i mercanti di passaggio, al prezzo chiesto, se regge (passingTakes).
  * Pagano subito; il resto torna in magazzino con settleCaravans.
  */
@@ -260,44 +237,6 @@ export function sellUnsold(st: MerciState, p: Player, i: number): Lot[] {
   for (const l of sold) p.scudi += l.qty * l.price;
   st.lots = st.lots.filter(l => !sold.includes(l));
   return sold;
-}
-
-/** Ritira la propria merce dal fondaco. */
-export function withdrawLot(g: Game, st: MerciState, good: Merce): ActionResult {
-  const no = fondacoOpen(g);
-  if (no) return no;
-  const me = g.state.current;
-  const lot = st.lots.find(l => l.seller === me && l.good === good);
-  if (!lot) return { ok: false, reason: 'non avete questa merce al fondaco' };
-  st.cantine[me][good] += lot.qty;
-  st.lots = st.lots.filter(l => l !== lot);
-  return { ok: true };
-}
-
-/** Compra al fondaco: si paga subito, la merce arriva con la carovana. */
-/** rnd: caso del viaggio (generatore dell'espansione) */
-export function buyLot(g: Game, st: MerciState, lotId: number, qty: number, rnd: () => number): ActionResult & { caravan?: Carovana } {
-  const no = fondacoOpen(g);
-  if (no) return no;
-  const me = g.state.current, p = g.player;
-  const lot = st.lots.find(l => l.id === lotId);
-  if (!lot) return { ok: false, reason: 'quella merce non è più in vendita' };
-  if (lot.seller === me) return { ok: false, reason: 'non si compra la propria merce' };
-  if (!isCount(qty) || qty > lot.qty) return { ok: false, reason: 'quantità non valida' };
-  const cost = qty * lot.price;
-  if (!canSpend(p, cost)) return { ok: false, reason: 'spesa oltre il credito concesso' };
-  p.scudi -= cost;
-  lot.qty -= qty;
-  if (lot.qty === 0) st.lots = st.lots.filter(l => l !== lot);
-  const ps = g.state.players;
-  const previsti = travelYears(ps[lot.seller].feudo, { feudo: p.feudo }, conStrade(ps[lot.seller], p));
-  const v = rollJourney(rnd, previsti, qty);
-  const caravan: Carovana = {
-    id: st.nextId++, seller: lot.seller, buyer: me, good: lot.good, qty, paid: cost, partita: g.state.q,
-    arrive: g.state.q + v.anni, previsti, perse: v.perse, ...(v.evento ? { evento: v.evento } : {}),
-  };
-  st.carovane.push(caravan);
-  return { ok: true, caravan };
 }
 
 /** Scudi che il venditore incassa: solo la merce arrivata. */

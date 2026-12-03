@@ -60,7 +60,9 @@ import { staccoDi } from './stacchi';
 import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
 import { comicText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, presets, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
-import { maxQty, preview, renderExtCards, renderFeedingOutcome, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
+import { maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
+import { borghiQuestion, borgoReaction } from './borghi';
+import type { SceltaBorgo } from '../domain/borghi';
 import { bottegheBar } from './botteghe-bar';
 
 /** Pagina "Fra signori": le carte dell'espansione per gli affari con gli altri signori. */
@@ -71,7 +73,7 @@ function dinastiaCard(g: Game): string {
   const sub = nozze ? `${nozze} ${nozze === 1 ? 'membro da accasare' : 'membri da accasare'}` : proposte ? 'nozze in attesa di risposta' : "l'albero della casata, nozze e ripudi";
   const art = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true"><path d="M32 8 v12 M16 20 h32 M16 20 v8 M48 20 v8 M32 20 v8" stroke="#7a5412" stroke-width="3" fill="none"/>
     <circle cx="32" cy="8" r="6" fill="#c99a2e" stroke="#7a5412" stroke-width="2"/><circle cx="16" cy="34" r="6" fill="#1f3f8a"/><circle cx="32" cy="34" r="6" fill="#a3221a"/><circle cx="48" cy="34" r="6" fill="#1f3f8a"/></svg>`;
-  return `<h3 class="ext-cards-title">Dinastia</h3><div class="action-cards ext-cards"><button class="action-card" data-act="casata">${art}<span class="card-title">La Dinastia</span><span class="card-sub">${sub}</span></button></div>`;
+  return menuBuildCard(art, 'La Dinastia', `${sub.charAt(0).toUpperCase()}${sub.slice(1)}.`, 'data-act="casata"', 'Apri', 'dinastia-card');
 }
 
 const signoriPage = (cards: ExtCard[], back: string) => `<h2>Fra signori</h2>${renderExtCards(cards, '')}
@@ -551,14 +553,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       return;
     }
     const mode = ui.trade.mode;
-    if (!g || mode === 'menu' || (t.name !== 'qty' && t.name !== 'qty-range')) return;
+    if (!g || mode === 'menu' || mode === 'borghi' || (t.name !== 'qty' && t.name !== 'qty-range')) return;
     const max = maxQty(mode, g.player, g.state.scalars);
     const v = Math.max(0, Math.min(max, Math.floor(Number(t.value) || 0)));
     ui.trade.qty = v;
     const other = root.querySelector<HTMLInputElement>(`[name="${t.name === 'qty' ? 'qty-range' : 'qty'}"]`);
     if (other) other.value = String(v);
     const pv = root.querySelector('#trade-preview');
-    if (pv) pv.innerHTML = c64ify(preview(mode, v, g.player, g.state.scalars, !!g.state.options.crescitaCerta));
+    if (pv) pv.innerHTML = c64ify(preview(mode, v, g.player, g.state.scalars, !!g.state.options.crescitaCerta, !!g.state.options.sazieta));
   });
 
   /** Scudi che un pulsante sta per spendere (0: non è un acquisto). */
@@ -819,6 +821,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.game = null;
         return render();
       case 'tradeMode': {
+        if (btn.dataset.mode === 'borghi') {
+          ui.trade = { ...ui.trade, mode: 'borghi', advisor: borghiQuestion(g!) };
+          ui.message = '';
+          return render();
+        }
         const mode = btn.dataset.mode as TradeMode;
         const sc = g!.state.scalars, p = g!.player;
         const start = mode === 'feed' ? Math.min(sc.domanda, p.grano) : 0;
@@ -852,6 +859,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const c = sensaleConsiglio(g!);
         const w = btn.dataset.which, r = w === 'rapide' ? c?.rapide : w === 'ideali' ? c?.ideali : c?.mantenere;
         if (r) ui.rendite.draft = { ...r };
+        return render();
+      }
+      case 'borgo': {
+        const i = Number(btn.dataset.i), scelta = btn.dataset.scelta as SceltaBorgo, qty = num(`borgo-${i}`);
+        const r = g!.borgo(i, scelta, qty), nome = g!.player.borghi?.[i]?.nome ?? '';
+        ui.trade.advisor = r.ok ? borgoReaction(nome, scelta, qty, r.scudi ?? 0, r.gente ?? 0) : refusal(r.reason, g!.player);
         return render();
       }
       case 'tradeBack':
@@ -1300,6 +1313,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       body = `<h2>Nello anno</h2>
         ${sc.natiMorti === 0 ? '' : `<img class="esito-grano" src="${miniatureUrl(sc.natiMorti > 0 ? 'nascita' : 'peste')}" alt="miniatura: ${sc.natiMorti > 0 ? 'le culle piene' : 'i morti di fame'}">`}
         <p class="big">${sc.natiMorti >= 0 ? 'Sono nati' : 'Sono morti'} ${fmt(Math.abs(sc.natiMorti))} servi.</p>
+        ${sc.sprecato ? `<p class="warn">Il popolo era sazio: ${fmt(sc.sprecato)} misure non sono servite a niente.</p>` : ''}
         ${renderFeedingOutcome(trade.advisor)}`;
       break;
     case 'evento': {
@@ -1377,7 +1391,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else if (ext.menu === 'guerra' && war.length) {
         body = `<h2>Guerra</h2>${exp?.view.alert?.(g, 'guerra') ?? ''}${renderExtCards(war, '')}
           <div class="btns"><button data-act="warMenu" data-close="1">Torna ai dispendimenti</button><button data-act="next" class="primary">Proximus: fine dell'anno</button></div>`;
-      } else body = `<h2>Dispendimenti</h2>${exp?.view.alert?.(g, 'dispendimenti') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'investimenti')) : ''}${renderCantiere(g, cantiere, war.length > 0, renderSignoriBuildCard(signori))}${st.dinastia?.persone ? dinastiaCard(g) : ''}${renderExtCards(rest)}`;
+      } else body = `<h2>Dispendimenti</h2>${exp?.view.alert?.(g, 'dispendimenti') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'investimenti')) : ''}${renderCantiere(g, cantiere, `${renderGuerraBuildCard(war)}${renderSignoriBuildCard(signori)}${renderExtBuildCards(rest)}${st.dinastia?.persone ? dinastiaCard(g) : ''}`)}`;
       break;
     }
   }

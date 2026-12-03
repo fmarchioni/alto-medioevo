@@ -3,6 +3,8 @@
  * L'ordine delle chiamate a RND è identico al listato: questo permette di
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
+import { granoUtile } from './sazieta';
+import { chiudiBorghi, creaBorghi, daiAlBorgo, inizioBorghi, richiesteBorghi, voceBorghi, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, INT, type RateKind, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -37,7 +39,7 @@ import { RIOT_EVENT } from './gabelle';
 import { annoDelRe, convocaDieta, LEGIT_VOCI, muoviLegit } from './legittimita';
 import { consigliereDi, pagaConsigliere } from './consigliere';
 import type { Rng } from './rng';
-import type { ActionResult, BotLevel, ChronicleFact, GameState, Gender, Options, Player, Strategia } from './types';
+import type { ActionResult, AnnataKind, BotLevel, ChronicleFact, GameState, Gender, Options, Player, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
 
 export interface NewPlayer {
@@ -235,6 +237,7 @@ export class Game {
       delete st.scalars.scorta;
       delete st.scalars.coloni;
     }
+    this.startBorghi(annata);
     this.rules?.onTurnStart?.(this);
     this.state.spoiledThisYear = false;
     // un'espansione può arrestare il signore all'inizio del turno (arrestCurrent)
@@ -828,6 +831,48 @@ export class Game {
     sc.prezzoVendita = vendi;
   }
 
+  // ---------- i borghi vicini (opzione `borghi`)
+
+  /** Inizio dell'anno: le richieste dei borghi, il grano reso dai prestiti e gli aiuti nelle carestie. */
+  private startBorghi(annata: AnnataKind | undefined): void {
+    const st = this.state, p = this.player, sc = st.scalars;
+    delete sc.borghiInizio;
+    if (!st.options.borghi || p.caduto !== undefined) {
+      delete sc.borghi;
+      return;
+    }
+    p.borghi ??= creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
+    const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
+    sc.borghi = rr;
+    const ini = inizioBorghi(p, rr, st.q, delFeudo);
+    if (ini.resi.length || ini.aiuti.length) {
+      sc.borghiInizio = ini;
+      const nome = (i: number) => p.borghi![i].nome;
+      this.record({ t: 'borghi', resi: ini.resi.map(x => ({ nome: nome(x.borgo), qty: x.qty })), aiuti: ini.aiuti.map(x => ({ nome: nome(x.borgo), qty: x.qty })) });
+    }
+  }
+
+  /** Dà grano al borgo i: vendendolo, donandolo o prestandolo. */
+  borgo(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number } {
+    this.expect('commercio');
+    const p = this.player, b = p.borghi?.[i], r = this.state.scalars.borghi?.[i];
+    if (!b || !r) return { ok: false, reason: 'non c\'è un borgo così' };
+    const e = daiAlBorgo(p, b, r, scelta, qty, this.state.q);
+    if (!e.ok) return e;
+    this.log(`${scelta} ${qty} grano a ${b.nome}: ${e.gente} servi`);
+    this.record({ t: 'borgo', nome: b.nome, scelta, qty, scudi: Math.round(e.scudi), gente: e.gente });
+    this.sync();
+    return e;
+  }
+
+  /** Chiuso il mercato del grano: i borghi in carestia rimasti senza niente se lo ricordano. */
+  private closeBorghi(): void {
+    const p = this.player, rr = this.state.scalars.borghi;
+    if (!rr || !p.borghi) return;
+    const { rifiutati, staccati } = chiudiBorghi(p, rr, this.state.q);
+    if (rifiutati.length) this.record({ t: 'borghi', rifiutati: rifiutati.map(i => p.borghi![i].nome), ...(staccati.length ? { staccati: staccati.map(i => p.borghi![i].nome) } : {}) });
+  }
+
   // ---------- commercio (righe 420-690)
 
   buy(qty: number): ActionResult {
@@ -869,13 +914,15 @@ export class Game {
     this.expect('commercio');
     if (!isQuantity(qty)) return { ok: false, reason: 'quantità non valida' };
     const serviBefore = this.player.servi, domanda = this.state.scalars.domanda;
-    const r = feedServants(this.player, this.state.scalars, qty, this.rng, !!this.state.options.crescitaCerta);
+    // il popolo sazio: oltre una volta e mezza la domanda il grano conta sempre meno
+    const utile = this.state.options.sazieta ? granoUtile(qty, domanda) : qty;
+    const r = feedServants(this.player, this.state.scalars, qty, this.rng, !!this.state.options.crescitaCerta, utile);
     this.sync();
     if (r.ok) {
       const p = this.player, sc = this.state.scalars;
       if (p.abitudine !== undefined) {
         sc.nutrito = (sc.nutrito ?? 0) + qty;
-        p.abitudine = nextAbitudine(p, qty, domanda, serviBefore);
+        p.abitudine = nextAbitudine(p, utile, domanda, serviBefore);
         const maxDeaths = INT(serviBefore * FAMINE_MAX_DEATHS);
         if (sc.natiMorti < -maxDeaths) {
           p.servi = serviBefore - maxDeaths;
@@ -883,7 +930,11 @@ export class Game {
         }
       }
       // la scalare s alimenta la macina (riga 990): un'espansione può limitarne la parte che conta
-      this.state.scalars.s = this.macinaBase(qty);
+      this.closeBorghi();
+      // il grano dato ai borghi si macina ai mulini del feudo: paga la macina come quello del popolo
+      this.state.scalars.s = this.macinaBase(utile + (this.state.scalars.borghi ?? []).reduce((a, r) => a + r.dato, 0));
+      if (utile < qty) this.state.scalars.sprecato = qty - utile;
+      else delete this.state.scalars.sprecato;
       this.log(`distribuisce ${qty} grano: ${r.natiMorti! >= 0 ? 'nati' : 'morti'} ${Math.abs(r.natiMorti!)} servi`);
       this.record({ t: 'feed', qty, demand: this.state.scalars.domanda, delta: r.natiMorti! });
       this.state.phase = { kind: 'esitoNutrimento' };
@@ -1263,7 +1314,8 @@ export class Game {
 
   /** Saldo dei cittadini (opzione `migrazioni`): le voci per il signore di turno, del gioco base e dell'espansione. */
   vociMigrazione(): VoceMigrazione[] {
-    return [...vociBase(this.player, this.state.scalars), ...(this.rules?.migrazione?.(this) ?? [])];
+    const borghi = this.state.scalars.borghi ? voceBorghi(this.player, this.state.scalars.borghi) : null;
+    return [...vociBase(this.player, this.state.scalars), ...(borghi ? [borghi] : []), ...(this.rules?.migrazione?.(this) ?? [])];
   }
 
   /** Servi che arriveranno (o partiranno) a fine anno; 0 senza l'opzione `migrazioni`. */

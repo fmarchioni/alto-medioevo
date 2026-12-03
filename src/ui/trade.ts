@@ -11,11 +11,14 @@ import type { ExtCard } from '../expansions/types';
 import { ANSELMO, question, ruleNote, type TradeMode } from './advisor';
 import { cardArt } from './art';
 import { speechBox } from './speaker';
+import { granoUtile, SAZIETA } from '../domain/sazieta';
+import { borghiCard, renderBorghi } from './borghi';
 
 export interface TradeUi {
   /** giocatore+anno a cui si riferisce lo stato, per azzerarlo al cambio turno */
   key: string;
-  mode: 'menu' | TradeMode;
+  /** borghi: il pannello dei borghi vicini (src/ui/borghi.ts) */
+  mode: 'menu' | TradeMode | 'borghi';
   advisor: string;
   qty: number;
 }
@@ -37,7 +40,7 @@ export interface Suggestion {
   qty: number;
 }
 
-export function suggestions(mode: TradeMode, p: Player, sc: Scalars): Suggestion[] {
+export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = false): Suggestion[] {
   const max = maxQty(mode, p, sc);
   const clamp = (q: number) => Math.max(0, Math.min(max, Math.round(q)));
   // al più tre: il resto si sceglie col cursore (tutto il granaio è in fondo al cursore)
@@ -55,16 +58,17 @@ export function suggestions(mode: TradeMode, p: Player, sc: Scalars): Suggestion
             { label: 'Tutto', title: 'Svuotate i granai', qty: max },
           ]
         : [
-            { label: 'Metà', title: 'Metà della domanda (crudele)', qty: clamp(sc.domanda / 2) },
+            sazieta ? { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) } : { label: 'Metà', title: 'Metà della domanda (crudele)', qty: clamp(sc.domanda / 2) },
             { label: 'Domanda', title: 'Esattamente la domanda', qty: clamp(sc.domanda) },
-            { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) },
+            sazieta ? { label: 'Sazio', title: 'Una volta e mezza la domanda: oltre, il grano conta sempre meno', qty: clamp(sc.domanda * SAZIETA.piena) } : { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) },
           ];
+  if (sazieta && mode === 'feed') list.sort((a, b) => a.qty - b.qty);
   return list.filter((s, i, arr) => s.qty > 0 && arr.findIndex(o => o.qty === s.qty) === i);
 }
 
 /** Anteprima delle conseguenze, aggiornata mentre si sposta il cursore. */
 /** certa: opzione `crescitaCerta` (i nati vanno da CRESCITA_CERTA del massimo al massimo). */
-export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, certa = false): string {
+export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, certa = false, sazieta = false): string {
   if (mode === 'buy') {
     const cost = (qty * sc.prezzo) / 1000;
     // breve: il pulsante Compra deve vedersi senza scorrere (lo sfrido si calcola distribuendo la sola domanda)
@@ -82,18 +86,21 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
     return `Ricavo <b>${n(gain)}</b> scudi · tesoro <b>${n(p.scudi + gain)}</b> · granaio <b>${n(left)}</b>${settlers}${warn}`;
   }
   // feed: f = INT(RND * servi/90*29*(qty-domanda)/10000), riga 670
-  let x = ((p.servi / 90) * 29 * (qty - sc.domanda)) / 10000;
+  // il popolo sazio: conta solo il grano utile
+  const utile = sazieta ? granoUtile(qty, sc.domanda) : qty;
+  let x = ((p.servi / 90) * 29 * (utile - sc.domanda)) / 10000;
   if (certa && x > 0) x *= NATI_MAX;
   if (p.abitudine !== undefined) x = Math.max(x, -p.servi * FAMINE_MAX_DEATHS);
   let effect: string;
   if (qty === sc.domanda) effect = 'il popolo resterà com\'è';
   else if (x > 0) effect = certa ? `nasceranno da <b>${n(x * CRESCITA_CERTA)}</b> a <b>${n(x)}</b> servi` : `nasceranno fino a <b>${n(x)}</b> servi`;
   else effect = `<span class="warn">potrebbero morire fino a <b>${n(-Math.floor(x))}</b> servi</span>`;
-  const habit = p.abitudine !== undefined && qty > sc.domanda && p.servi > 0
-    ? ` · <span class="warn">l'anno prossimo il popolo chiederà circa <b>${n(INT(Math.min(HABIT_MAX, p.abitudine * HABIT_KEEP + ((qty - sc.domanda) / p.servi) * HABIT_GAIN) * p.servi))}</b> misure in più</span>`
+  const habit = p.abitudine !== undefined && utile > sc.domanda && p.servi > 0
+    ? ` · <span class="warn">l'anno prossimo il popolo chiederà circa <b>${n(INT(Math.min(HABIT_MAX, p.abitudine * HABIT_KEEP + ((utile - sc.domanda) / p.servi) * HABIT_GAIN) * p.servi))}</b> misure in più</span>`
     : '';
   // la domanda è già scritta sui pulsanti
-  return `${effect[0] === "<" ? effect : effect[0].toUpperCase() + effect.slice(1)} · nel granaio resteranno <b>${n(p.grano - qty)}</b> misure${habit}${granaryNote(sc, p.grano - qty)}`;
+  const sazio = utile < qty ? ` · <span class="warn">il popolo è sazio: <b>${n(qty - utile)}</b> misure non serviranno a niente (conta per intero fino a ${n(sc.domanda * SAZIETA.piena)}, a metà fino a ${n(sc.domanda * SAZIETA.mezza)})</span>` : '';
+  return `${effect[0] === "<" ? effect : effect[0].toUpperCase() + effect.slice(1)}${sazio} · nel granaio resteranno <b>${n(p.grano - qty)}</b> misure${habit}${granaryNote(sc, p.grano - qty)}`;
 }
 
 /** Avviso quando il grano che resterà supera la capienza dei granai (marcirà a fine anno). */
@@ -121,17 +128,38 @@ const signoriArt = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true"
   <g fill="#e3bb4f" stroke="#a8801f"><ellipse cx="32" cy="42" rx="5" ry="2"/><ellipse cx="32" cy="39" rx="5" ry="2"/></g>
 </svg>`;
 
-/** Nei dispendimenti "Fra signori" è una carta grande come quelle del cantiere, accanto al palazzo. */
-export function renderSignoriBuildCard(cards: ExtCard[]): string {
-  if (!cards.length) return '';
-  const what = cards.map(c => c.title.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' e $1');
-  return `<div class="build-card signori-card">${signoriArt}
+/** Nei dispendimenti, una carta grande come quelle del cantiere che apre un menu (Guerra, Fra signori, Dinastia, Fine anno...). */
+export function menuBuildCard(art: string, title: string, sub: string, attrs: string, label = 'Apri', cls = ''): string {
+  return `<div class="build-card ${cls}">${art}
       <div class="build-body">
-        <div class="build-head"><span class="build-title">Fra signori</span></div>
-        <p class="build-effect">Affari con gli altri signori e con i mercanti: ${what}.</p>
-        <button data-act="signoriMenu" class="primary">Apri</button>
+        <div class="build-head"><span class="build-title">${title}</span></div>
+        <p class="build-effect">${sub}</p>
+        <button ${attrs} class="primary">${label}</button>
       </div>
     </div>`;
+}
+
+/** I titoli delle carte in una frase: "Mercato, feste e banco." */
+function elenco(cards: ExtCard[]): string {
+  const s = cards.map(c => c.title.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' e $1');
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
+}
+
+/** Nei dispendimenti "Fra signori" è una carta grande come quelle del cantiere. */
+export function renderSignoriBuildCard(cards: ExtCard[]): string {
+  return cards.length ? menuBuildCard(signoriArt, 'Fra signori', elenco(cards), 'data-act="signoriMenu"', 'Apri', 'signori-card') : '';
+}
+
+/** Il menu Guerra, prima di Fra signori; il mercante delle vocazioni, senza la carta Guerra, vi trova la sua difesa. */
+export function renderGuerraBuildCard(cards: ExtCard[]): string {
+  if (!cards.length) return '';
+  const guerra = cards.find(c => c.panel.endsWith('guerra'));
+  return menuBuildCard((guerra ?? cards[0]).art, guerra ? 'Guerra' : 'Difesa', elenco(cards), 'data-act="warMenu"', 'Apri', 'guerra-card');
+}
+
+/** Le carte senza menu (es. la fiera nei dispendimenti), grandi come quelle del cantiere. */
+export function renderExtBuildCards(cards: ExtCard[]): string {
+  return cards.map(c => menuBuildCard(c.art, c.title, c.sub, `data-act="extOpen" data-panel="${c.panel}"${c.disabled ? ' disabled' : ''}`)).join('');
 }
 
 /** Carte di un'espansione ("Fra signori"), in Delibera e nei dispendimenti. */
@@ -154,9 +182,11 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
       <div class="action-cards trade-menu">
         ${card('buy', 'Comprare grano', `${sc.prezzo} scudi ogni mille`)}
         ${card('sell', 'Vendere grano', sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
+        ${borghiCard(g)}
         ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
       </div>${ext}`;
   }
+  if (t.mode === 'borghi') return `${advisorBox(t.advisor)}${renderBorghi(g, '')}`;
   const mode = t.mode;
   const max = maxQty(mode, p, sc);
   const qty = Math.min(t.qty, max);
@@ -167,8 +197,8 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         <input type="range" name="qty-range" min="0" max="${max}" step="1" value="${qty}" aria-label="quantità" ${max === 0 ? 'disabled' : ''}>
         <input type="number" name="qty" min="0" max="${max}" step="1" value="${qty}" inputmode="numeric" aria-label="quantità esatta">
       </div>
-      <div class="chips chips-row">${suggestions(mode, p, sc).map(s => `<button class="chip" data-act="chip" data-qty="${s.qty}" title="${s.title}">${s.label}<small>${n(s.qty)}</small></button>`).join('')}</div>
-      <p class="preview" id="trade-preview">${preview(mode, qty, p, sc, !!g.state.options.crescitaCerta)}</p>
+      <div class="chips chips-row">${suggestions(mode, p, sc, !!g.state.options.sazieta).map(s => `<button class="chip" data-act="chip" data-qty="${s.qty}" title="${s.title}">${s.label}<small>${n(s.qty)}</small></button>`).join('')}</div>
+      <p class="preview" id="trade-preview">${preview(mode, qty, p, sc, !!g.state.options.crescitaCerta, !!g.state.options.sazieta)}</p>
       ${ruleNote(mode) ? `<p class="hint">${ruleNote(mode)}</p>` : ''}${extras?.hint(mode) ? `<p class="hint ext-hint">${extras.hint(mode)}</p>` : ''}
       <div class="btns">
         <button data-act="tradeBack" class="ghost">Torna indietro</button>

@@ -3,6 +3,7 @@
  * listato BASIC originale (vedi docs/fase0-variabili.md).
  */
 import type { AnnateState } from './annate';
+import type { Borgo, InizioBorghi, RichiestaBorgo, SceltaBorgo } from './borghi';
 import type { CausaMorte, DinastiaState, Successione } from './dinastia';
 import type { FactionId, FactionOption, Pact } from './fazioni';
 import type { Effetto, FattiState, FattoId, FattoOutcome, Sorte } from './fatti';
@@ -107,6 +108,8 @@ export interface Player {
   vocazioneDal?: number;
   /** granai costruiti (solo con `commercio`) */
   granai?: number;
+  /** i borghi vicini (solo con `borghi`) */
+  borghi?: Borgo[];
   /** per i signori del computer: vocazione (dare grano al popolo o commerciarlo) */
   strategia?: Strategia;
 }
@@ -158,6 +161,12 @@ export interface Scalars {
   inizio?: { umore: number; fiducia: number; capriccioU: number; capriccioF: number };
   /** capienza dei granai del signore di turno (solo con `granai`) */
   capienza?: number;
+  /** grano dato quest'anno a un popolo già sazio, che non è servito a niente (solo con `sazieta`) */
+  sprecato?: number;
+  /** le richieste dei borghi vicini quest'anno (solo con `borghi`) */
+  borghi?: RichiestaBorgo[];
+  /** grano reso e mandato in aiuto dai borghi all'inizio dell'anno (solo con `borghi`) */
+  borghiInizio?: InizioBorghi;
   /** grano di scorta all'inizio del turno non ancora venduto (solo con `commercio`) */
   scorta?: number;
   /** coloni già arrivati quest'anno (solo con `commercio`) */
@@ -223,6 +232,10 @@ export interface Options {
   legittimita?: boolean;
   /** il consigliere di corte prende il posto del sensale per i giocatori: lettera e mosse a fine anno (src/domain/consigliere.ts) */
   consigliere?: boolean;
+  /** il popolo sazio: il grano dato oltre una volta e mezza la domanda conta sempre meno per nascite e macina (src/domain/sazieta.ts) */
+  sazieta?: boolean;
+  /** i borghi vicini: chiedono grano nelle loro carestie, lo pagano con scudi e gente, e aiutano chi è stato generoso (src/domain/borghi.ts) */
+  borghi?: boolean;
 }
 
 /**
@@ -269,6 +282,8 @@ export const GAME_OPTIONS: Options = {
   condotte: true,
   legittimita: true,
   consigliere: true,
+  sazieta: true,
+  borghi: true,
 };
 
 export type Phase =
@@ -365,6 +380,10 @@ export type ChronicleFact =
   | { t: 'buy'; qty: number; price: number }
   | { t: 'sell'; qty: number; price: number; coloni?: number }
   | { t: 'feed'; qty: number; demand: number; delta: number }
+  /** grano dato a un borgo vicino */
+  | { t: 'borgo'; nome: string; scelta: SceltaBorgo; qty: number; scudi: number; gente: number }
+  /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi staccati) */
+  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; staccati?: string[] }
   | {
       t: 'event'; id: number; scudi: number; servi: number; grano?: number; choice?: 'pugna' | 'riscatto';
       faction?: FactionId; option?: FactionOption; win?: boolean; mercati?: number; opifici?: number; palazzo?: number;

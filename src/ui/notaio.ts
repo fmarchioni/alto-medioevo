@@ -21,7 +21,7 @@ import { SPADE_ID, usaEspansione, VOCAZIONI_ID, type Vocazione } from '../domain
 /** La vocazione della casata, nel primo avviso del notaio (Dinastia a vocazioni). */
 const VOCAZIONE_TESTO: Record<Vocazione, string> = {
   mercante: 'La vostra è una casata di <b>mercanti</b>. Andrete alla fiera dei forestieri e potrete tentare le imprese mercantili. I vostri soldati sono una milizia: difende la città dagli assalti, dalle orde e dai briganti, ma non la lascia mai, e non costruisce catapulte. Mura e milizia sono la vostra assicurazione contro i guerrieri del regno.',
-  guerriero: 'La vostra è una casata di <b>guerrieri</b>. Potrete arruolare un esercito, muovere guerra, assediare e saccheggiare, e giocare le carte di guerra. Commercerete in piccolo, con i mercanti di passaggio e al fondaco, ma la fiera dei forestieri è dei mercanti.',
+  guerriero: 'La vostra è una casata di <b>guerrieri</b>. Potrete arruolare un esercito, muovere guerra, assediare e saccheggiare, e giocare le carte di guerra. Commercerete in piccolo, con i mercanti di passaggio, ma la fiera dei forestieri è dei mercanti.',
 };
 
 const notaryPortrait = `

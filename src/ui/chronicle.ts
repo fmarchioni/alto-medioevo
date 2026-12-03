@@ -272,6 +272,20 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
   put(bought || sold ? 1 : 0, grain + '.');
   const coloni = py.of('sell').reduce((a, f) => a + (f.coloni ?? 0), 0);
   if (coloni) put(3, `Il suo grano sfamò i feudi vicini nella carestia, e ${n(coloni)} famiglie vennero a stabilirsi nelle sue terre.`);
+  // i borghi vicini
+  for (const f of py.of('borghi')) {
+    for (const x of f.aiuti ?? []) put(2.5, `Nella carestia ${x.nome} non dimenticò il suo grano, e gliene mandò ${n(x.qty)} misure.`);
+    for (const x of f.resi ?? []) put(0.8, `${x.nome} gli rese il grano prestato: ${n(x.qty)} misure.`);
+  }
+  for (const f of py.of('borgo')) {
+    const gente = f.gente ? `, e ${n(f.gente)} dei suoi vennero a servirlo` : '';
+    put(f.scelta === 'dona' ? 1.5 : 0.8, f.scelta === 'vendi' ? `Vendette ${n(f.qty)} misure di grano a ${f.nome} per ${n(f.scudi)} scudi${gente}.`
+      : f.scelta === 'dona' ? `Donò ${n(f.qty)} misure di grano a ${f.nome}, che pativa la fame${gente}.` : `Prestò ${n(f.qty)} misure di grano a ${f.nome}${gente}.`);
+  }
+  for (const f of py.of('borghi')) {
+    if (f.rifiutati?.length) put(2, `Negò il grano a ${f.rifiutati.join(' e ')}, che ${f.rifiutati.length > 1 ? 'morivano' : 'moriva'} di fame.`);
+    for (const nome of f.staccati ?? []) put(3, `${nome}, stanco dei suoi rifiuti, si diede a un altro signore.`);
+  }
   if (feed) {
     if (feed.delta > 0) put(3, `Distribuì al popolo ${n(feed.qty)} misure, più delle ${n(feed.demand)} che chiedeva, e nelle case nacquero ${n(feed.delta)} bambini.`);
     else if (feed.delta < 0) put(3, `Il pane non bastò: diede ${n(feed.qty)} misure contro le ${n(feed.demand)} che il popolo chiedeva, e ${n(feed.delta)} servi morirono di fame.`);

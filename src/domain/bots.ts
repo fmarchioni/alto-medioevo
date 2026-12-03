@@ -25,6 +25,8 @@ import { RANK_THRESHOLDS, wealthIndex } from './rank';
 import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
+import { SAZIETA } from './sazieta';
+import type { SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
 
@@ -104,6 +106,43 @@ function merchantTrade(c: Ctx, level: BotLevel, buy: (q: number) => void, sell: 
   return Math.min(p.grano, need);
 }
 
+/** Misure che i borghi chiedono ancora quest'anno. */
+const domandaBorghi = (g: Game) => (g.state.scalars.borghi ?? []).reduce((a, r, i) => a + (g.player.borghi?.[i]?.staccato === undefined ? Math.max(0, r.misure - r.dato) : 0), 0);
+
+/**
+ * I borghi vicini: il grano per il popolo fino a una volta e mezza la domanda viene prima, poi i borghi (comprando il
+ * grano che manca, se il borgo lo paga più di quanto costa), poi il resto al popolo. Il mercante vende; il difficile
+ * dona ai borghi in carestia (gente e gratitudine) e vende negli altri anni; il medio per lo più vende e a volte presta;
+ * il facile fa a caso. Ritorna il grano da distribuire.
+ */
+function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => void): number {
+  const { g, rnd, log } = c;
+  const p = g.player, sc = g.state.scalars;
+  const prima = Math.min(feed, Math.ceil(sc.domanda * SAZIETA.piena));
+  (sc.borghi ?? []).forEach((r, i) => {
+    const b = p.borghi?.[i];
+    if (!b || b.staccato !== undefined) return;
+    let want = r.misure - r.dato;
+    if (want <= 0) return;
+    if (level === 'facile') want = rnd() < 0.4 ? 0 : Math.floor(want * rnd());
+    // svista: per avarizia dà solo una manciata, e solo a chi muore di fame
+    else if (c.svista === 'avarizia') want = r.annata === 'carestia' ? Math.ceil(want * 0.1) : 0;
+    if (want <= 0) return;
+    if (p.grano - prima < want && sc.prezzo < r.prezzo) buy(want - (p.grano - prima));
+    const qty = Math.min(want, Math.floor(p.grano - prima));
+    if (qty <= 0) return;
+    let scelta: SceltaBorgo = 'vendi';
+    if (level === 'facile') scelta = (['vendi', 'dona', 'presta'] as const)[Math.floor(rnd() * 3)];
+    else if (p.strategia === 'mercante' && p.granai !== undefined) scelta = 'vendi';
+    else if (level === 'difficile') scelta = r.annata === 'carestia' && b.grazie < r.abitanti ? 'dona' : 'vendi';
+    else if (r.annata === 'carestia' && rnd() < 0.3) scelta = rnd() < 0.5 && !b.prestito ? 'presta' : 'dona';
+    if (scelta === 'presta' && b.prestito) scelta = 'vendi';
+    const e = g.borgo(i, scelta, qty);
+    if (e.ok) log.push(`${{ vendi: 'vende', dona: 'dona', presta: 'presta' }[scelta]} ${n(qty)} misure di grano a ${b.nome}${e.gente ? `: vengono ${n(e.gente)} servi` : ''}`);
+  });
+  return Math.min(feed, p.grano);
+}
+
 function trade(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
   const p = g.player, sc = g.state.scalars;
@@ -150,7 +189,8 @@ function trade(c: Ctx, level: BotLevel): void {
     // Con la macina al 99% una misura rende ~0,2 scudi a 1000 servi e ne costa al massimo 0,061:
     // conviene comprare tutto il grano che si può pagare senza indebitarsi e distribuirlo.
     if (macinaConviene(p, sc.prezzo)) {
-      buy(Math.min(room(), Math.floor((Math.max(0, p.scudi - 50) * 1000) / sc.prezzo)));
+      const utile = g.state.options.sazieta ? Math.max(0, Math.ceil(sc.domanda * SAZIETA.mezza) + domandaBorghi(g) - p.grano) : Infinity;
+      buy(Math.min(room(), utile, Math.floor((Math.max(0, p.scudi - 50) * 1000) / sc.prezzo)));
       // con la riforma il grano dato oltre la domanda la alza l'anno dopo, ma nelle prove conviene ancora darlo tutto
       feed = Math.min(p.grano, cap);
     } else {
@@ -161,6 +201,9 @@ function trade(c: Ctx, level: BotLevel): void {
       feed = target;
     }
   }
+  // il popolo sazio: oltre una volta e mezza la domanda (il difficile: due volte e mezza) il grano rende poco o niente
+  if (g.state.options.sazieta && level !== 'facile') feed = Math.min(feed, Math.ceil(sc.domanda * (level === 'difficile' ? SAZIETA.mezza : SAZIETA.piena)));
+  if (sc.borghi) feed = botBorghi(c, level, feed, buy);
   // svista: conta male i sacchi e il popolo resta a stomaco vuoto
   if (c.svista === 'fame') feed = Math.min(feed, sc.domanda * between(rnd, 0.7, 0.9));
   // le ere: con le botteghe pronte per l'opera si mette da parte il grano che chiede (comprandolo, se serve)

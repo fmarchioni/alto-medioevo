@@ -100,12 +100,13 @@ export const conSorte = (max: number, r: number, certa = false) => INT(max * (ce
  * Ritorna nati (+) o morti (-). Chiude la fase di commercio.
  * `certa` (opzione `crescitaCerta`): il massimo dei nati si riduce a NATI_MAX, e i nati ne sono almeno
  * CRESCITA_CERTA; i morti restano quelli del listato, a sorte.
+ * `utile` (opzione `sazieta`): il grano che conta per le nascite (src/domain/sazieta.ts); si consuma comunque `qty`.
  */
-export function feedServants(p: Player, sc: Scalars, qty: number, rng: Rng, certa = false): ActionResult & { natiMorti?: number } {
+export function feedServants(p: Player, sc: Scalars, qty: number, rng: Rng, certa = false, utile = qty): ActionResult & { natiMorti?: number } {
   sc.s = qty;
   if (qty > p.grano) return { ok: false, reason: 'non possedete tanto grano' };
-  // l'espressione del listato, invariata (la fedeltà conta l'ordine delle operazioni)
-  let max = ((p.servi / 90) * 29 * (qty - sc.domanda)) / 10000;
+  // l'espressione del listato, invariata (la fedeltà conta l'ordine delle operazioni); con la sazietà conta solo il grano utile
+  let max = ((p.servi / 90) * 29 * (utile - sc.domanda)) / 10000;
   if (certa && max > 0) max *= NATI_MAX;
   let f = conSorte(max, rng.next(), certa && max > 0);
   p.grano -= qty;
