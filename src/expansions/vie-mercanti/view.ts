@@ -4,7 +4,7 @@
  * regole sono in rules.ts, merci.ts, fiera.ts e geografia.ts.
  */
 import { bottegheBar } from '../../ui/botteghe-bar';
-import { mercantiBorghi } from '../../domain/borghi';
+import { mercantiBorghi, pesteOra } from '../../domain/borghi';
 import { FEUDI } from '../../domain/rank';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
@@ -233,6 +233,7 @@ function mercato(g: Game, st: MercantiState): string {
   const p = g.player, me = g.state.current, ps = g.state.players, c = cantinaOf(g), prices = passingPrices(g.state.q);
   const made = c.prodotto?.q === g.state.q ? c.prodotto : null;
   const re = conRe(g), offer = passingOffer(g.state.q, re), blocked = passingBlock(g);
+  const peste = pesteOra(p, g.state.q);
   const daiBorghi = (good: Merce) => mercantiBorghi(p, g.state.q, good).filter(m => m.resta > 0)
     .map(m => `<br><small>da ${m.nome}: ${prices[good] + m.extra} scudi, fino a ${n(m.resta)}</small>`).join('');
   const rows = MERCI.map(good => {
@@ -243,7 +244,7 @@ function mercato(g: Game, st: MercantiState): string {
       <td data-label="In magazzino">${n(c[good])} ${UNITA[good][1]}<br><small>prodotti quest'anno: ${made ? n(made[good]) : 0}</small></td>
       <td data-label="Vendere">${prices[good]} scudi l'unità${daiBorghi(good)}
         <span class="ext-form"><input type="number" name="sell-${good}" min="0" max="${c[good]}" value="${c[good]}" inputmode="numeric" aria-label="${UNITA[good][1]} da vendere">
-        <button data-act="ext" data-op="sellPassing" data-good="${good}" ${c[good] ? '' : 'disabled'}>Vendi</button></span></td>
+        <button data-act="ext" data-op="sellPassing" data-good="${good}" ${c[good] && !peste ? '' : 'disabled'}>Vendi</button></span></td>
       <td data-label="Comprare">${price} scudi l'unità<br><small>ne hanno ancora ${n(left)}</small>
         <span class="ext-form"><input type="number" name="pass-${good}" min="0" max="${max}" value="${max}" inputmode="numeric" aria-label="${UNITA[good][1]} da comprare">
         <button data-act="ext" data-op="buyPassing" data-good="${good}" ${max === 0 ? 'disabled' : ''}>Compra</button></span></td>
@@ -255,7 +256,7 @@ function mercato(g: Game, st: MercantiState): string {
     ...caravansFrom(st, me).map(k => `<li>In viaggio verso ${who(ps[k.buyer])}: ${qtyOf(k.good, k.qty)}; incasserete ${n(k.paid)} scudi nell'anno ${yearOf(k.arrive)}.</li>`),
   ].join('');
   return `<table class="ext-table"><thead><tr><th>Merce</th><th>In magazzino</th><th>Vendere ai mercanti</th><th>Comprare dai mercanti</th></tr></thead><tbody>${rows}</tbody></table>
-    ${blocked ? `<p class="hint">I mercanti di passaggio non vi vendono nulla: ${blocked}.</p>` : ''}
+    ${blocked ? `<p class="hint">${peste ? 'Quest\'anno i mercanti di passaggio non arrivano' : 'I mercanti di passaggio non vi vendono nulla'}: ${blocked}.</p>` : ''}
     ${going ? `<h3>Carovane in viaggio</h3><ul class="ext-ledger">${going}</ul>` : ''}
     <ul class="ext-ledger">
       <li><b>Mercanti di passaggio</b>: comprano tutto e pagano subito, ma poco; il prezzo cambia ogni anno. Vendono poca merce (da ${FORESTIERI_MIN} a ${FORESTIERI_MAX} unità l'anno per merce), qualche scudo più cara${re ? ", e da quando l'Italia ha un re ancora di più" : ''}, e la si riceve subito. Non vendono a chi tratta con i mercanti forestieri: a chi è entrato alla fiera dell'anno, o ha contratti della fiera da spedire.</li>

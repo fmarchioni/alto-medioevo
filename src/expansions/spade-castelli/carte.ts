@@ -8,6 +8,7 @@
  *   fortino a difesa, o partono con l'esercito; le spie non li vedono. Dopo la
  *   loro prima battaglia se ne vanno, e se non combattono se ne vanno alla
  *   scadenza della carta.
+ *   Se un borgo vicino vi è grato la carta è più frequente: sono i suoi volontari, e si pagano meno.
  * - Il traditore: aprirà una porta del feudo nemico al prossimo assalto di un
  *   vostro esercito (in marcia o all'assedio): il nemico combatte con
  *   TRADITORE_MURA cerchie in meno. Ma una volta su quattro fa il doppio gioco:
@@ -19,6 +20,7 @@
  *
  * Solo stato e regole delle carte; battaglie e assedi le applicano in rules.ts.
  */
+import { volontariBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { registerEvents } from '../../domain/events';
 import type { Game } from '../../domain/turn';
@@ -56,6 +58,9 @@ export interface CartaGuerra {
   dal: number;
   /** mercenari: uomini della compagnia */
   n?: number;
+  /** mercenari: il borgo amico da cui vengono, e la paga a testa (assente: MERC_PAGA) */
+  da?: string;
+  paga?: number;
   /** traditore: fa il doppio gioco (segreto) */
   doppio?: boolean;
 }
@@ -82,6 +87,8 @@ export const truceOn = (g: Game, st: SpadeState, i: number) => st.tregue?.[i] ==
 export function drawCard(g: Game, st: SpadeState, i: number, id: CartaId, rnd: () => number): CartaGuerra {
   const c: CartaGuerra = { id, dal: g.state.q };
   if (id === 'mercenari') c.n = MERC_MIN + 10 * INT(rnd() * ((MERC_MAX - MERC_MIN) / 10 + 1));
+  const v = id === 'mercenari' ? volontariBorghi(g.state.players[i], g.state.q) : undefined;
+  if (v?.da) Object.assign(c, { da: v.da, paga: MERC_PAGA - v.sconto });
   if (id === 'traditore') c.doppio = rnd() < DOPPIO_GIOCO;
   const all = (st.carte ??= g.state.players.map(() => []));
   all[i] = [...(all[i] ?? []).filter(x => x.id !== id), c];

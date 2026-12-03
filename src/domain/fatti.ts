@@ -138,7 +138,7 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who);
   // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
   const borghi = who === st.current ? st.scalars.borghi : undefined;
-  const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(borghi) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));
+  const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(ps[who], borghi, st.q) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));
   const total = w.reduce((a, b) => a + b, 0);
   let x = r.next() * total;
   f.rng = r.getState()[0];

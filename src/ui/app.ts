@@ -271,7 +271,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const ph = g?.state.phase;
     if (g && ph?.kind === 'evento') {
       const key = `${turnKey(g)}-${ph.eventId}`;
-      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo) };
+      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo, ph.da) };
       if (ph.outcome?.choice && !ph.faction && !ui.comic.outcome) ui.comic.outcome = outcomeText(ph.outcome, g.player);
       // attacco di una fazione: dopo la scelta la vignetta racconta l'esito, non più l'arrivo
       if (ph.faction && ph.outcome && !ph.awaitingChoice && !ui.comic.outcome) ui.comic.outcome = factionOutcomeText(ph.outcome, g.player);

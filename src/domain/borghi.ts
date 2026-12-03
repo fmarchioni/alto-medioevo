@@ -62,7 +62,21 @@ export const BORGHI = {
    * abitante e merce che portano in vendita, per ogni merce e ogni anno
    */
   mercanti: { riconoscente: { extra: 1, compra: 0.2, porta: 10 }, devoto: { extra: 2, compra: 0.4, porta: 20 } },
+  /** i volontari dei borghi amici (carta Mercenari): peso che ogni borgo aggiunge alla carta, e sconto sulla paga a testa */
+  volontari: { riconoscente: { peso: 0.5, sconto: 1 }, devoto: { peso: 1, sconto: 2 } },
+  /** peso che ogni covo aggiunge alle decime dell'abate: i complici sono i suoi briganti */
+  decime: 2,
+  /**
+   * la peste: in media un anno su sei colpisce la città o almeno un borgo. Non prima dell'anno `dal`, e dopo una peste
+   * passano `tregua` anni; poi ogni anno scoppia con probabilità `anno`, in un luogo a caso fra la città e i tre borghi,
+   * e ciascuno degli altri la prende con probabilità `contagio`. Nei `tregua` anni dopo, chi l'ha avuta chiede più grano: la città una quota della
+   * domanda, i borghi tante misure per abitante.
+   */
+  peste: { dal: 3, tregua: 2, anno: 0.25, contagio: 0.1, domanda: 0.25, misure: 2 },
 };
+
+/** L'ultima peste attorno a un signore: l'anno, se ha colpito la sua città e quali borghi. */
+export interface Peste { q: number; casa: boolean; borghi: number[] }
 
 /** vittoria: il covo è espugnato; mezza: la banda si disperde per un anno; sconfitta */
 export type EsitoCovo = 'vittoria' | 'mezza' | 'sconfitta';
@@ -133,12 +147,35 @@ export function annataBorgo(b: Borgo, q: number, delFeudo: AnnataKind): AnnataKi
 /** Abitanti del borgo i nell'anno q. */
 export const abitantiBorgo = (i: number, q: number) => Math.round(BORGHI.abitanti[i % BORGHI.abitanti.length] * (1 + BORGHI.crescita) ** q);
 
-/** Le richieste dei borghi del signore nell'anno q (anche un covo di briganti ha fame). */
+// ---------------------------------------------------------------- la peste
+
+/** La peste di quest'anno (assente: nessuna): le porte della città sono chiuse. */
+export const pesteOra = (p: Player, q: number) => (p.peste?.q === q ? p.peste : undefined);
+
+/** Gli anni dopo la peste: chi l'ha avuta chiede più grano. */
+const dopoPeste = (p: Player, q: number) => (p.peste && q > p.peste.q && q <= p.peste.q + BORGHI.peste.tregua ? p.peste : undefined);
+
+/** Inizio dell'anno: la peste scoppia in città o nei borghi? `salva`: la città l'ha avuta da poco, tocca solo ai borghi. */
+export function tiraPeste(p: Player, q: number, salva = false): void {
+  const x = BORGHI.peste, bb = p.borghi ?? [];
+  if (!bb.length || q < x.dal || (p.peste && q <= p.peste.q + x.tregua)) return;
+  const r = new Mulberry32(mix(bb[0].seme, q, 0x9e57e));
+  if (r.next() >= x.anno) return;
+  const luoghi = [...(salva ? [] : [-1]), ...bb.keys()], primo = luoghi[INT(r.next() * luoghi.length)];
+  const colpiti = luoghi.filter(i => r.next() < x.contagio || i === primo);
+  p.peste = { q, casa: colpiti.includes(-1), borghi: colpiti.filter(i => i >= 0) };
+}
+
+/** Misure che la città chiede in più dopo la peste. */
+export const domandaDopoPeste = (p: Player, q: number, domanda: number) => (dopoPeste(p, q)?.casa ? INT(domanda * BORGHI.peste.domanda) : 0);
+
+/** Le richieste dei borghi del signore nell'anno q (anche un covo di briganti ha fame). Con la peste le porte sono chiuse: nessuno chiede. */
 export function richiesteBorghi(p: Player, q: number, delFeudo: AnnataKind): RichiestaBorgo[] {
+  const chiuse = !!pesteOra(p, q), dopo = dopoPeste(p, q)?.borghi ?? [];
   return (p.borghi ?? []).map((b, i) => {
     const annata = annataBorgo(b, q, delFeudo), abitanti = abitantiBorgo(i, q);
     const band = PRICE_BAND[annata], r = new Mulberry32(mix(b.seme, q, 0x9e37)).next();
-    return { annata, abitanti, misure: Math.round(abitanti * BORGHI.chiesta[annata]), prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0 };
+    return { annata, abitanti, misure: chiuse ? 0 : Math.round(abitanti * (BORGHI.chiesta[annata] + (dopo.includes(i) ? BORGHI.peste.misure : 0))), prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0 };
   });
 }
 
@@ -185,7 +222,7 @@ export interface InizioBorghi {
  * raccolto in vendita), in proporzione: così non basta tenere vuoto il granaio.
  */
 export function inizioBorghi(p: Player, rr: RichiestaBorgo[], q: number, delFeudo: AnnataKind, campi = { raccolto: 0 }): InizioBorghi {
-  const out: InizioBorghi = { resi: [], aiuti: [] };
+  const out: InizioBorghi = { resi: [], aiuti: [] }, chiuse = !!pesteOra(p, q); // con la peste non entra grano
   (p.borghi ?? []).forEach((b, i) => {
     const r = rr[i];
     b.grazie = Math.floor(b.grazie * BORGHI.memoria);
@@ -199,12 +236,12 @@ export function inizioBorghi(p: Player, rr: RichiestaBorgo[], q: number, delFeud
         (out.furti ??= []).push({ borgo: i, qty });
       }
     }
-    if (b.prestito && b.prestito.q < q && r.annata !== 'carestia') {
+    if (!chiuse && b.prestito && b.prestito.q < q && r.annata !== 'carestia') {
       p.grano += b.prestito.qty;
       out.resi.push({ borgo: i, qty: b.prestito.qty });
       delete b.prestito;
     }
-    if (delFeudo === 'carestia' && r.annata !== 'carestia' && b.grazie > 0) {
+    if (!chiuse && delFeudo === 'carestia' && r.annata !== 'carestia' && b.grazie > 0) {
       const qty = Math.min(b.grazie, r.abitanti * BORGHI.aiuto);
       if (qty > 0) {
         p.grano += qty;
@@ -270,8 +307,8 @@ const unoDi = (nomi: string[], p: Player, q: number) => (nomi.length ? nomi[mix(
 export const borgoDeiProfughi = (p: Player, rr: RichiestaBorgo[], q: number) =>
   unoDi((p.borghi ?? []).filter((_, i) => rr[i]?.annata === 'carestia').map(b => b.nome), p, q);
 
-/** Peso dei profughi fra i fatti del reame. */
-export const pesoProfughi = (rr: RichiestaBorgo[]) => BORGHI.profughi.base + BORGHI.profughi.borgo * rr.filter(r => r.annata === 'carestia').length;
+/** Peso dei profughi fra i fatti del reame (con la peste le porte sono chiuse). */
+export const pesoProfughi = (p: Player, rr: RichiestaBorgo[], q: number) => pesteOra(p, q) ? 0 : BORGHI.profughi.base + BORGHI.profughi.borgo * rr.filter(r => r.annata === 'carestia').length;
 
 const covi = (p: Player) => (p.borghi ?? []).filter(b => b.covo !== undefined);
 
@@ -280,6 +317,23 @@ export const covoDeiBriganti = (p: Player, q: number) => unoDi(covi(p).map(b => 
 
 /** Peso che i covi aggiungono all'imprevisto dei briganti. */
 export const pesoCovi = (p: Player) => BORGHI.briganti * covi(p).length;
+
+/** Peso che i covi aggiungono alle decime dell'abate. */
+export const pesoDecime = (p: Player) => BORGHI.decime * covi(p).length;
+
+/** I volontari dei borghi amici: il peso che aggiungono ai mercenari, e chi verrebbe (il borgo più grato). Nessuno con la peste. */
+export function volontariBorghi(p: Player, q: number): { peso: number; da?: string; sconto: number } {
+  const out: { peso: number; da?: string; sconto: number } = { peso: 0, sconto: 0 };
+  if (pesteOra(p, q)) return out;
+  (p.borghi ?? []).forEach((b, i) => {
+    const animo = animoBorgo(b, abitantiBorgo(i, q));
+    if (animo !== 'riconoscente' && animo !== 'devoto') return;
+    const v = BORGHI.volontari[animo];
+    out.peso += v.peso;
+    if (v.sconto > out.sconto) Object.assign(out, { da: b.nome, sconto: v.sconto });
+  });
+  return out;
+}
 
 /** Come vi guarda il borgo, a parole (il numero resta nascosto). */
 export function animoBorgo(b: Borgo, abitanti: number): 'covo' | 'freddo' | 'riconoscente' | 'devoto' {
@@ -295,7 +349,7 @@ export interface MercanteBorgo { nome: string; borgo: Borgo; extra: number; rest
 
 /** I mercanti dei borghi amici per una merce, da chi paga meglio: più il borgo vi è grato, più pagano, comprano e portano. */
 export function mercantiBorghi(p: Player, q: number, merce: string): MercanteBorgo[] {
-  if (p.caduto !== undefined) return [];
+  if (p.caduto !== undefined || pesteOra(p, q)) return [];
   return (p.borghi ?? []).flatMap((borgo, i) => {
     const abitanti = abitantiBorgo(i, q), animo = animoBorgo(borgo, abitanti);
     if (animo !== 'riconoscente' && animo !== 'devoto') return [];

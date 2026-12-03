@@ -59,6 +59,7 @@
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
  */
+import { volontariBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
@@ -2087,7 +2088,10 @@ const played = (g: Game, id: CartaGuerra['id']) => {
 };
 
 /** Costo della compagnia di ventura in mano (0 se non c'è). */
-export const mercCost = (g: Game) => (cardOf(ss(g), g.state.current, 'mercenari')?.n ?? 0) * MERC_PAGA;
+export function mercCost(g: Game): number {
+  const c = cardOf(ss(g), g.state.current, 'mercenari');
+  return (c?.n ?? 0) * (c?.paga ?? MERC_PAGA);
+}
 
 /** Mercenari: la compagnia si paga ora e si accampa nel fortino fino alla scadenza della carta. */
 export function hireMercs(g: Game): ActionResult & { n?: number } {
@@ -2095,7 +2099,7 @@ export function hireMercs(g: Game): ActionResult & { n?: number } {
   if (block) return { ok: false, reason: block };
   const st = ss(g), me = g.state.current, p = g.player;
   const c = cardOf(st, me, 'mercenari')!;
-  const cost = c.n! * MERC_PAGA;
+  const cost = mercCost(g);
   if (!canSpend(p, cost)) return { ok: false, reason: `la compagnia vuole ${cost} scudi` };
   p.scudi -= cost;
   (st.mercenari ??= g.state.players.map(() => null))[me] = { n: mercsOf(g, st, me) + c.n!, until: scadenzaCarta(c) };
@@ -2693,7 +2697,8 @@ export const rules: ExpansionRules = {
   // mazzo dell'espansione: ogni carta che il signore non ha già in mano (traditore e tregua solo con altri signori)
   deck(g) {
     const st = ss(g), me = g.state.current, rivals = others(g, me).length > 0;
-    return CARTE_ID.filter(id => !cardOf(st, me, id) && (id === 'mercenari' || rivals)).map(id => ({ id: CARTA_EVENT[id], w: CARTA_PESO }));
+    return CARTE_ID.filter(id => !cardOf(st, me, id) && (id === 'mercenari' || rivals))
+      .map(id => ({ id: CARTA_EVENT[id], w: CARTA_PESO + (id === 'mercenari' ? volontariBorghi(g.player, g.state.q).peso : 0) }));
   },
 
   onCard(g, id) {
@@ -2701,6 +2706,7 @@ export const rules: ExpansionRules = {
     if (!card) return;
     const c = drawCard(g, st, me, card, roll(st));
     note(g, me, 'cardDrawn', { card: CARTE_ID.indexOf(card), n: c.n ?? 0 });
+    return c.da;
   },
 
   onTurnStart(g) {

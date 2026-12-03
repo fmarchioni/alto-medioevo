@@ -146,7 +146,7 @@ export const rules: ExpansionRules = {
       return;
     }
     const s = SUB_DI[vocazioneDi(g)];
-    con(g.state, s, () => REGOLE[s].onCard?.(g, id));
+    return con(g.state, s, () => REGOLE[s].onCard?.(g, id));
   },
 
   onEvent: (g, id, o) => tutte(g, r => r.onEvent?.(g, id, o)),

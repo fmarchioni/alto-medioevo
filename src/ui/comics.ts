@@ -345,13 +345,14 @@ export interface ComicText {
 }
 
 /** Testi scelti una volta per evento (restano fissi ai ridisegni). */
-export function comicText(eventId: number, p: Player, scudi?: number, covo?: string): ComicText {
+export function comicText(eventId: number, p: Player, scudi?: number, covo?: string, amici?: string): ComicText {
   const c = COMICS[eventId];
   // gli scudi dell'esito, se c'è già; altrimenti quelli dell'imprevisto
   const ev = EVENTS.find(e => e.id === eventId);
   const s = scudi ?? (ev?.effect.kind === 'scudi' ? ev.effect.amount : 0);
   // i briganti di un borgo abbandonato: si dice da dove vengono
-  const da = covo ? `${stemmaBorgo(covo)}I briganti di <b>${covo}</b>, il borgo che avete lasciato alla fame. ` : '';
+  const da = covo ? `${stemmaBorgo(covo)}I briganti di <b>${covo}</b>, il borgo che avete lasciato alla fame. `
+    : amici ? `${stemmaBorgo(amici)}Volontari da <b>${amici}</b>, che non dimentica il vostro grano. ` : '';
   return { caption: da + pick(c.captions(honorific(p), n(s))), sound: pick(c.sound), line: pick(c.lines) };
 }
 

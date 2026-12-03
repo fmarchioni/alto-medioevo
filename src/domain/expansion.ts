@@ -39,7 +39,7 @@ export interface ExpansionRules {
   /** mazzo dell'espansione: carte (registrate con registerEvents) che si aggiungono al mazzo comune, con il loro peso; solo con l'opzione `mazzo` */
   deck?(g: Game): { id: number; w: number }[];
   /** è uscita una carta del mazzo dell'espansione: la mette in mano al signore di turno */
-  onCard?(g: Game, id: number): void;
+  onCard?(g: Game, id: number): string | void;
   /** dopo un imprevisto: può correggere l'esito (e il signore) prima che sia annotato */
   onEvent?(g: Game, eventId: number, outcome: EventOutcome): void;
   /** prima di ogni acquisto nei dispendimenti (già verificato): può chiedere altro (merci, scudi) o rifiutarlo */

@@ -97,6 +97,8 @@ export const FUORI_MAZZO = [1, 4];
 const CLOACA = 6;
 /** L'imprevisto dei briganti. */
 export const BRIGANTI = 7;
+/** La peste: con i borghi vicini non sta nel mazzo, la decide l'anno (tiraPeste). */
+export const PESTE = 3;
 
 export interface DrawCtx {
   /** anno (q) */
@@ -111,6 +113,10 @@ export interface DrawCtx {
   impresa: boolean;
   /** peso in più dei briganti: i covi nei borghi abbandonati */
   briganti?: number;
+  /** peso in più delle decime dell'abate: i complici sono i briganti dei covi */
+  decime?: number;
+  /** la peste non sta nel mazzo */
+  senzaPeste?: boolean;
   /** carte del mazzo di un'espansione, con il loro peso */
   extra?: { id: number; w: number }[];
   /** ricorrenza: le carte che questo signore ha avuto da poco (restano fuori dal mazzo) */
@@ -132,12 +138,12 @@ export { eventKey, fattoKey, inPausa, segnaRicorrenza } from './ricorrenza';
 /** Carte del mazzo per questo signore, con il loro peso: gli imprevisti semplici pesano 1. */
 export function deckFor(ctx: DrawCtx): { ev: RandomEvent; w: number }[] {
   const deck = EVENTS.filter(e => e.effect.kind === 'scudi' || e.effect.kind === 'serviPercent' || e.effect.kind === 'scelta')
-    .filter(e => !FUORI_MAZZO.includes(e.id) && (e.id !== CLOACA || ctx.q >= CLOACA_DAL))
+    .filter(e => !FUORI_MAZZO.includes(e.id) && (e.id !== CLOACA || ctx.q >= CLOACA_DAL) && !(ctx.senzaPeste && e.id === PESTE))
     .map(ev => ({ ev, w: ev.id === BRIGANTI ? 1 + (ctx.briganti ?? 0) : 1 }));
   if (ctx.riot > 0) deck.push({ ev: EVENTS.find(e => e.id === RIOT_EVENT)!, w: ctx.riot });
   if ((ctx.fuga ?? 0) > 0) deck.push({ ev: EVENTS.find(e => e.id === FUGA_EVENT)!, w: ctx.fuga! });
   if (ctx.attack > 0) deck.push({ ev: ATTACK, w: ctx.attack });
-  if (ctx.impresa) for (const id of Object.keys(IMPRESE) as ImpresaId[]) deck.push({ ev: EVENTS.find(e => e.id === IMPRESE[id].event)!, w: 1 });
+  if (ctx.impresa) for (const id of Object.keys(IMPRESE) as ImpresaId[]) deck.push({ ev: EVENTS.find(e => e.id === IMPRESE[id].event)!, w: id === 'decime' ? 1 + (ctx.decime ?? 0) : 1 });
   for (const x of ctx.extra ?? []) if (x.w > 0) deck.push({ ev: EVENTS.find(e => e.id === x.id)!, w: x.w });
   // ricorrenza: le carte capitate da poco restano fuori dal mazzo
   return ctx.inPausa ? deck.filter(c => !c.ev || !ctx.inPausa!(c.ev)) : deck;

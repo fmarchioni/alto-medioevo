@@ -72,7 +72,7 @@ function cardBody(g: Game, c: CartaGuerra, can: boolean): string {
   switch (c.id) {
     case 'mercenari': {
       const cost = mercCost(g);
-      return `<p>Una compagnia di <b>${n(c.n ?? 0)} mercenari</b>. Si pagano quando li assoldate (${MERC_PAGA} scudi a testa); poi difendono il fortino, o partono con l'esercito dal pannello Guerra. Le spie dei vicini non li vedono. Se ne vanno dopo la loro prima battaglia, o all'anno ${year(scadenzaCarta(c))}.</p>
+      return `<p>${c.da ? `<b>${n(c.n ?? 0)} volontari</b> da <b>${c.da}</b>, che vi è grato.` : `Una compagnia di <b>${n(c.n ?? 0)} mercenari</b>.`} Si pagano quando li assoldate (${c.paga ?? MERC_PAGA} ${c.paga === 1 ? 'scudo' : 'scudi'} a testa); poi difendono il fortino, o partono con l'esercito dal pannello Guerra. Le spie dei vicini non li vedono. Se ne vanno dopo la loro prima battaglia, o all'anno ${year(scadenzaCarta(c))}.</p>
         <button data-act="ext" data-op="mercHire" ${can ? 'class="primary"' : 'disabled'}>Assoldateli (${n(cost)} scudi)</button>`;
     }
     case 'traditore': {

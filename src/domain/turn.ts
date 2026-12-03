@@ -4,7 +4,7 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { assaltaCovo, borgoDeiProfughi, chiudiBorghi, covoDeiBriganti, creaBorghi, daiAlBorgo, forzeCovo, inizioBorghi, pesoCovi, richiesteBorghi, voceBorghi, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
+import { assaltaCovo, borgoDeiProfughi, chiudiBorghi, covoDeiBriganti, creaBorghi, daiAlBorgo, domandaDopoPeste, forzeCovo, inizioBorghi, pesoCovi, pesoDecime, pesteOra, richiesteBorghi, tiraPeste, voceBorghi, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, INT, type RateKind, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -17,7 +17,7 @@ import {
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { applyFixedEvent, ATTACK, BRIGANTI, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, type RandomEvent } from './events';
+import { applyFixedEvent, ATTACK, BRIGANTI, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, winChance, type Defense, type FactionOption,
@@ -844,6 +844,12 @@ export class Game {
       return;
     }
     p.borghi ??= creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
+    tiraPeste(p, st.q, !!st.options.ricorrenza && inPausa(p, eventKey(PESTE), st.q));
+    const peste = pesteOra(p, st.q);
+    if (peste?.borghi.length) this.record({ t: 'borghi', peste: peste.borghi.map(i => p.borghi![i].nome) });
+    const fame = domandaDopoPeste(p, st.q, sc.domanda);
+    sc.domanda += fame;
+    if (sc.domandaAnno !== undefined) sc.domandaAnno += fame;
     const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
     sc.borghi = rr;
     const ini = inizioBorghi(p, rr, st.q, delFeudo, sc);
@@ -871,7 +877,7 @@ export class Game {
   /** Le forze davanti al covo del borgo i (null: non è un covo, o quest'anno è già stato assalito). */
   covo(i: number): ForzeCovo | null {
     const b = this.player.borghi?.[i], r = this.state.scalars.borghi?.[i];
-    if (!b || !r || b.covo === undefined || b.assalto === this.state.q) return null;
+    if (!b || !r || b.covo === undefined || b.assalto === this.state.q || pesteOra(this.player, this.state.q)) return null;
     return forzeCovo(this.player, r.abitanti, this.levaSoldati());
   }
 
@@ -914,6 +920,7 @@ export class Game {
     this.expect('commercio');
     if (!isQuantity(qty)) return { ok: false, reason: 'quantità non valida' };
     const sc = this.state.scalars, p = this.player;
+    if (pesteOra(p, this.state.q)) return { ok: false, reason: 'c\'è la peste, e le porte della città sono chiuse' };
     const price = sc.prezzoVendita ?? sc.prezzo;
     const r = sellGrain(p, sc, qty);
     if (r.ok) {
@@ -987,6 +994,11 @@ export class Game {
 
   /** Estrae l'evento dell'anno (dopo il nutrimento, ed eventualmente gli affari fra signori). */
   private drawYearEvent(): void {
+    // la peste in città è l'imprevisto dell'anno: nessun esercito si avvicina (chi è stato chiamato verrà dopo)
+    if (pesteOra(this.player, this.state.q)?.casa) {
+      if (this.state.options.ricorrenza) segnaRicorrenza(this.player, eventKey(PESTE), this.state.q);
+      return this.eventoFisso(EVENTS.find(e => e.id === PESTE)!);
+    }
     if (this.visitaChiamata()) return;
     if (this.cignoNero()) return;
     this.estraiEvento();
@@ -1002,11 +1014,11 @@ export class Game {
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
     const pausa = (e: RandomEvent) => ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q);
     let ev = this.state.options.mazzo
-      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
+      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), decime: pesoDecime(p), senzaPeste: !!this.state.scalars.borghi, extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
       : rollEvent(this.rng, this.state.options, riot, attack, impresa, fuga);
     this.sync();
     // senza mazzo la casella resta vuota (il numero di RND non cambia)
-    if (ev && pausa(ev)) ev = null;
+    if (ev && (pausa(ev) || (ev.id === PESTE && this.state.scalars.borghi))) ev = null;
     if (!ev) return this.enterRendite();
     if (ricorrenza && haRicorrenza(ev)) segnaRicorrenza(p, eventKey(ev.id), q);
     if (ev.effect.kind === 'impresa') {
@@ -1014,14 +1026,15 @@ export class Game {
       const outcome = { scudi: 0, servi: 0 };
       this.log(`evento: ${ev.title}`);
       this.record({ t: 'event', id: ev.id, scudi: 0, servi: 0 });
-      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome };
+      const covo = p.impresa.id === 'decime' ? covoDeiBriganti(p, q) : undefined;
+      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome, ...(covo ? { covo } : {}) };
       return;
     }
     if (ev.effect.kind === 'carta') {
       // carta di un'espansione: va in mano, la cronaca la racconta l'espansione
-      this.rules?.onCard?.(this, ev.id);
+      const da = this.rules?.onCard?.(this, ev.id);
       this.log(`evento: ${ev.title}`);
-      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome: { scudi: 0, servi: 0 } };
+      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome: { scudi: 0, servi: 0 }, ...(da ? { da } : {}) };
       return;
     }
     if (ev === ATTACK) {
@@ -1039,15 +1052,18 @@ export class Game {
     if (ev.effect.kind === 'scelta') {
       const covo = ev.id === BRIGANTI ? covoDeiBriganti(p, q) : undefined;
       this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true, ...(covo ? { covo } : {}) };
-    } else {
-      const outcome = applyFixedEvent(this.player, ev);
-      if (ev.id === RIOT_EVENT) this.pericolo(this.state.current, 'rivolta', RISCHIO_RIVOLTA);
-      this.rules?.onEvent?.(this, ev.id, outcome);
-      this.tame(outcome);
-      this.log(`evento: ${ev.title}`);
-      this.record({ t: 'event', id: ev.id, scudi: outcome.scudi, servi: outcome.servi, ...(outcome.grano ? { grano: outcome.grano } : {}), ...(outcome.mercati ? { mercati: outcome.mercati } : {}), ...(outcome.opifici ? { opifici: outcome.opifici } : {}) });
-      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome };
-    }
+    } else this.eventoFisso(ev);
+  }
+
+  /** Un imprevisto senza scelta: l'effetto è immediato. */
+  private eventoFisso(ev: RandomEvent): void {
+    const outcome = applyFixedEvent(this.player, ev);
+    if (ev.id === RIOT_EVENT) this.pericolo(this.state.current, 'rivolta', RISCHIO_RIVOLTA);
+    this.rules?.onEvent?.(this, ev.id, outcome);
+    this.tame(outcome);
+    this.log(`evento: ${ev.title}`);
+    this.record({ t: 'event', id: ev.id, scudi: outcome.scudi, servi: outcome.servi, ...(outcome.grano ? { grano: outcome.grano } : {}), ...(outcome.mercati ? { mercati: outcome.mercati } : {}), ...(outcome.opifici ? { opifici: outcome.opifici } : {}) });
+    this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome };
   }
 
   /** Condotte: la fazione chiamata da un signore che ne ha il favore arriva al posto dell'imprevisto. */

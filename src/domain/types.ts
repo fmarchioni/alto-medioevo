@@ -3,7 +3,7 @@
  * listato BASIC originale (vedi docs/fase0-variabili.md).
  */
 import type { AnnateState } from './annate';
-import type { Borgo, EsitoCovo, InizioBorghi, RichiestaBorgo, SceltaBorgo } from './borghi';
+import type { Borgo, EsitoCovo, InizioBorghi, Peste, RichiestaBorgo, SceltaBorgo } from './borghi';
 import type { CausaMorte, DinastiaState, Successione } from './dinastia';
 import type { FactionId, FactionOption, Pact } from './fazioni';
 import type { Effetto, FattiState, FattoId, FattoOutcome, Sorte } from './fatti';
@@ -110,6 +110,8 @@ export interface Player {
   granai?: number;
   /** i borghi vicini (solo con `borghi`) */
   borghi?: Borgo[];
+  /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
+  peste?: Peste;
   /** per i signori del computer: vocazione (dare grano al popolo o commerciarlo) */
   strategia?: Strategia;
 }
@@ -298,7 +300,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string }
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
   | { kind: 'investimenti' }
@@ -383,7 +385,7 @@ export type ChronicleFact =
   /** grano dato a un borgo vicino */
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
-  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[] }
+  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[] }
   /** assalto al covo di un borgo: servi e soldati caduti */
   | { t: 'covo'; nome: string; esito: EsitoCovo; servi: number; soldati: number }
   | {

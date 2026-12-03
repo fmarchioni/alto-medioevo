@@ -12,7 +12,8 @@ import { ANSELMO, question, ruleNote, type TradeMode } from './advisor';
 import { cardArt } from './art';
 import { speechBox } from './speaker';
 import { granoUtile, SAZIETA } from '../domain/sazieta';
-import { borghiCard, renderBorghi } from './borghi';
+import { pesteOra } from '../domain/borghi';
+import { avvisoPeste, borghiCard, renderBorghi } from './borghi';
 
 export interface TradeUi {
   /** giocatore+anno a cui si riferisce lo stato, per azzerarlo al cambio turno */
@@ -172,16 +173,17 @@ export function renderExtCards(cards: ExtCard[], title = 'Fra signori'): string 
 export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
   const p = g.player, sc = g.state.scalars;
   if (t.mode === 'menu') {
+    const chiuse = !!pesteOra(p, g.state.q);
     const card = (mode: TradeMode, title: string, sub: string) => {
-      const disabled = mode === 'buy' && maxQty('buy', p, sc) === 0 ? 'disabled' : '';
+      const disabled = (mode === 'buy' && maxQty('buy', p, sc) === 0) || (mode === 'sell' && chiuse) ? 'disabled' : '';
       return `<button class="action-card ${mode === 'feed' ? 'decisive' : ''}" data-act="tradeMode" data-mode="${mode}" ${disabled}>
         ${cardArt[mode]}<span class="card-title">${title}</span><span class="card-sub">${sub}</span></button>`;
     };
     const ext = renderExtCards(extras?.cards ?? []);
-    return `${extras?.dispatches ?? ''}${advisorBox(t.advisor)}
+    return `${extras?.dispatches ?? ''}${avvisoPeste(g)}${advisorBox(t.advisor)}
       <div class="action-cards trade-menu">
         ${card('buy', 'Comprare grano', `${sc.prezzo} scudi ogni mille`)}
-        ${card('sell', 'Vendere grano', sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
+        ${card('sell', 'Vendere grano', chiuse ? 'porte chiuse per la peste' : sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
         ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
         ${borghiCard(g)}
       </div>${ext}`;

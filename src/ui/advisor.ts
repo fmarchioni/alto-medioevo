@@ -22,7 +22,8 @@ export function greeting(p: Player, sc: Scalars, year: number): string {
     `${h}, è giunto l'anno del Signore ${year}. I registri sono aperti davanti a voi.`,
     `Che Dio vi conservi, ${h}. L'anno ${year} comincia, e con esso le vostre decisioni.`,
     `${h}, ho fatto il giro dei granai all'alba. Ecco come stanno le cose.`,
-    `Buongiorno, ${h}. I mercanti sono già in cortile e aspettano un vostro cenno.`,
+    // con la peste le porte sono chiuse
+    p.peste?.q === year - 900 ? `Dio ci protegga, ${h}. Le porte sono sbarrate, e in cortile non c'è nessuno.` : `Buongiorno, ${h}. I mercanti sono già in cortile e aspettano un vostro cenno.`,
   ]);
   lines.push(opener);
 

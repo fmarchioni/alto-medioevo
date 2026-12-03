@@ -290,6 +290,7 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
   }
   for (const f of py.of('borghi')) {
     if (f.rifiutati?.length) put(2, `Negò il grano a ${f.rifiutati.join(' e ')}, che ${f.rifiutati.length > 1 ? 'morivano' : 'moriva'} di fame.`);
+    if (f.peste?.length) put(4, `La peste scoppiò a ${f.peste.join(' e a ')}, e le porte della città furono chiuse.`);
     for (const nome of f.covi ?? []) put(3, `${nome}, abbandonato alla fame, divenne un covo di briganti.`);
   }
   if (feed) {

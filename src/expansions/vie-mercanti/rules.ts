@@ -24,6 +24,7 @@
  *   del palazzo e richieste speciali dal mazzo degli imprevisti.
  * Il sensale e i pignoramenti degli usurai sono ora nel gioco base.
  */
+import { pesteOra } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { daCento } from '../../domain/migrazioni';
 import { growPerPlayer, type BotCtx, type ExpansionRules } from '../../domain/expansion';
@@ -35,7 +36,7 @@ import { victoryRule, wealthIndex } from '../../domain/rank';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, Player } from '../../domain/types';
 import {
-  buyFromPassing, passingLeft, emptyCantina, yearlyOutput, PREZZO_PASSAGGIO, MERCI, maxVigneti, plantVineyard, produce, sellToPassing, settleCaravans, spoilWine, UNITA, VIGNETO_COST,
+  buyFromPassing, passingLeft, PORTE_CHIUSE, emptyCantina, yearlyOutput, PREZZO_PASSAGGIO, MERCI, maxVigneti, plantVineyard, produce, sellToPassing, settleCaravans, spoilWine, UNITA, VIGNETO_COST,
   sellerShare, sellUnsold, type Merce,
 } from './merci';
 import { bonusOf } from './geografia';
@@ -321,6 +322,7 @@ export function sellPassing(g: Game, good: Merce, qty: number): ActionResult & {
  * la fiera si produce, e al più si compra "alla cieca", prima di vedere i contratti. null: vendono.
  */
 export function passingBlock(g: Game, i = g.state.current): string | null {
+  if (pesteOra(g.state.players[i], g.state.q)) return PORTE_CHIUSE;
   const st = ms(g), f = fairOpen(st, g.state.q);
   if (f && (f.quote[i] ?? -1) >= 0) return "siete entrati alla fiera: i mercanti di passaggio non fanno affari con chi tratta con i forestieri";
   if (impegniOf(st, i).some(x => !x.spedito)) return 'avete contratti della fiera da spedire: i mercanti di passaggio non vi vendono la merce per i forestieri';
