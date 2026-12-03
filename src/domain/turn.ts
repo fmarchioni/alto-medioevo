@@ -1007,14 +1007,14 @@ export class Game {
   /** L'estrazione dell'imprevisto; `tentativo`: quante carte sono già state scartate (gli Ungari senza grano). */
   private estraiEvento(tentativo = 0): void {
     const p = this.player;
-    // un'impresa temeraria arriva solo a chi non ne ha già una in serbo o in corso; con un'espansione ci sono solo le sue
-    const impresa = !!this.state.options.imprese && !this.rules && !p.impresa;
+    // un'impresa temeraria arriva solo a chi non ne ha già una in serbo o in corso; con un'espansione ci sono solo le sue, e le decime dell'abate per chi ha un covo di briganti
+    const libero = !!this.state.options.imprese && !p.impresa, impresa = libero && !this.rules;
     const riot = p.umore === undefined ? 0 : riotSlots(umoreOf(p)), fuga = fugaSlots(p), attack = p.patti ? attackSlots(p) : -1;
     // ricorrenza: un imprevisto non militare non torna dallo stesso signore prima di RICORRENZA_ANNI anni
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
     const pausa = (e: RandomEvent) => ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q);
     let ev = this.state.options.mazzo
-      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), decime: pesoDecime(p), senzaPeste: !!this.state.scalars.borghi, extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
+      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), decime: libero ? pesoDecime(p) : 0, senzaPeste: !!this.state.scalars.borghi, extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
       : rollEvent(this.rng, this.state.options, riot, attack, impresa, fuga);
     this.sync();
     // senza mazzo la casella resta vuota (il numero di RND non cambia)

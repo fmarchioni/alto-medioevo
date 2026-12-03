@@ -66,7 +66,7 @@ const ANIMO: Record<ReturnType<typeof animoBorgo>, string> = {
 /** Dove c'è il mercato delle merci, quanto pagano in più i mercanti di un borgo amico. */
 function mercanti(g: Game, animo: ReturnType<typeof animoBorgo>): string {
   if (!usaEspansione(g.state, VIE_ID) || (animo !== 'riconoscente' && animo !== 'devoto')) return '';
-  return `<br><small>i suoi mercanti pagano +${BORGHI.mercanti[animo].extra}</small>`;
+  return `<br><small>mercanti +${BORGHI.mercanti[animo].extra}</small>`;
 }
 
 /** Che cosa è successo all'inizio dell'anno: grano reso e aiuti nella carestia. */
@@ -118,8 +118,8 @@ export function renderBorghi(g: Game, say: string): string {
       <td>${malato ? '<b class="fame">c\'è la peste</b>' : fame ? '<b class="fame">muore di fame</b>' : ANNATA_LABEL[r.annata]}<br><small>${animo}</small>${mercanti(g, chi)}</td>`;
     const deve = b.prestito ? `<br><small>vi deve ${n(b.prestito.qty)}</small>` : '';
     const resta = Math.max(0, r.misure - r.dato), max = Math.min(resta, Math.floor(p.grano));
-    if (resta <= 0) return `<tr${malato ? ' class="fame"' : ''}>${testa}<td>${r.misure ? `avuto ${n(r.dato)} misure` : peste ? 'porte chiuse' : 'non chiede grano'}${deve}</td><td></td></tr>`;
-    return `<tr${fame ? ' class="fame"' : ''}>${testa}<td><b>${n(resta)}</b> misure${r.dato ? `<br><small>già date ${n(r.dato)}</small>` : ''}${deve}</td>
+    if (resta <= 0) return `<tr${malato ? ' class="fame"' : ''}>${testa}<td>${r.misure ? `avuto ${n(r.dato)}` : peste ? 'porte chiuse' : 'non chiede grano'}${deve}</td><td></td></tr>`;
+    return `<tr${fame ? ' class="fame"' : ''}>${testa}<td><b>${n(resta)}</b>${r.dato ? `<br><small>già date ${n(r.dato)}</small>` : ''}${deve}</td>
       <td><div class="borgo-dai"><input type="number" name="borgo-${i}" min="0" max="${max}" step="1" value="${max}" inputmode="numeric" aria-label="misure per ${b.nome}" ${max ? '' : 'disabled'}>
         <button data-act="borgo" data-i="${i}" data-scelta="vendi" title="${r.prezzo} scudi ogni mille misure" ${max ? '' : 'disabled'}>Vendete a ${r.prezzo}</button>
         <button data-act="borgo" data-i="${i}" data-scelta="dona" ${max ? '' : 'disabled'}>Donate</button>
@@ -127,9 +127,9 @@ export function renderBorghi(g: Game, say: string): string {
   }).join('');
   const carta = cartaBorghi(p.feudo, bb.flatMap((b, i) => (rr[i] ? [{ nome: b.nome, stato: peste?.borghi.includes(i) ? 'fame' as const : statoBorgo(rr[i]), covo: b.covo !== undefined }] : [])));
   return `${carta}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
-    <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Chiede</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
+    <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     <div class="borghi-piede"><p class="hint">Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando
-      (e poi torna un quarto in più). È grano che paga la macina. Chi vi è riconoscente vi sfama nelle carestie${usaEspansione(g.state, VIE_ID) ? ' e manda mercanti che pagano meglio vino e manufatti' : ''}; chi muore di fame e per ${BORGHI.rifiuti} volte
+      (e poi torna un quarto in più). È grano che paga la macina. Chi vi è riconoscente vi sfama nelle carestie${usaEspansione(g.state, VIE_ID) ? ' e i suoi mercanti pagano di più' : ''}; chi muore di fame e per ${BORGHI.rifiuti} volte
       in ${BORGHI.finestra} anni non ha niente diventa un covo di briganti.</p>
     <button data-act="tradeBack" class="ghost">Torna indietro</button></div>`;
 }

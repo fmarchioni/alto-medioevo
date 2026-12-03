@@ -113,7 +113,7 @@ export interface DrawCtx {
   impresa: boolean;
   /** peso in più dei briganti: i covi nei borghi abbandonati */
   briganti?: number;
-  /** peso in più delle decime dell'abate: i complici sono i briganti dei covi */
+  /** peso in più delle decime dell'abate: i complici sono i briganti dei covi (arrivano anche senza `impresa`, cioè con un'espansione) */
   decime?: number;
   /** la peste non sta nel mazzo */
   senzaPeste?: boolean;
@@ -144,6 +144,7 @@ export function deckFor(ctx: DrawCtx): { ev: RandomEvent; w: number }[] {
   if ((ctx.fuga ?? 0) > 0) deck.push({ ev: EVENTS.find(e => e.id === FUGA_EVENT)!, w: ctx.fuga! });
   if (ctx.attack > 0) deck.push({ ev: ATTACK, w: ctx.attack });
   if (ctx.impresa) for (const id of Object.keys(IMPRESE) as ImpresaId[]) deck.push({ ev: EVENTS.find(e => e.id === IMPRESE[id].event)!, w: id === 'decime' ? 1 + (ctx.decime ?? 0) : 1 });
+  else if (ctx.decime) deck.push({ ev: EVENTS.find(e => e.id === IMPRESE.decime.event)!, w: ctx.decime });
   for (const x of ctx.extra ?? []) if (x.w > 0) deck.push({ ev: EVENTS.find(e => e.id === x.id)!, w: x.w });
   // ricorrenza: le carte capitate da poco restano fuori dal mazzo
   return ctx.inPausa ? deck.filter(c => !c.ev || !ctx.inPausa!(c.ev)) : deck;

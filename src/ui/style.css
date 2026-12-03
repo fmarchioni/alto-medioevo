@@ -716,23 +716,27 @@ b, strong { color: var(--gold); }
 .ext-table td:last-child { white-space: nowrap; }
 .ext-table td.war-acts { white-space: normal; }
 .ext-table td.war-acts button { display: block; width: 100%; margin: 3px 0; }
-.ext-table.borghi td { padding: 5px; line-height: 1.35; }
+/* il carattere C64 è largo quanto il corpo: qui si tiene piccolo, perché i tre pulsanti stiano nella finestra */
+.ext-table.borghi { font-size: 12px; } .ext-table.borghi th:last-child { width: 380px; }
+.ext-table.borghi td, .ext-table.borghi th { padding: 4px; line-height: 1.35; }
+.ext-table.borghi thead th, .ext-table.borghi small { font-size: 10px; }
+.borghi-carta ~ .say { margin: 4px 0; font-size: 13px; line-height: 1.4; }
 .borghi-piede { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
-.borghi-piede .hint { flex: 1; margin: 0; line-height: 1.45; }
-.borghi-piede button { flex: none; }
-.borgo-dai { display: flex; gap: 3px; align-items: center; }
-.borgo-dai input { flex: 0 0 5em; width: 5em; padding: 4px 6px; margin-right: 0; }
-.borgo-dai button { padding: 4px 6px; font-size: 13px; }
+.borghi-piede .hint { flex: 1; margin: 0; font-size: 10px; line-height: 1.5; }
+.borghi-piede button { flex: none; font-size: 12px; }
+.borgo-dai { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.borgo-dai input { flex: 0 0 6em; width: 6em; padding: 4px; margin-right: 0; font-size: 12px; }
+.borgo-dai button { padding: 4px 5px; font-size: 11px; }
 .ext-table.borghi span.covo { color: var(--red); text-transform: uppercase; }
 .ext-table.borghi tr.fame { background: rgba(184, 50, 30, .14); box-shadow: inset 4px 0 0 var(--red); }
 .ext-table.borghi .fame b, .ext-table.borghi b.fame { color: var(--red); }
-.borgo-covo { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.borgo-covo { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 11px; }
 .borgo-covo > span { flex: 1; line-height: 1.35; }
-.borgo-covo button { flex: none; padding: 4px 10px; font-size: 13px; border-color: var(--red); }
-.borgo-nome { display: flex; align-items: center; gap: 10px; }
+.borgo-covo button { flex: none; padding: 4px 8px; font-size: 11px; border-color: var(--red); }
+.borgo-nome { display: flex; align-items: center; gap: 8px; }
 .borgo-nome .stemma { width: 38px; height: 46px; flex: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
 .phase > h2:has(+ .borghi-carta) { margin: 0 0 6px; }
-.borghi-carta { display: block; width: 100%; height: auto; margin-bottom: 8px; border: 3px solid #8a6420; border-radius: 4px; }
+.borghi-carta { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto 6px; border: 3px solid #8a6420; border-radius: 4px; }
 .borghi-carta > image { filter: sepia(.25) saturate(1.1); }
 .bc-strada { fill: none; stroke: #6b2a1a; stroke-width: 1; stroke-dasharray: 2.6 2; opacity: .75; }
 .bc-cart { fill: #f6ead0; fill-opacity: .94; stroke: #5a3d26; stroke-width: .5; }
