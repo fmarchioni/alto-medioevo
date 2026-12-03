@@ -4,6 +4,7 @@
  * Solo presentazione: gli effetti restano in src/domain/events.ts.
  */
 import { EVENTS } from '../domain/events';
+import { stemmaBorgo } from './stemmi-borghi';
 import type { EventOutcome, Player } from '../domain/types';
 import { honorific } from './advisor';
 import { isPainted, pick } from './speaker';
@@ -344,12 +345,14 @@ export interface ComicText {
 }
 
 /** Testi scelti una volta per evento (restano fissi ai ridisegni). */
-export function comicText(eventId: number, p: Player, scudi?: number): ComicText {
+export function comicText(eventId: number, p: Player, scudi?: number, covo?: string): ComicText {
   const c = COMICS[eventId];
   // gli scudi dell'esito, se c'è già; altrimenti quelli dell'imprevisto
   const ev = EVENTS.find(e => e.id === eventId);
   const s = scudi ?? (ev?.effect.kind === 'scudi' ? ev.effect.amount : 0);
-  return { caption: pick(c.captions(honorific(p), n(s))), sound: pick(c.sound), line: pick(c.lines) };
+  // i briganti di un borgo abbandonato: si dice da dove vengono
+  const da = covo ? `${stemmaBorgo(covo)}I briganti di <b>${covo}</b>, il borgo che avete lasciato alla fame. ` : '';
+  return { caption: da + pick(c.captions(honorific(p), n(s))), sound: pick(c.sound), line: pick(c.lines) };
 }
 
 export function outcomeText(o: EventOutcome, p: Player): ComicText {

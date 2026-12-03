@@ -95,6 +95,8 @@ export const CLOACA_DAL = 5;
 /** Imprevisti del listato tolti dal mazzo: tributo longobardo (doppione dei Longobardi) e campagna vittoriosa. */
 export const FUORI_MAZZO = [1, 4];
 const CLOACA = 6;
+/** L'imprevisto dei briganti. */
+export const BRIGANTI = 7;
 
 export interface DrawCtx {
   /** anno (q) */
@@ -107,6 +109,8 @@ export interface DrawCtx {
   attack: number;
   /** il signore può ricevere un'impresa temeraria */
   impresa: boolean;
+  /** peso in più dei briganti: i covi nei borghi abbandonati */
+  briganti?: number;
   /** carte del mazzo di un'espansione, con il loro peso */
   extra?: { id: number; w: number }[];
   /** ricorrenza: le carte che questo signore ha avuto da poco (restano fuori dal mazzo) */
@@ -129,7 +133,7 @@ export { eventKey, fattoKey, inPausa, segnaRicorrenza } from './ricorrenza';
 export function deckFor(ctx: DrawCtx): { ev: RandomEvent; w: number }[] {
   const deck = EVENTS.filter(e => e.effect.kind === 'scudi' || e.effect.kind === 'serviPercent' || e.effect.kind === 'scelta')
     .filter(e => !FUORI_MAZZO.includes(e.id) && (e.id !== CLOACA || ctx.q >= CLOACA_DAL))
-    .map(ev => ({ ev, w: 1 }));
+    .map(ev => ({ ev, w: ev.id === BRIGANTI ? 1 + (ctx.briganti ?? 0) : 1 }));
   if (ctx.riot > 0) deck.push({ ev: EVENTS.find(e => e.id === RIOT_EVENT)!, w: ctx.riot });
   if ((ctx.fuga ?? 0) > 0) deck.push({ ev: EVENTS.find(e => e.id === FUGA_EVENT)!, w: ctx.fuga! });
   if (ctx.attack > 0) deck.push({ ev: ATTACK, w: ctx.attack });

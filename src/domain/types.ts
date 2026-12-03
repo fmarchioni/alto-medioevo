@@ -3,7 +3,7 @@
  * listato BASIC originale (vedi docs/fase0-variabili.md).
  */
 import type { AnnateState } from './annate';
-import type { Borgo, InizioBorghi, RichiestaBorgo, SceltaBorgo } from './borghi';
+import type { Borgo, EsitoCovo, InizioBorghi, RichiestaBorgo, SceltaBorgo } from './borghi';
 import type { CausaMorte, DinastiaState, Successione } from './dinastia';
 import type { FactionId, FactionOption, Pact } from './fazioni';
 import type { Effetto, FattiState, FattoId, FattoOutcome, Sorte } from './fatti';
@@ -287,7 +287,7 @@ export const GAME_OPTIONS: Options = {
 };
 
 export type Phase =
-  | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome }
+  | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome; /** il borgo vicino da cui vengono i profughi */ da?: string }
   /** esito di un'impresa temeraria; poi si torna alla fase `dopo` ('inizio': all'inizio del turno) */
   | { kind: 'impresa'; id: ImpresaId; esito: EsitoImpresa; amount: number; dopo: 'inizio' | 'commercio' | 'investimenti' }
   | { kind: 'commercio' }
@@ -298,7 +298,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number } }
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
   | { kind: 'investimenti' }
@@ -382,14 +382,18 @@ export type ChronicleFact =
   | { t: 'feed'; qty: number; demand: number; delta: number }
   /** grano dato a un borgo vicino */
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo; qty: number; scudi: number; gente: number }
-  /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi staccati) */
-  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; staccati?: string[] }
+  /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
+  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[] }
+  /** assalto al covo di un borgo: servi e soldati caduti */
+  | { t: 'covo'; nome: string; esito: EsitoCovo; servi: number; soldati: number }
   | {
       t: 'event'; id: number; scudi: number; servi: number; grano?: number; choice?: 'pugna' | 'riscatto';
       faction?: FactionId; option?: FactionOption; win?: boolean; mercati?: number; opifici?: number; palazzo?: number;
       nemici?: number; difesa?: number; cigno?: boolean; leva?: number;
       /** visita chiamata: il signore che l'ha chiamata e il giogo chiesto (scudi in tutto) */
       chiamata?: number; giogo?: number;
+      /** il borgo da cui venivano i briganti */
+      covo?: string;
     }
   /** tributo annuo pagato per un patto (protettorato bizantino) */
   | { t: 'pactTribute'; faction: FactionId; amount: number; /** il giogo del cigno nero (altrimenti il protettorato bizantino) */ giogo?: boolean; /** le clausole nascoste negli accordi saraceni */ clausole?: boolean }

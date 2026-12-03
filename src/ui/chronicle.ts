@@ -61,7 +61,7 @@ function eventSentence(f: Facts<'event'>[number]): string {
   switch (f.id) {
     case 1:
     case 7: {
-      const who = f.id === 1 ? 'i Longobardi di Patavium' : 'una banda di briganti';
+      const who = f.id === 1 ? 'i Longobardi di Patavium' : f.covo ? `i briganti di ${f.covo}, il borgo che aveva lasciato alla fame,` : 'una banda di briganti';
       if (f.choice === 'riscatto') return `Quando ${who} vennero a pretendere tributo, preferì pagare un riscatto di ${n(f.scudi)} scudi piuttosto che versare sangue.`;
       const servi = f.servi > 0 ? `e ${n(f.servi)} uomini si unirono alle sue schiere` : f.servi < 0 ? `ma ${n(f.servi)} dei suoi caddero sul campo` : 'senza perdere un solo uomo';
       return f.scudi >= 0
@@ -222,6 +222,11 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
       add(2, ev?.title ?? 'Un fatto mirabile', eventSentence(f), tonoEvento(f), { art: eventArt(f.id), group: `ev-${f.id}`, ev: f, titolo: titoloEvento(f.id, ev?.title) });
     }
     for (const f of py.of('fatto')) add(2, fattoTitle(f.o.id), fattoSentence(f.o), tonoFatto(f.o), { art: fattoArt(f.o.id), group: `fatto-${f.o.id}`, titolo: TITOLI_FATTO[f.o.id] ?? (l => `${fattoTitle(f.o.id)} a ${l}`) });
+    for (const f of py.of('covo')) {
+      const testo = { vittoria: `Mandò la milizia contro i briganti di ${f.nome}, ne espugnò il covo e riportò la pace nel borgo`, mezza: `Mandò la milizia contro i briganti di ${f.nome} e li disperse, ma il covo restò in piedi`, sconfitta: `Mandò la milizia contro i briganti di ${f.nome}, ma fu respinto` }[f.esito];
+      const morti = f.servi + f.soldati;
+      add(2, `I briganti di ${f.nome}`, `${testo}${morti ? `: sul campo ${morti === 1 ? 'restò un uomo' : `restarono ${n(morti)} uomini`}` : ''}.`, 'guerra', { art: f.esito === 'vittoria' ? 'esito-vittoria' : 'briganti' });
+    }
     for (const f of py.of('impresa')) {
       const h = impresaHeadline(f.id, f.esito);
       add(2, h.title, impresaSentence(f.id, f.esito, f.amount), f.esito === 'riuscita' ? 'fortuna' : f.esito === 'arresto' ? 'rovina' : f.esito === 'scaduta' ? 'mistero' : 'sciagura', { art: h.art, titolo: l => `${h.title} a ${l}` });
@@ -274,6 +279,7 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
   if (coloni) put(3, `Il suo grano sfamò i feudi vicini nella carestia, e ${n(coloni)} famiglie vennero a stabilirsi nelle sue terre.`);
   // i borghi vicini
   for (const f of py.of('borghi')) {
+    for (const x of f.furti ?? []) put(1.8, `I briganti di ${x.nome} gli rubarono ${n(x.qty)} misure di grano.`);
     for (const x of f.aiuti ?? []) put(2.5, `Nella carestia ${x.nome} non dimenticò il suo grano, e gliene mandò ${n(x.qty)} misure.`);
     for (const x of f.resi ?? []) put(0.8, `${x.nome} gli rese il grano prestato: ${n(x.qty)} misure.`);
   }
@@ -284,7 +290,7 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
   }
   for (const f of py.of('borghi')) {
     if (f.rifiutati?.length) put(2, `Negò il grano a ${f.rifiutati.join(' e ')}, che ${f.rifiutati.length > 1 ? 'morivano' : 'moriva'} di fame.`);
-    for (const nome of f.staccati ?? []) put(3, `${nome}, stanco dei suoi rifiuti, si diede a un altro signore.`);
+    for (const nome of f.covi ?? []) put(3, `${nome}, abbandonato alla fame, divenne un covo di briganti.`);
   }
   if (feed) {
     if (feed.delta > 0) put(3, `Distribuì al popolo ${n(feed.qty)} misure, più delle ${n(feed.demand)} che chiedeva, e nelle case nacquero ${n(feed.delta)} bambini.`);

@@ -13,6 +13,7 @@ import { honorific } from './advisor';
 import { fattoIllustration } from './citta/assets';
 import { ground, house, illustrated, person, sky } from './comics';
 import { isPainted } from './speaker';
+import { stemmaBorgo } from './stemmi-borghi';
 
 const n = (v: number) => Math.abs(Math.floor(v)).toLocaleString('it-IT');
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -47,7 +48,7 @@ const INFO: Record<FattoId, Info> = {
   },
   immigrati: {
     title: 'Profughi alle porte', good: true,
-    text: 'Famiglie in fuga da guerre e carestie chiedono di stabilirsi nelle vostre terre.',
+    text: 'Famiglie in fuga da guerre e carestie di terre lontane chiedono di stabilirsi nel vostro feudo.',
     icon: [24, 44, 64, 84].map((x, i) => person(x, 76, ['#6e4a2f', '#5b6b3a', '#7a3a2a', '#4a5a7a'][i], '')).join(''),
   },
   eredita: {
@@ -106,9 +107,9 @@ const INFO: Record<FattoId, Info> = {
 
 export const fattoTitle = (id: FattoId) => INFO[id].title;
 
-/** La vignetta del bando: l'araldo in piazza e il cartiglio illustrato. */
-export function fattoScene(id: FattoId): string {
-  const i = INFO[id];
+/** La vignetta del bando: l'araldo in piazza e il cartiglio illustrato; `da`: il borgo da cui vengono i profughi. */
+export function fattoScene(id: FattoId, da?: string): string {
+  const i = da ? { ...INFO[id], title: `Profughi da ${da}`, text: `${stemmaBorgo(da)}Profughi da <b>${da}</b>: nel borgo c'è carestia, e le famiglie affamate chiedono di stabilirsi nel vostro feudo.` } : INFO[id];
   // vista moderna: l'illustrazione dipinta al posto dell'araldo col cartiglio
   const art = isPainted() ? fattoIllustration(id) : undefined;
   if (art) return illustrated(art, { caption: i.text, sound: i.good ? 'UDITE! UDITE!' : 'AHIMÈ!', line: '' }, i.title);
@@ -150,7 +151,7 @@ export function fattoCaption(o: FattoOutcome, p: Player): string {
     case 'piogge': return `Quest'anno sul mercato ci sono ${n(o.raccolto ?? 0)} misure di grano in più, ${h}.${o.annata ? ` Le piogge cambiano l'annata: è un anno di abbondanza, e il grano scende di ${n(o.prezzo ?? 0)} scudi ogni mille.` : ''}`;
     case 'cavallette': return `Le cavallette si mangiano ${n(o.raccolto ?? 0)} misure del raccolto, e il grano rincara di ${n(o.prezzo ?? 0)} scudi ogni mille.`;
     case 'mulino': return o.option === 'finanziare' ? `Il mulino nuovo gira già: quest'anno ${n(o.raccolto ?? 0)} misure in più, e così per ${MULINO_YEARS} anni.` : 'Il mastro se ne va a cercare un altro signore.';
-    case 'immigrati': return o.option === 'accogliere' ? `Le famiglie si stabiliscono nel feudo: ${o.servi >= 0 ? `${n(o.servi)} servi in più` : `ma portano una malattia, e i servi calano di ${n(o.servi)}`}, sfamati con ${n(o.grano)} misure di grano.` : 'Le famiglie riprendono la strada, verso un altro feudo.';
+    case 'immigrati': return o.option === 'accogliere' ? `Le famiglie${o.da ? ` di ${o.da}` : ''} si stabiliscono nel feudo: ${o.servi >= 0 ? `${n(o.servi)} servi in più` : `ma portano una malattia, e i servi calano di ${n(o.servi)}`}, sfamati con ${n(o.grano)} misure di grano.` : 'Le famiglie riprendono la strada, verso un altro feudo.';
     case 'eredita':
       return o.acri ? `Il lascito comprende ${o.acri} acri di buona terra.` : o.mercati ? 'Il lascito comprende un mercato avviato.' : o.opifici ? 'Il lascito comprende un opificio sul fiume.' : `Il lascito vale ${n(o.scudi)} scudi sonanti.`;
     case 'incendio':
@@ -200,7 +201,7 @@ export function fattoSentence(o: FattoOutcome): string {
     case 'piogge': return `Le piogge furono generose, e il raccolto crebbe di ${n(o.raccolto ?? 0)} misure${o.annata ? ': fu un anno di abbondanza' : ''}.`;
     case 'cavallette': return `Le cavallette divorarono ${n(o.raccolto ?? 0)} misure del raccolto.`;
     case 'mulino': return o.option === 'finanziare' ? `Finanziò un mulino di nuova fattura, con ${n(o.scudi)} scudi.` : 'Rifiutò di finanziare il mulino di un mastro forestiero.';
-    case 'immigrati': return o.option === 'accogliere' ? `Accolse nelle sue terre famiglie di profughi${o.servi > 0 ? `: ${n(o.servi)} nuovi servi` : ', che portarono però una malattia'}.` : 'Respinse le famiglie di profughi che chiedevano asilo.';
+    case 'immigrati': return o.option === 'accogliere' ? `Accolse nelle sue terre famiglie di profughi${o.da ? ` da ${o.da}, dov'era carestia` : ''}${o.servi > 0 ? `: ${n(o.servi)} nuovi servi` : ', che portarono però una malattia'}.` : `Respinse le famiglie di profughi${o.da ? ` che da ${o.da}, dov'era carestia,` : ' che'} chiedevano asilo.`;
     case 'eredita': return `Un nobile senza eredi lasciò i suoi beni al casato${o.acri ? `: ${o.acri} acri di terra` : o.mercati ? ': un mercato' : o.opifici ? ': un opificio' : `: ${n(o.scudi)} scudi`}.`;
     case 'incendio': return o.option === 'ricostruire' ? `Un incendio devastò le botteghe, ed egli le fece ricostruire con ${n(o.scudi)} scudi.` : `Un incendio devastò ${o.mercati ? 'un mercato' : o.opifici ? 'un opificio' : 'i granai'}${o.option ? ', ed egli non lo ricostruì' : ''}.`;
     case 'ciambellano': return `Il ciambellano fu sorpreso a rubare ${n(o.furto ?? 0)} scudi; ${o.option === 'processare' ? 'fu processato e messo in catene' : 'il signore chiuse un occhio'}.`;

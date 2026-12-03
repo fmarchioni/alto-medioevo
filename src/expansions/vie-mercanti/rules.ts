@@ -309,7 +309,7 @@ export function plant(g: Game): ActionResult {
 }
 
 /** Vende ai mercanti di passaggio. */
-export function sellPassing(g: Game, good: Merce, qty: number): ActionResult & { gain?: number } {
+export function sellPassing(g: Game, good: Merce, qty: number): ActionResult & { gain?: number; borghi?: number } {
   const r = sellToPassing(g, cantinaOf(g), good, qty);
   if (r.ok) note(g, g.state.current, 'passing', { good: MERCI.indexOf(good), qty, gain: r.gain! });
   return r;

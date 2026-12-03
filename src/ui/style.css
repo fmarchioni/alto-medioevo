@@ -716,11 +716,37 @@ b, strong { color: var(--gold); }
 .ext-table td:last-child { white-space: nowrap; }
 .ext-table td.war-acts { white-space: normal; }
 .ext-table td.war-acts button { display: block; width: 100%; margin: 3px 0; }
-.ext-table.borghi td:last-child { white-space: normal; width: 42%; }
-.borgo-dai { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.borgo-dai input { flex: 0 0 6em; margin-right: 0; }
-.borgo-dai button { padding: 4px 8px; }
-.ext-table.borghi tr.off { opacity: 0.6; }
+.ext-table.borghi td { padding: 5px; line-height: 1.35; }
+.borghi-piede { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.borghi-piede .hint { flex: 1; margin: 0; line-height: 1.45; }
+.borghi-piede button { flex: none; }
+.borgo-dai { display: flex; gap: 3px; align-items: center; }
+.borgo-dai input { flex: 0 0 5em; width: 5em; padding: 4px 6px; margin-right: 0; }
+.borgo-dai button { padding: 4px 6px; font-size: 13px; }
+.ext-table.borghi span.covo { color: var(--red); text-transform: uppercase; }
+.ext-table.borghi tr.fame { background: rgba(184, 50, 30, .14); box-shadow: inset 4px 0 0 var(--red); }
+.ext-table.borghi .fame b, .ext-table.borghi b.fame { color: var(--red); }
+.borgo-covo { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.borgo-covo > span { flex: 1; line-height: 1.35; }
+.borgo-covo button { flex: none; padding: 4px 10px; font-size: 13px; border-color: var(--red); }
+.borgo-nome { display: flex; align-items: center; gap: 10px; }
+.borgo-nome .stemma { width: 38px; height: 46px; flex: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+.phase > h2:has(+ .borghi-carta) { margin: 0 0 6px; }
+.borghi-carta { display: block; width: 100%; height: auto; margin-bottom: 8px; border: 3px solid #8a6420; border-radius: 4px; }
+.borghi-carta > image { filter: sepia(.25) saturate(1.1); }
+.bc-strada { fill: none; stroke: #6b2a1a; stroke-width: 1; stroke-dasharray: 2.6 2; opacity: .75; }
+.bc-cart { fill: #f6ead0; fill-opacity: .94; stroke: #5a3d26; stroke-width: .5; }
+.bc-nome { fill: #2b2118; }
+.bc-cart.citta { fill: #8b2a1e; stroke: #d9a93a; }
+.bc-nome.citta, .bc-nome.fame { fill: #fff6dc; }
+.bc-cart.fame { fill: #b3261e; fill-opacity: 1; stroke: #5e0f0a; }
+.bc-fame { fill: rgba(179, 38, 30, .38); stroke: #b3261e; stroke-width: 1; animation: bc-fame 1.8s ease-in-out infinite; }
+.bc-cart.covo { fill: #2b2118; fill-opacity: 1; stroke: #b3261e; }
+.bc-nome.covo { fill: #fff6dc; }
+.bc-borgo.covo .stemma, .borgo-nome.covo .stemma { filter: grayscale(.8) brightness(.7); }
+.comic-caption .stemma { width: 30px; height: 36px; float: left; margin: 0 10px 0 0; }
+@keyframes bc-fame { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .bc-fame { animation: none; } }
 .ext-table small { font-size: 11px; }
 .ext-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .ext-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
@@ -1090,7 +1116,8 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .m-col .trade-menu .action-card .card-art { width: 44px; height: 33px; }
 .m-col .trade-menu .card-title { font-size: .95rem; }
 .m-col .trade-menu .card-sub { flex-basis: auto; font-size: .72rem; }
-.m-col .trade-menu .action-card.decisive { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 4px 12px; }
+.trade-menu .action-card.larga { grid-column: 1 / -1; }
+.m-col .trade-menu .action-card.decisive, .m-col .trade-menu .action-card.larga { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 4px 12px; }
 
 /* fumetto dipinto anche fuori dalla vista moderna (Lapo nel benvenuto): inchiostro scuro sulla pergamena */
 .advisor.dipinto .speech { color: #2b2118; }

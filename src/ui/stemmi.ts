@@ -6,7 +6,7 @@
 /** Il contorno dello scudo, in un riquadro 100 × 120. */
 const SCUDO = 'M8 6 H92 V58 C92 92 50 114 50 114 C50 114 8 92 8 58 Z';
 
-const ORO = '#d9a93a', ROSSO = '#b3261e', AZZURRO = '#2b5aa8', ARGENTO = '#f2efe6', VERDE = '#3f7a3a', NERO = '#2a221c';
+export const ORO = '#d9a93a', ROSSO = '#b3261e', AZZURRO = '#2b5aa8', ARGENTO = '#f2efe6', VERDE = '#3f7a3a', NERO = '#2a221c';
 
 /** Il campo e le figure di ciascuna città, nell'ordine di FEUDI. */
 const CAMPI: readonly string[] = [
@@ -48,11 +48,14 @@ const CAMPI: readonly string[] = [
    <circle cx="48" cy="37" r="1.3" fill="${ORO}"/>`,
 ];
 
-/** Lo stemma della città del feudo `feudo` (indice in FEUDI). */
-export function stemma(feudo: number, label = ''): string {
-  const campo = CAMPI[feudo] ?? `<rect width="100" height="120" fill="${VERDE}"/>`;
-  const id = `stemma-${feudo}`;
-  return `<svg class="stemma" viewBox="0 0 100 120" role="img" aria-label="${label ? `stemma di ${label}` : 'stemma'}">
+/** Lo stemma della città del feudo `feudo` (indice in FEUDI); `attrs` serve a metterlo dentro un altro SVG. */
+export const stemma = (feudo: number, label = '', attrs = ''): string =>
+  scudo(`${feudo}`, CAMPI[feudo] ?? `<rect width="100" height="120" fill="${VERDE}"/>`, label, attrs);
+
+/** Uno scudo con il suo campo: la cornice comune agli stemmi delle città e dei borghi. */
+export function scudo(nome: string, campo: string, label = '', attrs = ''): string {
+  const id = `stemma-${nome}`;
+  return `<svg class="stemma" ${attrs} viewBox="0 0 100 120" role="img" aria-label="${label ? `stemma di ${label}` : 'stemma'}">
     <defs><clipPath id="${id}"><path d="${SCUDO}"/></clipPath>
       <linearGradient id="${id}-luce" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs>
     <g clip-path="url(#${id})">${campo}<path d="${SCUDO}" fill="url(#${id}-luce)"/></g>

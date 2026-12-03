@@ -796,6 +796,9 @@ export const view: ExpansionView = {
         : `I soldati del fortino erano pochi: hanno salvato il ${Math.round(r.quota * 100)}% del grano e del tesoro, e una parte dei servi`;
       return `<p class="hint">${testo}. Il popolo non dimenticherà le bastonate.</p><div class="btns"><button data-act="afterEvent" class="primary">Prosegui</button></div>`;
     }
+    if (ph.kind === 'evento' && ph.covo && ph.outcome && st.brigands === me && (ph.outcome.choice === 'riscatto' || ph.outcome.scudi < 0)) {
+      return `<p class="hint">La banda è di casa: si accampa nei vostri boschi, e vi sottrarrà un quarto delle rendite finché non la scacciate o la pagate. Finché ${ph.covo} resta un covo, i briganti torneranno.</p><div class="btns"><button data-act="afterEvent" class="primary">Prosegui</button></div>`;
+    }
     if (st.pendingMove !== me) return null;
     const ps = g.state.players;
     // i briganti vanno solo su un signore ancora in gioco
@@ -1254,6 +1257,7 @@ export const view: ExpansionView = {
         : `Fu sconfitto da ${P(d.attacker)}${d.acri ? `, che gli tolse ${n(d.acri)} acri` : d.scudi || d.grano ? `, che ne saccheggiò le casse e i granai` : ''}.`;
       case 'brigandsMove': return `Spinse i briganti verso il feudo di ${P(d.target)}.`;
       case 'repressa': return d.quota >= 100 ? 'Mandò i soldati contro il popolo in rivolta e soffocò la sommossa nel sangue.' : 'Mandò i soldati contro il popolo in rivolta, ma erano troppo pochi per fermarlo del tutto.';
+      case 'brigandsCovo': return 'La banda, che conosceva ogni sentiero, si accampò nei suoi boschi.';
       case 'brigandTax': return `I briganti accampati nei suoi boschi gli sottrassero ${n(d.loss)} scudi di rendite.`;
       case 'brigandsDriven': return d.win ? 'Con i suoi soldati scacciò i briganti dal feudo.' : `Provò a scacciare i briganti, ma fu respinto e perse ${n(d.lost)} uomini.`;
       case 'brigandsPaid': return `Pagò ${n(d.amount)} scudi ai briganti perché se ne andassero.`;

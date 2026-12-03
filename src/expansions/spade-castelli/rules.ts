@@ -362,6 +362,8 @@ export interface SpadeState extends CondotteState, GiogoState, ProtezioneState {
   repressa?: { q: number; i: number; soldati: number; quota: number; umore: number } | null;
   /** signore sul cui feudo stanno i briganti (null: nei boschi) */
   brigands: number | null;
+  /** il borgo da cui viene la banda accampata, se viene da un covo del feudo */
+  covo?: string;
   /** signore che deve decidere dove mandare i briganti */
   pendingMove: number | null;
   /** anno (q) dell'ultima guerra mossa da ciascun signore */
@@ -2163,6 +2165,7 @@ export function moveBrigands(g: Game, target: number): ActionResult {
   if (st.pendingMove !== me) return { ok: false, reason: 'non tocca a voi muovere i briganti' };
   if (target === me || !g.state.players[target] || !alive(g, target)) return { ok: false, reason: 'scegliete il feudo di un altro signore' };
   st.brigands = target;
+  delete st.covo;
   st.pendingMove = null;
   send(st, target, { k: 'brigandsIn', by: me });
   note(g, me, 'brigandsMove', { target });
@@ -2763,7 +2766,17 @@ export const rules: ExpansionRules = {
     // la rivolta del popolo: i soldati del fortino la reprimono, se il signore lo ordina
     if (eventId === RIOT_EVENT) repress(g, outcome);
     if (!RAID_EVENTS.includes(eventId)) return;
+    const persa = outcome.choice === 'riscatto' || outcome.scudi < 0;
     if (st.mura[me] > 0) wallShield(p, st.mura[me], outcome);
+    // i briganti di un borgo abbandonato sono di casa: se non li si batte si accampano nel feudo, e non si mandano sugli altri
+    if (eventId === BRIGAND_EVENT && ph.kind === 'evento' && ph.covo) {
+      if (persa) {
+        st.brigands = me;
+        st.covo = ph.covo;
+        note(g, me, 'brigandsCovo', {});
+      }
+      return;
+    }
     // i briganti diventano una pedina: chi li ha subiti li manda su un avversario
     if (eventId === BRIGAND_EVENT && outcome.choice && others(g, me).length) {
       if (p.bot) {
@@ -2794,6 +2807,16 @@ export const rules: ExpansionRules = {
       (st.marcia ??= []).push({ owner: me, n: tornano, back: g.state.q + LEVA_ANNI, anni: 0, from: me, franchi: true });
       note(g, me, 'leva', { n: totale, servi: totale - dalFortino });
     },
+  },
+
+  // l'assalto a un covo: i soldati caduti; finito il covo, la banda accampata che ne veniva se ne va
+  onCovo(g, nome, soldati, finito) {
+    const st = ss(g), me = g.state.current;
+    st.soldati[me] -= soldati;
+    if (finito && st.brigands === me && st.covo === nome) {
+      st.brigands = null;
+      delete st.covo;
+    }
   },
 
   factionDefense(g) {

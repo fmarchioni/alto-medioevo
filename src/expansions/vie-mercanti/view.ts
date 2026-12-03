@@ -4,6 +4,7 @@
  * regole sono in rules.ts, merci.ts, fiera.ts e geografia.ts.
  */
 import { bottegheBar } from '../../ui/botteghe-bar';
+import { mercantiBorghi } from '../../domain/borghi';
 import { FEUDI } from '../../domain/rank';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
@@ -232,13 +233,15 @@ function mercato(g: Game, st: MercantiState): string {
   const p = g.player, me = g.state.current, ps = g.state.players, c = cantinaOf(g), prices = passingPrices(g.state.q);
   const made = c.prodotto?.q === g.state.q ? c.prodotto : null;
   const re = conRe(g), offer = passingOffer(g.state.q, re), blocked = passingBlock(g);
+  const daiBorghi = (good: Merce) => mercantiBorghi(p, g.state.q, good).filter(m => m.resta > 0)
+    .map(m => `<br><small>da ${m.nome}: ${prices[good] + m.extra} scudi, fino a ${n(m.resta)}</small>`).join('');
   const rows = MERCI.map(good => {
     const left = passingLeft(g, st, me, good), price = offer[good].price;
     const max = blocked ? 0 : Math.min(left, Math.max(0, Math.floor((p.scudi + p.credito) / price)));
     return `<tr>
       <th scope="row" data-label="Merce">${NOME[good][0].toUpperCase()}${NOME[good].slice(1)}</th>
       <td data-label="In magazzino">${n(c[good])} ${UNITA[good][1]}<br><small>prodotti quest'anno: ${made ? n(made[good]) : 0}</small></td>
-      <td data-label="Vendere">${prices[good]} scudi l'unità
+      <td data-label="Vendere">${prices[good]} scudi l'unità${daiBorghi(good)}
         <span class="ext-form"><input type="number" name="sell-${good}" min="0" max="${c[good]}" value="${c[good]}" inputmode="numeric" aria-label="${UNITA[good][1]} da vendere">
         <button data-act="ext" data-op="sellPassing" data-good="${good}" ${c[good] ? '' : 'disabled'}>Vendi</button></span></td>
       <td data-label="Comprare">${price} scudi l'unità<br><small>ne hanno ancora ${n(left)}</small>
@@ -256,6 +259,7 @@ function mercato(g: Game, st: MercantiState): string {
     ${going ? `<h3>Carovane in viaggio</h3><ul class="ext-ledger">${going}</ul>` : ''}
     <ul class="ext-ledger">
       <li><b>Mercanti di passaggio</b>: comprano tutto e pagano subito, ma poco; il prezzo cambia ogni anno. Vendono poca merce (da ${FORESTIERI_MIN} a ${FORESTIERI_MAX} unità l'anno per merce), qualche scudo più cara${re ? ", e da quando l'Italia ha un re ancora di più" : ''}, e la si riceve subito. Non vendono a chi tratta con i mercanti forestieri: a chi è entrato alla fiera dell'anno, o ha contratti della fiera da spedire.</li>
+      ${g.state.scalars.borghi ? '<li><b>Mercanti dei borghi</b>: i borghi che vi sono riconoscenti mandano i loro mercanti, che comprano per primi, pagano di più e portano altra merce da vendervi. Più grano date ai borghi che lo chiedono, migliori sono gli affari.</li>' : ''}
       <li><b>Vino</b>: ogni vigneto dà circa ${VINO_PER_VIGNETO} botti l'anno, di più nelle annate buone. Avete ${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'}. Il vino non sfama il popolo, e in magazzino se ne guasta il ${Math.round(VINO_GUASTO * 100)}% l'anno.</li>
       <li><b>Manufatti</b>: ogni opificio ne fa fino a ${MANUFATTI_PER_OPIFICIO} pezzi l'anno, meno se gli artigiani sono scontenti. Avete ${p.opificio - 1} ${p.opificio - 1 === 1 ? 'opificio' : 'opifici'}. I manufatti non si guastano.</li>
       <li><b>Prestigio mercantile</b>: ${n(prestigeOf(g))} su 100 (${prestigeName(prestigeOf(g))}). Sale con le consegne puntuali alla fiera (${signed(PRESTIGIO.consegna)}), i prestiti resi al banco (${signed(PRESTIGIO.prestitoReso)}) e i mercati (${signed(PRESTIGIO.mercati)} l'anno ogni ${MERCATI_PER_PUNTO}, al più ${signed(MERCATI_MAX)}); scende con ritardi e merce perduta (${signed(PRESTIGIO.ritardo)}) e con i pignoramenti (${signed(PRESTIGIO.pignoramento)}). Alla fiera i mercanti forestieri preferiscono chi ne ha di più.</li>
@@ -483,7 +487,7 @@ export const view: ExpansionView = {
       case 'sellPassing': {
         const good = data.good as Merce, qty = field(`sell-${good}`);
         const r = sellPassing(g, good, qty);
-        return { say: reaction(r, `Venduto ai mercanti di passaggio: ${qtyOf(good, qty)} per ${n(r.gain ?? 0)} scudi, pagati sull'unghia.`, p) };
+        return { say: reaction(r, `Venduto ai mercanti di passaggio: ${qtyOf(good, qty)} per ${n(r.gain ?? 0)} scudi, pagati sull'unghia${r.borghi ? ` (${r.borghi === qty ? 'tutto' : n(r.borghi)} ai mercanti dei borghi amici, che pagano meglio)` : ''}.`, p) };
       }
       case 'buyPassing': {
         const good = data.good as Merce, qty = field(`pass-${good}`);

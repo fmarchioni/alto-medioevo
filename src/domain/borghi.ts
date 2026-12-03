@@ -2,13 +2,17 @@
  * I borghi vicini (opzione `borghi`): ogni signore ha tre borghi attorno al feudo, con le loro annate. Quando un
  * borgo ha l'annata cattiva chiede grano, nella fase del grano: si può vendergliene (scudi, e i figli dei borghi
  * vengono a servire nel feudo), donarlo (più gente, e tanta gratitudine) o prestarlo (torna con un quarto in più).
- * Chi rifiuta un borgo in carestia lo perde, a lungo andare; chi è stato generoso, nelle sue carestie riceve grano
- * dai borghi riconoscenti. Le annate dei borghi non usano i numeri a sorte del motore.
+ * Un borgo abbandonato alla fame, a lungo andare, diventa un covo di briganti (e l'imprevisto dei briganti più
+ * frequente), che ogni anno ruba dai granai finché non è di nuovo riconoscente o la milizia non lo espugna; chi è stato generoso, nelle sue carestie riceve grano dai borghi
+ * riconoscenti. Dai borghi in carestia vengono i profughi (src/domain/fatti.ts), dai borghi amici
+ * i mercanti di passaggio che pagano meglio (src/expansions/vie-mercanti/merci.ts). Le annate dei borghi, e da quale
+ * vengono profughi e briganti, non usano i numeri a sorte del motore.
  *
  * È il contrappeso del popolo sazio (src/domain/sazieta.ts): il grano che il popolo non mangia più ha qui il suo uso.
  */
 import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
-import { natiMediPerMisura } from './economy';
+import { INT, natiMediPerMisura } from './economy';
+import { SERVO_VALUE, winChance } from './fazioni';
 import { Mulberry32 } from './rng';
 import type { AnnataKind, Player } from './types';
 
@@ -16,7 +20,7 @@ export const BORGHI = {
   /** abitanti di ciascun borgo nel 900: piccole cittadine, che contano molto per un feudo piccolo e poco per uno grande */
   abitanti: [300, 500, 700],
   /** crescita annua dei borghi */
-  crescita: 0.03,
+  crescita: 0.01,
   /** misure chieste per abitante, secondo l'annata del borgo */
   chiesta: { carestia: 8, media: 3, buona: 0.5 } as Record<AnnataKind, number>,
   /** probabilità che un borgo abbia l'annata del feudo (la carestia di tutto il reame) */
@@ -35,10 +39,33 @@ export const BORGHI = {
   sgarbo: 0.5,
   /** nelle carestie del feudo un borgo riconoscente manda al più tante misure per abitante */
   aiuto: 3,
-  /** rifiuti in `finestra` anni oltre i quali il borgo si stacca */
+  /** rifiuti in `finestra` anni con i quali il borgo diventa un covo di briganti */
   rifiuti: 3,
   finestra: 10,
+  /** gratitudine per abitante oltre la quale il borgo è riconoscente (e un covo torna un borgo onesto) */
+  riconoscente: 0.75,
+  /** peso che ogni covo aggiunge all'imprevisto dei briganti (da solo pesa 1: il 3,3% l'anno) */
+  briganti: 3,
+  /** grano che un covo ruba all'inizio di ogni anno: quota del granaio e del raccolto in vendita, e al più misure per abitante del borgo */
+  furto: { quota: 0.05, tetto: 3 },
+  /**
+   * l'assalto a un covo: briganti per abitante del borgo, e scontenti del feudo che vi si uniscono (quota dei servi); quota dei servi che marcia con la milizia; quanti nemici vale un
+   * soldato (come contro le orde); se la vittoria non è piena, probabilità che la banda almeno si disperda per un anno
+   */
+  assalto: { banda: 0.25, scontenti: 0.03, leva: 0.1, soldato: 3, mezza: 0.4 },
+  /** quota degli uomini in marcia che cade, secondo l'esito (i soldati cadono la metà) */
+  caduti: { vittoria: [0.05, 0.15], mezza: [0.15, 0.3], sconfitta: [0.3, 0.5] } as Record<EsitoCovo, [number, number]>,
+  /** peso dei profughi fra i fatti del reame: senza borghi in carestia, e per ciascun borgo in carestia (in media fa 1, come gli altri fatti) */
+  profughi: { base: 0.25, borgo: 0.75 },
+  /**
+   * i mercanti dei borghi amici (dove c'è il mercato delle merci): scudi in più l'unità, merce che comprano per
+   * abitante e merce che portano in vendita, per ogni merce e ogni anno
+   */
+  mercanti: { riconoscente: { extra: 1, compra: 0.2, porta: 10 }, devoto: { extra: 2, compra: 0.4, porta: 20 } },
 };
+
+/** vittoria: il covo è espugnato; mezza: la banda si disperde per un anno; sconfitta */
+export type EsitoCovo = 'vittoria' | 'mezza' | 'sconfitta';
 
 export type SceltaBorgo = 'vendi' | 'dona' | 'presta';
 
@@ -52,8 +79,21 @@ export interface Borgo {
   rifiuti: number[];
   /** grano prestato da rendere, e da che anno */
   prestito?: { qty: number; q: number };
-  /** anno in cui il borgo si è staccato dal feudo */
-  staccato?: number;
+  /** anno in cui il borgo è diventato un covo di briganti */
+  covo?: number;
+  /** anno dell'ultimo assalto al covo */
+  assalto?: number;
+  /** anno in cui la banda dispersa non ruba */
+  dispersi?: number;
+  /** merce che i suoi mercanti hanno già comprato nell'anno q */
+  comprato?: { q: number; merci: Record<string, number> };
+}
+
+/** Il covo è finito: il borgo torna onesto, e i vecchi rifiuti sono dimenticati. */
+export function pacificaBorgo(b: Borgo): void {
+  delete b.covo;
+  delete b.dispersi;
+  b.rifiuti = [];
 }
 
 /** La richiesta di un borgo nell'anno, con quello che gli è già stato dato. */
@@ -93,12 +133,12 @@ export function annataBorgo(b: Borgo, q: number, delFeudo: AnnataKind): AnnataKi
 /** Abitanti del borgo i nell'anno q. */
 export const abitantiBorgo = (i: number, q: number) => Math.round(BORGHI.abitanti[i % BORGHI.abitanti.length] * (1 + BORGHI.crescita) ** q);
 
-/** Le richieste dei borghi del signore nell'anno q (un borgo staccato non chiede più). */
+/** Le richieste dei borghi del signore nell'anno q (anche un covo di briganti ha fame). */
 export function richiesteBorghi(p: Player, q: number, delFeudo: AnnataKind): RichiestaBorgo[] {
   return (p.borghi ?? []).map((b, i) => {
     const annata = annataBorgo(b, q, delFeudo), abitanti = abitantiBorgo(i, q);
     const band = PRICE_BAND[annata], r = new Mulberry32(mix(b.seme, q, 0x9e37)).next();
-    return { annata, abitanti, misure: b.staccato === undefined ? Math.round(abitanti * BORGHI.chiesta[annata]) : 0, prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0 };
+    return { annata, abitanti, misure: Math.round(abitanti * BORGHI.chiesta[annata]), prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0 };
   });
 }
 
@@ -108,11 +148,11 @@ export const genteDalBorgo = (p: Player, qty: number, scelta: SceltaBorgo) => Ma
 /** Gratitudine con il tetto del borgo. */
 const conTetto = (v: number, abitanti: number) => Math.max(0, Math.min(v, abitanti * BORGHI.tetto));
 
-export interface EsitoBorgo { ok: true; scudi: number; gente: number }
+/** redento: il borgo era un covo di briganti, e non lo è più */
+export interface EsitoBorgo { ok: true; scudi: number; gente: number; redento?: boolean }
 
 /** Dà grano a un borgo che lo chiede: vendendolo, donandolo o prestandolo. */
 export function daiAlBorgo(p: Player, b: Borgo, r: RichiestaBorgo, scelta: SceltaBorgo, qty: number, q: number): EsitoBorgo | { ok: false; reason: string } {
-  if (b.staccato !== undefined) return { ok: false, reason: `${b.nome} non vuole più niente da voi` };
   if (qty <= 0 || !Number.isInteger(qty)) return { ok: false, reason: 'quantità non valida' };
   if (qty > r.misure - r.dato) return { ok: false, reason: `${b.nome} non chiede tanto grano` };
   if (qty > p.grano) return { ok: false, reason: 'non possedete tanto grano' };
@@ -124,7 +164,9 @@ export function daiAlBorgo(p: Player, b: Borgo, r: RichiestaBorgo, scelta: Scelt
   r.dato += qty;
   b.grazie = conTetto(b.grazie + qty * BORGHI.grazie[scelta], r.abitanti);
   if (scelta === 'presta') b.prestito = { qty: Math.round(qty * (1 + BORGHI.interesse)), q };
-  return { ok: true, scudi, gente };
+  if (b.covo === undefined || b.grazie < r.abitanti * BORGHI.riconoscente) return { ok: true, scudi, gente };
+  pacificaBorgo(b);
+  return { ok: true, scudi, gente, redento: true };
 }
 
 /** Che cosa succede all'inizio dell'anno, prima del mercato del grano. */
@@ -133,18 +175,30 @@ export interface InizioBorghi {
   resi: { borgo: number; qty: number }[];
   /** grano mandato in aiuto nella carestia del feudo, per borgo */
   aiuti: { borgo: number; qty: number }[];
+  /** grano rubato dai covi di briganti, per borgo */
+  furti?: { borgo: number; qty: number }[];
 }
 
 /**
  * Inizio dell'anno: la gratitudine si consuma, i prestiti tornano (se il borgo non è in carestia) e, se il feudo è
- * in carestia, i borghi riconoscenti che non lo sono mandano grano.
+ * in carestia, i borghi riconoscenti che non lo sono mandano grano. I covi rubano dai granai e dai campi (`campi`: il
+ * raccolto in vendita), in proporzione: così non basta tenere vuoto il granaio.
  */
-export function inizioBorghi(p: Player, rr: RichiestaBorgo[], q: number, delFeudo: AnnataKind): InizioBorghi {
+export function inizioBorghi(p: Player, rr: RichiestaBorgo[], q: number, delFeudo: AnnataKind, campi = { raccolto: 0 }): InizioBorghi {
   const out: InizioBorghi = { resi: [], aiuti: [] };
   (p.borghi ?? []).forEach((b, i) => {
     const r = rr[i];
     b.grazie = Math.floor(b.grazie * BORGHI.memoria);
-    if (b.staccato !== undefined) return;
+    if (b.covo !== undefined && b.dispersi !== q) {
+      const granaio = Math.max(0, p.grano), tutto = granaio + campi.raccolto;
+      const qty = INT(Math.min(tutto * BORGHI.furto.quota, r.abitanti * BORGHI.furto.tetto));
+      if (qty > 0) {
+        const dalGranaio = INT((qty * granaio) / tutto);
+        p.grano -= dalGranaio;
+        campi.raccolto -= qty - dalGranaio;
+        (out.furti ??= []).push({ borgo: i, qty });
+      }
+    }
     if (b.prestito && b.prestito.q < q && r.annata !== 'carestia') {
       p.grano += b.prestito.qty;
       out.resi.push({ borgo: i, qty: b.prestito.qty });
@@ -164,37 +218,111 @@ export function inizioBorghi(p: Player, rr: RichiestaBorgo[], q: number, delFeud
 
 /**
  * Fine del mercato del grano: un borgo in carestia che non ha avuto niente è un rifiuto. Con troppi rifiuti in
- * pochi anni il borgo si stacca. Ritorna i borghi rifiutati e quelli che si sono staccati.
+ * pochi anni il borgo diventa un covo di briganti. Ritorna i borghi rifiutati e i covi nuovi.
  */
-export function chiudiBorghi(p: Player, rr: RichiestaBorgo[], q: number): { rifiutati: number[]; staccati: number[] } {
-  const rifiutati: number[] = [], staccati: number[] = [];
+export function chiudiBorghi(p: Player, rr: RichiestaBorgo[], q: number): { rifiutati: number[]; covi: number[] } {
+  const rifiutati: number[] = [], covi: number[] = [];
   (p.borghi ?? []).forEach((b, i) => {
     const r = rr[i];
-    if (!r || b.staccato !== undefined || r.annata !== 'carestia' || r.misure <= 0 || r.dato > 0) return;
+    if (!r || r.annata !== 'carestia' || r.misure <= 0 || r.dato > 0) return;
     rifiutati.push(i);
     b.grazie = Math.max(0, b.grazie - r.misure * BORGHI.sgarbo);
     b.rifiuti = [...b.rifiuti.filter(x => x > q - BORGHI.finestra), q];
-    if (b.rifiuti.length >= BORGHI.rifiuti) {
-      b.staccato = q;
+    if (b.covo === undefined && b.rifiuti.length >= BORGHI.rifiuti) {
+      b.covo = q;
       delete b.prestito;
       b.grazie = 0;
-      staccati.push(i);
+      covi.push(i);
     }
   });
-  return { rifiutati, staccati };
+  return { rifiutati, covi };
 }
+
+// ---------------------------------------------------------------- assalto al covo
+
+/** Le forze davanti a un covo. */
+export interface ForzeCovo { briganti: number; servi: number; soldati: number; /** probabilità di vittoria piena */ chance: number }
+
+/** La milizia che marcia (un servo su dieci e i soldati del fortino) contro i briganti del borgo. */
+export function forzeCovo(p: Player, abitanti: number, soldati: number): ForzeCovo {
+  const a = BORGHI.assalto, briganti = Math.round(abitanti * a.banda + Math.max(0, p.servi) * a.scontenti), servi = INT(Math.max(0, p.servi) * a.leva);
+  return { briganti, servi, soldati, chance: winChance(servi * SERVO_VALUE + soldati * a.soldato, briganti) };
+}
+
+/** L'assalto: toglie i servi caduti e cambia il borgo; i soldati caduti li toglie l'espansione. Due numeri a sorte. */
+export function assaltaCovo(p: Player, b: Borgo, f: ForzeCovo, q: number, rnd: () => number): { esito: EsitoCovo; servi: number; soldati: number } {
+  const x = rnd(), esito: EsitoCovo = x < f.chance ? 'vittoria' : x < f.chance + (1 - f.chance) * BORGHI.assalto.mezza ? 'mezza' : 'sconfitta';
+  const [min, max] = BORGHI.caduti[esito], quota = min + (max - min) * rnd();
+  const servi = INT(f.servi * quota), soldati = INT((f.soldati * quota) / 2);
+  p.servi -= servi;
+  b.assalto = q;
+  if (esito === 'vittoria') pacificaBorgo(b);
+  else if (esito === 'mezza') b.dispersi = q + 1;
+  return { esito, servi, soldati };
+}
+
+// ---------------------------------------------------------------- profughi e briganti
+
+/** Uno dei nomi, sempre lo stesso per quel signore in quell'anno. */
+const unoDi = (nomi: string[], p: Player, q: number) => (nomi.length ? nomi[mix(p.borghi?.[0]?.seme ?? 0, q, 0x70f) % nomi.length] : undefined);
+
+/** Il borgo in carestia da cui vengono i profughi (nessuno: vengono da lontano). */
+export const borgoDeiProfughi = (p: Player, rr: RichiestaBorgo[], q: number) =>
+  unoDi((p.borghi ?? []).filter((_, i) => rr[i]?.annata === 'carestia').map(b => b.nome), p, q);
+
+/** Peso dei profughi fra i fatti del reame. */
+export const pesoProfughi = (rr: RichiestaBorgo[]) => BORGHI.profughi.base + BORGHI.profughi.borgo * rr.filter(r => r.annata === 'carestia').length;
+
+const covi = (p: Player) => (p.borghi ?? []).filter(b => b.covo !== undefined);
+
+/** Il covo da cui vengono i briganti (nessuno: una banda qualsiasi). */
+export const covoDeiBriganti = (p: Player, q: number) => unoDi(covi(p).map(b => b.nome), p, q);
+
+/** Peso che i covi aggiungono all'imprevisto dei briganti. */
+export const pesoCovi = (p: Player) => BORGHI.briganti * covi(p).length;
 
 /** Come vi guarda il borgo, a parole (il numero resta nascosto). */
-export function animoBorgo(b: Borgo, abitanti: number): 'ostile' | 'freddo' | 'riconoscente' | 'devoto' {
-  if (b.staccato !== undefined) return 'ostile';
+export function animoBorgo(b: Borgo, abitanti: number): 'covo' | 'freddo' | 'riconoscente' | 'devoto' {
+  if (b.covo !== undefined) return 'covo';
   const x = abitanti > 0 ? b.grazie / abitanti : 0;
-  return x >= 3 ? 'devoto' : x >= 0.75 ? 'riconoscente' : 'freddo';
+  return x >= 3 ? 'devoto' : x >= BORGHI.riconoscente ? 'riconoscente' : 'freddo';
 }
 
-/** Voce del saldo dei cittadini: da −1 (borghi staccati) a +1 (borghi devoti). */
+// ---------------------------------------------------------------- i mercanti dei borghi
+
+/** Un mercante che viene da un borgo amico: paga `extra` scudi in più degli altri, per `resta` unità ancora. */
+export interface MercanteBorgo { nome: string; borgo: Borgo; extra: number; resta: number; porta: number }
+
+/** I mercanti dei borghi amici per una merce, da chi paga meglio: più il borgo vi è grato, più pagano, comprano e portano. */
+export function mercantiBorghi(p: Player, q: number, merce: string): MercanteBorgo[] {
+  if (p.caduto !== undefined) return [];
+  return (p.borghi ?? []).flatMap((borgo, i) => {
+    const abitanti = abitantiBorgo(i, q), animo = animoBorgo(borgo, abitanti);
+    if (animo !== 'riconoscente' && animo !== 'devoto') return [];
+    const m = BORGHI.mercanti[animo], gia = borgo.comprato?.q === q ? borgo.comprato.merci[merce] ?? 0 : 0;
+    return [{ nome: borgo.nome, borgo, extra: m.extra, resta: Math.max(0, Math.round(abitanti * m.compra) - gia), porta: m.porta }];
+  }).sort((a, b) => b.extra - a.extra);
+}
+
+/** Vende `qty` unità prima ai mercanti dei borghi: ritorna gli scudi in più del prezzo comune, e quante ne hanno prese. */
+export function vendiAiBorghi(p: Player, q: number, merce: string, qty: number): { extra: number; qty: number } {
+  const out = { extra: 0, qty: 0 };
+  for (const m of mercantiBorghi(p, q, merce)) {
+    const k = Math.min(m.resta, qty - out.qty);
+    if (k <= 0) continue;
+    if (m.borgo.comprato?.q !== q) m.borgo.comprato = { q, merci: {} };
+    const merci = m.borgo.comprato!.merci;
+    merci[merce] = (merci[merce] ?? 0) + k;
+    out.extra += k * m.extra;
+    out.qty += k;
+  }
+  return out;
+}
+
+/** Voce del saldo dei cittadini: da −1 (covi di briganti) a +1 (borghi devoti). */
 export function voceBorghi(p: Player, rr: RichiestaBorgo[]): { voce: string; punti: number; peso: number } | null {
   const bb = p.borghi;
   if (!bb?.length) return null;
-  const punti = bb.reduce((a, b, i) => a + (b.staccato !== undefined ? -1 : Math.min(1, (rr[i]?.abitanti ? b.grazie / rr[i].abitanti : 0) / 3)), 0) / bb.length;
+  const punti = bb.reduce((a, b, i) => a + (b.covo !== undefined ? -1 : Math.min(1, (rr[i]?.abitanti ? b.grazie / rr[i].abitanti : 0) / 3)), 0) / bb.length;
   return { voce: 'i borghi vicini', punti: Math.round(punti * 100) / 100, peso: 1 };
 }

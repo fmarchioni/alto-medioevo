@@ -14,6 +14,7 @@
  * sequenza RND del motore non cambia.
  */
 import { PRICE_BAND } from './annate';
+import { pesoProfughi } from './borghi';
 import { INT } from './economy';
 import { fattoKey, inPausa } from './ricorrenza';
 import { grainPrices } from './gabelle';
@@ -135,7 +136,9 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   const pausa = (id: FattoId) => !!st.options.ricorrenza && inPausa(ps[who], fattoKey(id), st.q);
   // il re d'Italia (Dinastia) non riceve la visita del re: il re è lui
   const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who);
-  const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 :id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));
+  // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
+  const borghi = who === st.current ? st.scalars.borghi : undefined;
+  const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(borghi) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));
   const total = w.reduce((a, b) => a + b, 0);
   let x = r.next() * total;
   f.rng = r.getState()[0];
@@ -186,6 +189,8 @@ export const pilgrimIncome = (p: Player) => (hasEffetto(p, 'reliquia') ? INT(p.s
 export interface FattoOutcome {
   id: FattoId;
   option?: string;
+  /** il borgo vicino da cui vengono i profughi */
+  da?: string;
   scudi: number;
   servi: number;
   grano: number;

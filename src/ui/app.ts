@@ -61,7 +61,7 @@ import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, tit
 import { comicText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, presets, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
-import { borghiQuestion, borgoReaction } from './borghi';
+import { borghiQuestion, borgoReaction, coviNuovi, covoNotice } from './borghi';
 import type { SceltaBorgo } from '../domain/borghi';
 import { bottegheBar } from './botteghe-bar';
 
@@ -271,7 +271,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const ph = g?.state.phase;
     if (g && ph?.kind === 'evento') {
       const key = `${turnKey(g)}-${ph.eventId}`;
-      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi) };
+      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo) };
       if (ph.outcome?.choice && !ph.faction && !ui.comic.outcome) ui.comic.outcome = outcomeText(ph.outcome, g.player);
       // attacco di una fazione: dopo la scelta la vignetta racconta l'esito, non più l'arrivo
       if (ph.faction && ph.outcome && !ph.awaitingChoice && !ui.comic.outcome) ui.comic.outcome = factionOutcomeText(ph.outcome, g.player);
@@ -864,7 +864,16 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'borgo': {
         const i = Number(btn.dataset.i), scelta = btn.dataset.scelta as SceltaBorgo, qty = num(`borgo-${i}`);
         const r = g!.borgo(i, scelta, qty), nome = g!.player.borghi?.[i]?.nome ?? '';
-        ui.trade.advisor = r.ok ? borgoReaction(nome, scelta, qty, r.scudi ?? 0, r.gente ?? 0) : refusal(r.reason, g!.player);
+        ui.trade.advisor = r.ok ? borgoReaction(nome, scelta, qty, r.scudi ?? 0, r.gente ?? 0, r.redento) : refusal(r.reason, g!.player);
+        return render();
+      }
+      case 'covo': {
+        const i = Number(btn.dataset.i), nome = g!.player.borghi?.[i]?.nome ?? '', r = g!.assaltaCovo(i);
+        if (r.ok && r.esito) {
+          ui.notice = covoNotice(nome, r.esito, r.servi ?? 0, r.soldati ?? 0);
+          suonaEffetto('spade');
+          ui.trade.advisor = borghiQuestion(g!);
+        } else if (!r.ok) ui.trade.advisor = refusal(r.reason, g!.player);
         return render();
       }
       case 'tradeBack':
@@ -1289,8 +1298,8 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
               <span class="card-title">${t.label}</span><span class="card-sub">${o.ok ? t.sub : 'non ve lo potete permettere'}</span></button>`;
           }).join('')}</div>`
         : '';
-      body = ph.awaitingChoice ? `${fattoScene(ph.id)}${cards}`
-        : inComic(fattoScene(ph.id), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', fattoCaption(ph.outcome!, p));
+      body = ph.awaitingChoice ? `${fattoScene(ph.id, ph.da)}${cards}`
+        : inComic(fattoScene(ph.id, ph.da), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', fattoCaption(ph.outcome!, p));
       break;
     }
     case 'commercio': {
@@ -1298,7 +1307,8 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       if (exp && ext.panel) body = exp.view.panel(g, ext);
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
-        body = `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
+        // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
+        body = trade.mode === 'borghi' ? `<h2>I borghi vicini</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
       }
       break;
     }
@@ -1314,7 +1324,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         ${sc.natiMorti === 0 ? '' : `<img class="esito-grano" src="${miniatureUrl(sc.natiMorti > 0 ? 'nascita' : 'peste')}" alt="miniatura: ${sc.natiMorti > 0 ? 'le culle piene' : 'i morti di fame'}">`}
         <p class="big">${sc.natiMorti >= 0 ? 'Sono nati' : 'Sono morti'} ${fmt(Math.abs(sc.natiMorti))} servi.</p>
         ${sc.sprecato ? `<p class="warn">Il popolo era sazio: ${fmt(sc.sprecato)} misure non sono servite a niente.</p>` : ''}
-        ${renderFeedingOutcome(trade.advisor)}`;
+        ${coviNuovi(g)}${renderFeedingOutcome(trade.advisor)}`;
       break;
     case 'evento': {
       const ev = EVENTS.find(e => e.id === ph.eventId)!;
@@ -1407,7 +1417,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, imprevisti, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna
     casataOpen || ph.kind === 'rendite' || ph.kind === 'evento' || ph.kind === 'fatto' || ph.kind === 'impresa' || ph.kind === 'successione'
-      || (!!exp && !!ext.panel) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
+      || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && trade.mode === 'borghi') || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
     casataOpen);
   return `
   <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(p)}</span>

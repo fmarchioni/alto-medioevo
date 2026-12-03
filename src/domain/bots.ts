@@ -106,8 +106,11 @@ function merchantTrade(c: Ctx, level: BotLevel, buy: (q: number) => void, sell: 
   return Math.min(p.grano, need);
 }
 
+/** Probabilità di vittoria da cui un signore del computer assale un covo di briganti. */
+const COVO_PRUDENZA = 0.6;
+
 /** Misure che i borghi chiedono ancora quest'anno. */
-const domandaBorghi = (g: Game) => (g.state.scalars.borghi ?? []).reduce((a, r, i) => a + (g.player.borghi?.[i]?.staccato === undefined ? Math.max(0, r.misure - r.dato) : 0), 0);
+const domandaBorghi = (g: Game) => (g.state.scalars.borghi ?? []).reduce((a, r) => a + Math.max(0, r.misure - r.dato), 0);
 
 /**
  * I borghi vicini: il grano per il popolo fino a una volta e mezza la domanda viene prima, poi i borghi (comprando il
@@ -119,9 +122,15 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
   const { g, rnd, log } = c;
   const p = g.player, sc = g.state.scalars;
   const prima = Math.min(feed, Math.ceil(sc.domanda * SAZIETA.piena));
+  // un covo di briganti si assale quando la vittoria è probabile (il facile li lascia fare)
+  if (level !== 'facile') (p.borghi ?? []).forEach((b, i) => {
+    if ((g.covo(i)?.chance ?? 0) < COVO_PRUDENZA) return;
+    const e = g.assaltaCovo(i);
+    if (e.ok) log.push(`assalta i briganti di ${b.nome}: ${e.esito}`);
+  });
   (sc.borghi ?? []).forEach((r, i) => {
     const b = p.borghi?.[i];
-    if (!b || b.staccato !== undefined) return;
+    if (!b) return;
     let want = r.misure - r.dato;
     if (want <= 0) return;
     if (level === 'facile') want = rnd() < 0.4 ? 0 : Math.floor(want * rnd());
@@ -134,7 +143,7 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
     let scelta: SceltaBorgo = 'vendi';
     if (level === 'facile') scelta = (['vendi', 'dona', 'presta'] as const)[Math.floor(rnd() * 3)];
     else if (p.strategia === 'mercante' && p.granai !== undefined) scelta = 'vendi';
-    else if (level === 'difficile') scelta = r.annata === 'carestia' && b.grazie < r.abitanti ? 'dona' : 'vendi';
+    else if (level === 'difficile') scelta = (r.annata === 'carestia' || b.covo !== undefined) && b.grazie < r.abitanti ? 'dona' : 'vendi';
     else if (r.annata === 'carestia' && rnd() < 0.3) scelta = rnd() < 0.5 && !b.prestito ? 'presta' : 'dona';
     if (scelta === 'presta' && b.prestito) scelta = 'vendi';
     const e = g.borgo(i, scelta, qty);

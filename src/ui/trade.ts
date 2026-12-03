@@ -182,11 +182,11 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
       <div class="action-cards trade-menu">
         ${card('buy', 'Comprare grano', `${sc.prezzo} scudi ogni mille`)}
         ${card('sell', 'Vendere grano', sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
-        ${borghiCard(g)}
         ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
+        ${borghiCard(g)}
       </div>${ext}`;
   }
-  if (t.mode === 'borghi') return `${advisorBox(t.advisor)}${renderBorghi(g, '')}`;
+  if (t.mode === 'borghi') return renderBorghi(g, t.advisor);
   const mode = t.mode;
   const max = maxQty(mode, p, sc);
   const qty = Math.min(t.qty, max);

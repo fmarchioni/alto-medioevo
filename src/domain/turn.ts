@@ -4,7 +4,7 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { chiudiBorghi, creaBorghi, daiAlBorgo, inizioBorghi, richiesteBorghi, voceBorghi, type SceltaBorgo } from './borghi';
+import { assaltaCovo, borgoDeiProfughi, chiudiBorghi, covoDeiBriganti, creaBorghi, daiAlBorgo, forzeCovo, inizioBorghi, pesoCovi, richiesteBorghi, voceBorghi, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, INT, type RateKind, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -17,7 +17,7 @@ import {
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { applyFixedEvent, ATTACK, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, type RandomEvent } from './events';
+import { applyFixedEvent, ATTACK, BRIGANTI, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, winChance, type Defense, type FactionOption,
@@ -756,7 +756,8 @@ export class Game {
     if (!id) return;
     if (st.options.ricorrenza) segnaRicorrenza(p, fattoKey(id), st.q);
     if (fattoOptions(p, id).length) {
-      st.phase = { kind: 'fatto', id, awaitingChoice: true };
+      const da = id === 'immigrati' ? borgoDeiProfughi(p, st.scalars.borghi ?? [], st.q) : undefined;
+      st.phase = { kind: 'fatto', id, awaitingChoice: true, ...(da ? { da } : {}) };
     } else {
       const outcome = resolveFatto(p, st.scalars, id, undefined, st.q, () => fattiRandom(f), this.luckCap());
       if (outcome.annata && st.annate) setAnnata(st.annate, st.current, st.q, outcome.annata);
@@ -781,6 +782,7 @@ export class Game {
     if (!c.ok) return { ok: false, reason: 'scelta non possibile ora' };
     const f = this.state.fatti!;
     const outcome = resolveFatto(this.player, this.state.scalars, ph.id, option, this.state.q, () => fattiRandom(f), this.luckCap());
+    if (ph.da) outcome.da = ph.da;
     this.record({ t: 'fatto', o: outcome });
     this.log(`fatto del reame: ${ph.id} (${option})`);
     this.state.phase = { ...ph, awaitingChoice: false, outcome };
@@ -844,33 +846,55 @@ export class Game {
     p.borghi ??= creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
     const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
     sc.borghi = rr;
-    const ini = inizioBorghi(p, rr, st.q, delFeudo);
-    if (ini.resi.length || ini.aiuti.length) {
+    const ini = inizioBorghi(p, rr, st.q, delFeudo, sc);
+    if (ini.resi.length || ini.aiuti.length || ini.furti) {
       sc.borghiInizio = ini;
       const nome = (i: number) => p.borghi![i].nome;
-      this.record({ t: 'borghi', resi: ini.resi.map(x => ({ nome: nome(x.borgo), qty: x.qty })), aiuti: ini.aiuti.map(x => ({ nome: nome(x.borgo), qty: x.qty })) });
+      this.record({ t: 'borghi', resi: ini.resi.map(x => ({ nome: nome(x.borgo), qty: x.qty })), aiuti: ini.aiuti.map(x => ({ nome: nome(x.borgo), qty: x.qty })), ...(ini.furti ? { furti: ini.furti.map(x => ({ nome: nome(x.borgo), qty: x.qty })) } : {}) });
     }
   }
 
   /** Dà grano al borgo i: vendendolo, donandolo o prestandolo. */
-  borgo(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number } {
+  borgo(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number; redento?: boolean } {
     this.expect('commercio');
     const p = this.player, b = p.borghi?.[i], r = this.state.scalars.borghi?.[i];
     if (!b || !r) return { ok: false, reason: 'non c\'è un borgo così' };
     const e = daiAlBorgo(p, b, r, scelta, qty, this.state.q);
     if (!e.ok) return e;
+    if (e.redento) this.rules?.onCovo?.(this, b.nome, 0, true);
     this.log(`${scelta} ${qty} grano a ${b.nome}: ${e.gente} servi`);
     this.record({ t: 'borgo', nome: b.nome, scelta, qty, scudi: Math.round(e.scudi), gente: e.gente });
     this.sync();
     return e;
   }
 
+  /** Le forze davanti al covo del borgo i (null: non è un covo, o quest'anno è già stato assalito). */
+  covo(i: number): ForzeCovo | null {
+    const b = this.player.borghi?.[i], r = this.state.scalars.borghi?.[i];
+    if (!b || !r || b.covo === undefined || b.assalto === this.state.q) return null;
+    return forzeCovo(this.player, r.abitanti, this.levaSoldati());
+  }
+
+  /** La milizia assale il covo del borgo i (una volta l'anno). */
+  assaltaCovo(i: number): ActionResult & { esito?: EsitoCovo; servi?: number; soldati?: number } {
+    this.expect('commercio');
+    const f = this.covo(i);
+    if (!f) return { ok: false, reason: 'quest\'anno non si può assalire' };
+    if (f.servi + f.soldati <= 0) return { ok: false, reason: 'non avete uomini da mandare' };
+    const b = this.player.borghi![i], e = assaltaCovo(this.player, b, f, this.state.q, () => this.rng.next());
+    this.rules?.onCovo?.(this, b.nome, e.soldati, e.esito === 'vittoria');
+    this.log(`assalta il covo di ${b.nome}: ${e.esito}, ${e.servi + e.soldati} caduti`);
+    this.record({ t: 'covo', nome: b.nome, ...e });
+    this.sync();
+    return { ok: true, ...e };
+  }
+
   /** Chiuso il mercato del grano: i borghi in carestia rimasti senza niente se lo ricordano. */
   private closeBorghi(): void {
     const p = this.player, rr = this.state.scalars.borghi;
     if (!rr || !p.borghi) return;
-    const { rifiutati, staccati } = chiudiBorghi(p, rr, this.state.q);
-    if (rifiutati.length) this.record({ t: 'borghi', rifiutati: rifiutati.map(i => p.borghi![i].nome), ...(staccati.length ? { staccati: staccati.map(i => p.borghi![i].nome) } : {}) });
+    const { rifiutati, covi } = chiudiBorghi(p, rr, this.state.q);
+    if (rifiutati.length) this.record({ t: 'borghi', rifiutati: rifiutati.map(i => p.borghi![i].nome), ...(covi.length ? { covi: covi.map(i => p.borghi![i].nome) } : {}) });
   }
 
   // ---------- commercio (righe 420-690)
@@ -978,7 +1002,7 @@ export class Game {
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
     const pausa = (e: RandomEvent) => ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q);
     let ev = this.state.options.mazzo
-      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
+      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
       : rollEvent(this.rng, this.state.options, riot, attack, impresa, fuga);
     this.sync();
     // senza mazzo la casella resta vuota (il numero di RND non cambia)
@@ -1013,7 +1037,8 @@ export class Game {
       return;
     }
     if (ev.effect.kind === 'scelta') {
-      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true };
+      const covo = ev.id === BRIGANTI ? covoDeiBriganti(p, q) : undefined;
+      this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true, ...(covo ? { covo } : {}) };
     } else {
       const outcome = applyFixedEvent(this.player, ev);
       if (ev.id === RIOT_EVENT) this.pericolo(this.state.current, 'rivolta', RISCHIO_RIVOLTA);
@@ -1138,7 +1163,7 @@ export class Game {
     this.rules?.onEvent?.(this, ph.eventId, outcome);
     this.tame(outcome);
     this.log(`evento: ${EVENTS.find(e => e.id === ph.eventId)!.title} (${choice})`);
-    this.record({ t: 'event', id: ph.eventId, scudi: outcome.scudi, servi: outcome.servi, choice });
+    this.record({ t: 'event', id: ph.eventId, scudi: outcome.scudi, servi: outcome.servi, choice, ...(ph.covo ? { covo: ph.covo } : {}) });
     this.state.phase = { ...ph, awaitingChoice: false, outcome };
   }
 

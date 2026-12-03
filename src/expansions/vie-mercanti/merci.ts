@@ -11,9 +11,12 @@
  * - Al mercato i mercanti di passaggio anche vendono: poca merce, al più
  *   FORESTIERI_MAX unità l'anno per merce, qualche scudo più cara di quanto la
  *   pagano; si paga e si riceve subito. Con la Dinastia, quando c'è un re, costano di più.
+ * - Con i borghi vicini, alcuni vengono dai borghi riconoscenti: pagano di più,
+ *   per una quantità limitata, e portano altra merce da vendere.
  * - Il fondaco fra signori non c'è più (1.17.0): i banchi e le carovane dei
  *   salvataggi vecchi si chiudono da soli (sellUnsold, settleCaravans).
  */
+import { mercantiBorghi, vendiAiBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { livelloMid, livelloOf, umoreOf, workFactor } from '../../domain/gabelle';
 import { ACRI_PER_ACQUISTO, COSTS } from '../../domain/investments';
@@ -120,10 +123,11 @@ export function passingOffer(q: number, re = false): Record<Merce, { qty: number
   return { vino: one('vino'), manufatti: one('manufatti') };
 }
 
-/** Quanta merce i mercanti di passaggio vendono ancora quest'anno al signore i. */
+/** Quanta merce i mercanti di passaggio (e quelli dei borghi amici) vendono ancora quest'anno al signore i. */
 export function passingLeft(g: Game, st: MerciState, i: number, good: Merce): number {
   const a = st.acquisti?.[i], q = g.state.q;
-  return Math.max(0, passingOffer(q)[good].qty - (a?.q === q ? a[good] : 0));
+  const borghi = mercantiBorghi(g.state.players[i], q, good).reduce((s, m) => s + m.porta, 0);
+  return Math.max(0, passingOffer(q)[good].qty + borghi - (a?.q === q ? a[good] : 0));
 }
 
 /** Compra dai mercanti di passaggio: si paga e si riceve subito. */
@@ -205,16 +209,16 @@ export function plantVineyard(g: Game, c: Cantina): ActionResult {
   return { ok: true };
 }
 
-/** Vende ai mercanti di passaggio: pagano subito, al prezzo dell'anno. */
-export function sellToPassing(g: Game, c: Cantina, good: Merce, qty: number): ActionResult & { gain?: number } {
+/** Vende ai mercanti di passaggio: pagano subito, al prezzo dell'anno; quelli dei borghi amici, che si servono per primi, di più. */
+export function sellToPassing(g: Game, c: Cantina, good: Merce, qty: number): ActionResult & { gain?: number; borghi?: number } {
   const k = g.state.phase.kind;
   if (k !== 'signori' && k !== 'investimenti') return { ok: false, reason: 'si vende fra signori o nei dispendimenti' };
   if (!isCount(qty)) return { ok: false, reason: 'quantità non valida' };
   if (qty > c[good]) return { ok: false, reason: `non avete tante ${UNITA[good][1]}` };
-  const gain = qty * passingPrices(g.state.q)[good];
+  const b = vendiAiBorghi(g.player, g.state.q, good, qty), gain = qty * passingPrices(g.state.q)[good] + b.extra;
   c[good] -= qty;
   g.player.scudi += gain;
-  return { ok: true, gain };
+  return { ok: true, gain, ...(b.qty ? { borghi: b.qty } : {}) };
 }
 
 // ---------------------------------------------------------------- mercato e vecchio fondaco
