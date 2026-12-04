@@ -6,6 +6,7 @@
 import {
   BOTTINO_MAX, BOTTINO_MIN, cartaInMano, COMPLICE_ANNI, COMPLICE_CHANCE, IMPRESA_SUCCESSO, MULTA_FATTORE, multa, scadenza, silenzioDal, type EsitoImpresa, type ImpresaId,
 } from '../domain/imprese';
+import { pesteCitta } from '../domain/borghi';
 import type { Game } from '../domain/turn';
 import type { Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -97,7 +98,7 @@ export function impreseAside(g: Game): string {
         <li>per ${COMPLICE_ANNI} anni, ogni anno ${pct(COMPLICE_CHANCE)} che ${t.accomplice} parli: pagate il ${MULTA_FATTORE === 2 ? 'doppio' : `${MULTA_FATTORE} volte il`} guadagno, o finite in ceppi</li>
       </ul>
       <p class="impresa-due">Si può tentare fino all'anno ${year(scadenza(i))}${q === scadenza(i) ? ': è l\'ultimo!' : '.'}</p>
-      <button data-act="impresa" ${ok ? 'class="primary"' : 'disabled title="si tenta nella Delibera o nei dispendimenti"'}>Tenta l'impresa</button>
+      <button data-act="impresa" ${ok ? 'class="primary"' : 'disabled title="si tenta nella Delibera o nei dispendimenti"'}>${pesteCitta(p, q) ? "C'è la peste: porte chiuse" : "Tenta l'impresa"}</button>
     </div>`;
   } else if (i?.usata !== undefined) {
     const t = CARTE[i.id];

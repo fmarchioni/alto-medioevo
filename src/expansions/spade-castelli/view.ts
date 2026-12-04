@@ -21,7 +21,7 @@ import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
   awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, driveBrigands,
-  LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_COST, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
+  costoMura, LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
   answerTreaty, feud, proposeTreaty, reparation, RIPARAZIONE_MIN, TRATTATO_MAX, TRATTATO_MIN, treatiesOf, treatyBlock, treatyOf, treatyOfferBetween, treatyOffersBy, treatyOffersTo, hasSpy, hireSpy, knownSoldiers, spyUntil, ss, WALL_EVENT_SHIELD, WAR_MIN, type Dispatch, type SpadeState, type WarGoal, type WarResult,
 } from './rules';
@@ -391,6 +391,14 @@ function dispatchItem(d: Dispatch, st: GameState): ScrollItem {
   if (d.k === 'truce') return d.siege
     ? { title: 'Tregua di Dio', from: "dal campo dell'assedio", body: `${who(st.players[d.by])} ha invocato la tregua di Dio: quest'anno il vostro assedio non ha dato l'assalto, ma nel campo la malattia continua. Si tornerà all'assalto l'anno prossimo.` }
     : { title: 'Tregua di Dio', from: 'dalla marcia', body: `${who(st.players[d.by])} ha invocato la tregua di Dio: il vostro esercito si è fermato e darà battaglia alla fine dell'anno prossimo.` };
+  if (d.k === 'peste') {
+    const mio = d.di === st.current, chi = mio ? 'Il vostro esercito' : `L'esercito di ${who(st.players[d.di])}`;
+    const dove = d.a === st.current ? 'la vostra città' : `la città di ${who(st.players[d.a])}`;
+    return {
+      title: 'In fuga dalla peste', from: d.siege ? "dal campo dell'assedio" : 'dalla marcia',
+      body: `${chi} ha trovato la peste: ${dove} è appestata, e ${d.siege ? "l'assedio è tolto" : "non c'è stata battaglia"}. ${plural(d.n, 'uomo torna', 'uomini tornano')} indietro; ${d.lost === 1 ? 'uno è morto' : `${n(d.lost)} sono morti`} per strada.`,
+    };
+  }
   if (d.k === 'lifted') return { title: "L'assedio è finito", from: 'dalle mura', body: `${who(st.players[d.by])} non vi assedia più: il suo esercito se ne va.` };
   if (d.k === 'treatyAnswer') {
     const P = who(st.players[d.by]), gift = d.dono ? ` Il dono di ${n(d.dono)} scudi torna nelle vostre casse.` : '';
@@ -445,7 +453,7 @@ function muraPanel(g: Game, st: SpadeState): string {
       <li>Contro Longobardi e briganti le perdite di pugna e riscatto calano del ${Math.round(Math.min(1, WALL_EVENT_SHIELD * m) * 100)}%${m < MURA_MAX ? ` (${Math.round(Math.min(1, WALL_EVENT_SHIELD * (m + 1)) * 100)}% con un'altra cerchia)` : ''}.</li>
       <li>Le mura <b>non contano</b> per il rango: sono denaro speso per difendersi.</li>
     </ul>
-    <div class="btns"><button data-act="ext" data-op="wall" ${tot >= MURA_MAX ? 'disabled' : ''}>Innalza una cerchia (${n(MURA_COST)} scudi)</button></div>`;
+    <div class="btns"><button data-act="ext" data-op="wall" ${tot >= MURA_MAX ? 'disabled' : ''}>Innalza una cerchia (${n(costoMura(g.player))} scudi)</button></div>`;
 }
 
 const TORRE_WHEN = ['', 'solo al momento della guerra, alla fine dell\'anno, e solo per l\'assalto di quell\'anno: c\'è tempo appena per qualche recluta', 'già nei dispendimenti, quando si costruisce, e si vedono anche gli eserciti che arriveranno l\'anno dopo dai feudi lontani', 'all\'inizio dell\'anno, prima di spendere per il grano'];
@@ -825,7 +833,7 @@ export const view: ExpansionView = {
     const st = ss(g), me = g.state.current;
     const k = (name: string) => Math.max(0, field(name) || 0);
     switch (op) {
-      case 'wall': return MURA_COST;
+      case 'wall': return costoMura(g.player);
       case 'tower': return torriOf(st, me) < TORRI_MAX ? TORRE_COST[torriOf(st, me)] : 0;
       case 'recruit': return k('recruit-n') * RECRUIT_COST;
       case 'catapults': return k('catapult-n') * CATAPULT_COST;
@@ -1265,6 +1273,7 @@ export const view: ExpansionView = {
       case 'catapults': return 'Fece costruire macchine d\'assedio.';
       case 'reinforce': return `Mandò rinforzi all'assedio di ${P(d.target)}.`;
       case 'march': return `Mise in marcia l'esercito contro ${P(d.target)}${d.goal ? ', per distruggerlo' : ''}.`;
+      case 'pesteRitorno': return `Il suo esercito trovò la peste a ${P(d.target)} e tornò indietro: ${n(d.lost)} uomini morirono per strada.`;
       case 'lift': return `Tolse l'assedio a ${P(d.target)}.`;
       case 'peace': return `Comprò la pace da ${P(d.attacker)} per ${n(d.scudi)} scudi.`;
       case 'peaceOffer': return null;

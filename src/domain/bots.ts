@@ -26,7 +26,8 @@ import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
 import { SAZIETA } from './sazieta';
-import type { SceltaBorgo } from './borghi';
+import { botPeste, NOMI_PESTE } from './dialoghi';
+import { costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
 
@@ -156,6 +157,11 @@ function trade(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
   const p = g.player, sc = g.state.scalars;
   const ext = { g, level, rnd, log };
+  const dialogo = g.dialogo();
+  if (dialogo) {
+    const id = botPeste(p, g.state.q, dialogo, level === 'facile', rnd);
+    if (g.rispondi(id).ok) log.push(`contro la peste: ${NOMI_PESTE[id]}`);
+  }
   g.rules?.botBeforeTrade?.(ext);
   // grano oltre il quale la macina rende meno (solo con le espansioni che la limitano)
   const rule = g.macinaRule();
@@ -546,6 +552,8 @@ function invest(c: Ctx, level: BotLevel): void {
   };
   const kinds: InvestmentKind[] = ['terre', 'mercato', 'opificio', 'palazzo'];
   const reale = !!g.state.options.palazzoReale;
+  // la peste nei borghi: il lazzaretto, prima che arrivi in città (il facile non ci pensa)
+  if (level !== 'facile' && puoLazzaretto(p, g.state.q).ok && p.scudi - costoLazzaretto(p) >= owed + 500 && g.buildLazzaretto().ok) log.push('costruisce il lazzaretto');
   // le ere: l'opera dell'era apre botteghe nuove e il rango; la si costruisce appena si può (il facile a caso)
   const opera = prossimaOpera(p);
   if (opera && puoCostruireOpera(p).ok && p.scudi - opera.scudi >= owed + 500 && (level !== 'facile' || rnd() < 0.5) && g.buildOpera().ok) {

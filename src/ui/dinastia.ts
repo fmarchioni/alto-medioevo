@@ -51,10 +51,11 @@ const MORTE: Record<CausaMorte, (g: Gender) => string> = {
   battaglia: () => 'è morto per le ferite riportate in battaglia',
   rivolta: () => 'è caduto negli scontri della rivolta',
   congiura: () => 'è stato avvelenato in una congiura di palazzo: il popolo scontento ha trovato chi armasse la mano',
+  peste: () => 'è stato portato via dalla peste',
   faida: () => "è morto all'improvviso, in strane circostanze",
 };
 /** "è stato" → "è stata" per una signora */
-const morte = (c: CausaMorte, g: Gender) => (g === 1 ? MORTE[c](g) : MORTE[c](g).replace(/stato/g, 'stata').replace(/morto/g, 'morta').replace(/caduto/g, 'caduta'));
+const morte = (c: CausaMorte, g: Gender) => (g === 1 ? MORTE[c](g) : MORTE[c](g).replace(/stato/g, 'stata').replace(/portato/g, 'portata').replace(/avvelenato/g, 'avvelenata').replace(/morto/g, 'morta').replace(/caduto/g, 'caduta'));
 
 function ereditaText(s: Successione): string {
   const e = s.eredita;
@@ -189,7 +190,7 @@ function famiglia(g: Game): string {
   return `<div><dt>Consorte</dt><dd>${cons}</dd></div><div><dt>Figli</dt><dd>${fig}</dd></div>`;
 }
 
-const CAUSA_BREVE: Record<CausaMorte, string> = { vecchiaia: 'vecchiaia', malattia: 'malattia', battaglia: 'battaglia', rivolta: 'rivolta', congiura: 'congiura', faida: 'morte sospetta' };
+const CAUSA_BREVE: Record<CausaMorte, string> = { vecchiaia: 'vecchiaia', malattia: 'malattia', battaglia: 'battaglia', rivolta: 'rivolta', congiura: 'congiura', faida: 'morte sospetta', peste: 'peste' };
 
 function albero(d: DinastiaState, i: number, p: Player): string {
   return d.casate[i].generazioni.map((x, k, all) => {
@@ -230,7 +231,7 @@ export function dinastiaSentences(facts: ChronicleFact[], p: Player, players: Pl
       const dote = f.dote ? (f.dote > 0 ? `, con una dote di ${fmt(f.dote)} scudi` : `, pagando una dote di ${fmt(-f.dote)} scudi`) : '';
       switch (f.k) {
         case 'nascita': out.push(`Nacque ${f.gender === 1 ? 'un figlio' : 'una figlia'}, che fu chiamat${f.gender === 1 ? 'o' : 'a'} ${esc(f.chi)}.`); break;
-        case 'lutto': out.push(`La casa fu in lutto: morì ${f.rel === 'consorte' ? 'il consorte' : f.rel === 'figlia' ? 'la figlia' : 'il figlio'} ${esc(f.chi)}.`); break;
+        case 'lutto': out.push(`La casa fu in lutto: ${f.peste ? 'la peste si portò via' : 'morì'} ${f.rel === 'consorte' ? 'il consorte' : f.rel === 'figlia' ? 'la figlia' : 'il figlio'} ${esc(f.chi)}.`); break;
         case 'nozze': out.push(`Si celebrarono le nozze di ${esc(f.chi)} con ${esc(f.con ?? '')}${f.fazione ? `, di ${INFO[f.fazione].the}` : f.casa !== undefined ? `, della casata di ${casa(f.casa)}` : ', della nobiltà del luogo'}${dote}.`); break;
         case 'rifiuto': out.push(`${casa(f.casa)} rifiutò le nozze fra ${esc(f.chi)} e ${esc(f.con ?? '')}.`); break;
         case 'ripudio': out.push(`${esc(f.chi)} ripudiò ${esc(f.con ?? '')}${f.fazione ? `: ${INFO[f.fazione].the} giurarono vendetta` : f.casa !== undefined ? `, e la casata di ${casa(f.casa)} se ne tenne offesa` : ''}.`); break;

@@ -59,7 +59,7 @@
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
  */
-import { volontariBorghi } from '../../domain/borghi';
+import { FORTINO_CHIUSO, pesteCitta, volontariBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
@@ -67,7 +67,7 @@ import { growPerPlayer, type BotCtx, type ExpansionRules } from '../../domain/ex
 import { borders } from '../../domain/geography';
 import { haOpera } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
-import { ACRI_PER_ACQUISTO, COSTS, MAX_ACRI } from '../../domain/investments';
+import { ACRI_PER_ACQUISTO, CANTIERI, COSTS, MAX_ACRI } from '../../domain/investments';
 import { wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
@@ -97,6 +97,8 @@ import {
 export const ID = 'spade-castelli';
 
 export const MURA_COST = 2500;
+/** Una cerchia di mura, con lo sconto dei cantieri della peste. */
+export const costoMura = (p: Player) => (p.cantieri ? MURA_COST * CANTIERI : MURA_COST);
 export const MURA_MAX = 5;
 /** Costo di ciascun livello delle torri di guardia (il primo, il secondo, il terzo). */
 export const TORRE_COST = [600, 900, 1200] as const;
@@ -264,6 +266,8 @@ export type Dispatch =
   /** all'assalitore: il feudo di `by` è sotto la tregua di Dio; siege: l'assedio non ha dato l'assalto */
   | { k: 'truce'; by: number; siege: boolean }
   | { k: 'brigandsIn'; by: number }
+  /** l'esercito (o l'assedio) di `di` ha trovato la peste nella città di `a`: `n` uomini tornano indietro, `lost` morti per strada */
+  | { k: 'peste'; di: number; a: number; n: number; lost: number; siege: boolean }
   /** a chi ha proposto la pace: accettata (fino all'anno `fino`), respinta, o decaduta senza risposta */
   | { k: 'treatyAnswer'; by: number; ok: boolean; anni: number; dono: number; fino?: number; scaduta?: boolean }
   /** l'esercito in marcia contro il nuovo alleato torna indietro */
@@ -759,8 +763,8 @@ export function buildWall(g: Game): ActionResult {
   if (no) return no;
   const st = ss(g), me = g.state.current, p = g.player;
   if (muraTotaliOf(st, me) >= MURA_MAX) return { ok: false, reason: muraNuoveOf(st, me) ? `con quelle in costruzione le mura avranno già ${MURA_MAX} cerchie` : `le mura hanno già ${MURA_MAX} cerchie` };
-  if (!canSpend(p, MURA_COST)) return { ok: false, reason: 'tesoro e credito insufficienti' };
-  p.scudi -= MURA_COST;
+  if (!canSpend(p, costoMura(p))) return { ok: false, reason: 'tesoro e credito insufficienti' };
+  p.scudi -= costoMura(p);
   // la cerchia si costruisce nell'anno: difende dalla chiusura dell'anno, dopo le battaglie
   (st.muraNuove ??= g.state.players.map(() => 0))[me] += 1;
   note(g, me, 'wall', { level: muraTotaliOf(st, me) });
@@ -1043,6 +1047,7 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   const voc = vietato(g.player, 'marcia') ?? (g.player.vocazioneDal === g.state.q ? "l'esercito è nato quest'anno dalla milizia: potrà marciare dall'anno prossimo" : null);
   if (voc) return { ok: false, reason: voc };
   const st = ss(g), me = g.state.current, p = g.player;
+  if (appestata(g, me)) return { ok: false, reason: FORTINO_CHIUSO };
   if (st.lastWar[me] === g.state.q) return { ok: false, reason: 'si muove guerra una sola volta l\'anno' };
   if (target === me || !g.state.players[target] || !alive(g, target)) return { ok: false, reason: 'scegliete il feudo di un altro signore' };
   const tr = treatyOf(g, me, target);
@@ -1083,6 +1088,20 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   if (siege) c.scortata = true;
   else soccorri(protCtx(g));
   return { ok: true, campaign: c, joined: !!siege };
+}
+
+/** Quota degli uomini che muore di peste sulla via del ritorno da una città appestata. */
+export const PESTE_STRADA = [0.1, 0.25] as const;
+/** La città del signore `i` è appestata: dal fortino non esce nessuno, e chi l'assale torna indietro. */
+const appestata = (g: Game, i: number) => pesteCitta(g.state.players[i], g.state.q);
+
+/** Un esercito arrivato davanti a una città appestata torna a casa senza combattere, e la peste lo segue. */
+function fuggiPeste(g: Game, x: { owner: number; target: number; n: number; cat: number; per?: number }, siege: boolean): void {
+  const st = ss(g), lost = INT(x.n * (PESTE_STRADA[0] + (PESTE_STRADA[1] - PESTE_STRADA[0]) * roll(st)()));
+  goHome(g, st, x.owner, x.n - lost, x.cat, x.target);
+  const d: Dispatch = { k: 'peste', di: x.owner, a: x.target, n: x.n - lost, lost, siege };
+  for (const i of new Set([x.owner, x.target, ...(x.per === undefined ? [] : [x.per])])) if (alive(g, i)) send(st, i, d);
+  note(g, x.owner, 'pesteRitorno', { target: x.target, n: x.n - lost, lost });
 }
 
 /** Una battaglia d'apertura: l'esercito arrivato assale il feudo. */
@@ -1147,6 +1166,10 @@ export function resolveBattles(g: Game): void {
   const fresh: Campaign[] = [];
   for (const c of arrived) {
     if (!alive(g, c.owner)) continue;
+    if (alive(g, c.target) && appestata(g, c.target)) {
+      fuggiPeste(g, c, false);
+      continue;
+    }
     const siege = siegesBy(st, c.owner).find(s => s.target === c.target);
     if (siege) {
       siege.n += c.n;
@@ -1159,6 +1182,11 @@ export function resolveBattles(g: Game): void {
       for (const a of (st.aiuti ?? []).filter(a => a.tutela && a.to === c.target && (a.fino ?? a.arrive) === q)) a.fino = q + 1;
       send(st, c.owner, { k: 'truce', by: c.target, siege: false });
     } else fresh.push(c);
+  }
+  // gli assedi a una città appestata si sciolgono
+  for (const s of (st.assedi ?? []).filter(x => alive(g, x.owner) && alive(g, x.target) && appestata(g, x.target))) {
+    st.assedi = st.assedi!.filter(x => x !== s);
+    fuggiPeste(g, s, true);
   }
   // il soccorso del protettore arrivato sotto le mura di un protetto assediato assalta il campo dell'assedio
   rompiAssedi(protCtx(g));
@@ -1609,6 +1637,7 @@ const mandaScudi = (g: Game, i: number) => !!vietato(g.state.players[i], 'marcia
 export function aidRoom(g: Game, i: number): { soldati: number; scudi: number } {
   const p = g.state.players[i], room = recruitRoom(g, i);
   if (mandaScudi(g, i)) return { soldati: 0, scudi: Math.max(0, Math.min(room * AIUTO_SCUDI, Math.floor(p.scudi))) };
+  if (appestata(g, i)) return { soldati: 0, scudi: 0 };
   return { soldati: Math.max(0, Math.min(room, Math.floor((p.scudi + p.credito) / RECRUIT_COST))), scudi: 0 };
 }
 
@@ -2182,6 +2211,7 @@ export function driveBrigands(g: Game): ActionResult & { win?: boolean; lost?: n
   if (no) return no;
   const st = ss(g), me = g.state.current;
   if (st.brigands !== me) return { ok: false, reason: 'non ci sono briganti nel vostro feudo' };
+  if (appestata(g, me)) return { ok: false, reason: FORTINO_CHIUSO };
   if (st.lastDrive[me] === g.state.q) return { ok: false, reason: 'ci avete già provato quest\'anno' };
   if (st.soldati[me] < WAR_MIN) return { ok: false, reason: `servono almeno ${WAR_MIN} soldati` };
   const rnd = roll(st);
@@ -2437,7 +2467,7 @@ const catNeeded = (mura: number) => Math.min(CATAPULT_MAX, Math.ceil(mura * CATA
 function botWar(c: BotCtx): void {
   const { g, level, rnd, log } = c;
   const st = ss(g), me = g.state.current, p = g.player;
-  if (st.lastWar[me] === g.state.q) return;
+  if (st.lastWar[me] === g.state.q || appestata(g, me)) return;
   if (vietato(p, 'marcia') || p.vocazioneDal === g.state.q) return;
   const ps = g.state.players;
   // il bersaglio migliore: molto da prendere, poca difesa
@@ -2825,6 +2855,10 @@ export const rules: ExpansionRules = {
     }
   },
 
+  perdeSoldati(g, n) {
+    ss(g).soldati[g.state.current] -= n;
+  },
+
   factionDefense(g) {
     const st = ss(g), me = g.state.current;
     return { soldati: (st.soldati[me] + mercsOf(g, st, me)) * SOLDIER_VS_HORDE, mura: 1 + WALL_VS_HORDE * st.mura[me] };
@@ -2878,7 +2912,7 @@ export const rules: ExpansionRules = {
   prestiti: {
     beni: ['soldati'],
     ha: (g, i) => ss(g).soldati[i] ?? 0,
-    limite: (g, _chi, a) => Math.floor((ss(g).soldati[a] ?? 0) / 2),
+    limite: (g, _chi, a) => (appestata(g, a) ? 0 : Math.floor((ss(g).soldati[a] ?? 0) / 2)),
     sposta(g, da, a, _bene, qty) {
       const st = ss(g);
       st.soldati[da] -= qty;

@@ -6,7 +6,7 @@ import type { Game } from '../../domain/turn';
 import type { GameState, Player } from '../../domain/types';
 import { FEUDI, titleName } from '../../domain/rank';
 import {
-  PROMOTORI, bidOf, fairOpen, quotaValue, FIERA_OGNI, impegniOf, nextFair, OFFERTA_MAX, PAGA_RITARDO, PENALE, PESO_PREZZO, PESO_PRESTIGIO, QUOTE,
+  PROMOTORI, bidOf, fairNow, fairOpen, quotaValue, FIERA_OGNI, impegniOf, nextFair, OFFERTA_MAX, PAGA_RITARDO, PENALE, PESO_PREZZO, PESO_PRESTIGIO, QUOTE,
   visibleTo, type Contratto, type FieraDispatch, type FieraState,
 } from './fiera';
 import { PIAZZE, travelYears } from './geografia';
@@ -100,11 +100,11 @@ export function descrizioneFiera(f: { promotori?: number }, prossima = false): s
 /** Il pannello della fiera: quota, contratti e offerte, contratti in corso. */
 export function fieraPanel(g: Game, st: FieraState): string {
   const me = g.state.current, p = g.player, q = g.state.q, cant = st.cantine[me];
-  const f = fairOpen(st, q);
+  const f = fairNow(g, st), annullata = !f && !!fairOpen(st, q);
   let fair: string;
   if (!f) {
     const next = st.fiera && st.fiera.q > q ? descrizioneFiera(st.fiera, true) : '';
-    fair = `<p>La prossima fiera si tiene nel <b>${yearOf(nextFair(q))}</b>. Preparate vino e manufatti: i mercanti forestieri comprano in grande.${next ? ` ${next}` : ''}</p>`;
+    fair = `<p>${annullata ? '<b class="warn">C\'è la peste in città: la fiera di quest\'anno è annullata.</b> ' : ''}La prossima fiera si tiene nel <b>${yearOf(nextFair(annullata ? q + 1 : q))}</b>. Preparate vino e manufatti: i mercanti forestieri comprano in grande.${next ? ` ${next}` : ''}</p>`;
   } else {
     const tier = f.quote[me] ?? -1;
     const join = QUOTE.map((t, i) => {
@@ -165,11 +165,11 @@ export function shipReminder(g: Game, st: FieraState): { title: string; body: st
 
 /** Sottotitolo della tessera della fiera. */
 export function fairCardSub(g: Game, st: FieraState): string {
-  const f = fairOpen(st, g.state.q), me = g.state.current;
+  const f = fairNow(g, st), me = g.state.current;
   const open = impegniOf(st, me).filter(x => !x.spedito).length;
   if (f) return f.quote[me] >= 0 ? `${f.offerte.filter(o => o.player === me).length} offerte` : 'aperta: entrate!';
   if (open) return `${open} ${open === 1 ? 'contratto da spedire' : 'contratti da spedire'}`;
-  return `prossima nel ${yearOf(nextFair(g.state.q))}`;
+  return fairOpen(st, g.state.q) ? 'annullata per la peste' : `prossima nel ${yearOf(nextFair(g.state.q))}`;
 }
 
 /** Righe della cronaca per i fatti della fiera. */

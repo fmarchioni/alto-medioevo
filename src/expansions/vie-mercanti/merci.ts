@@ -16,7 +16,7 @@
  * - Il fondaco fra signori non c'è più (1.17.0): i banchi e le carovane dei
  *   salvataggi vecchi si chiudono da soli (sellUnsold, settleCaravans).
  */
-import { mercantiBorghi, pesteOra, vendiAiBorghi } from '../../domain/borghi';
+import { mercantiBorghi, pesteCitta, vendiAiBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { livelloMid, livelloOf, umoreOf, workFactor } from '../../domain/gabelle';
 import { ACRI_PER_ACQUISTO, COSTS } from '../../domain/investments';
@@ -209,14 +209,14 @@ export function plantVineyard(g: Game, c: Cantina): ActionResult {
   return { ok: true };
 }
 
-/** Con la peste in città o nei borghi i mercanti di passaggio non arrivano. */
+/** Con la peste in città i mercanti di passaggio non arrivano. */
 export const PORTE_CHIUSE = 'c\'è la peste, e le porte della città sono chiuse';
 
 /** Vende ai mercanti di passaggio: pagano subito, al prezzo dell'anno; quelli dei borghi amici, che si servono per primi, di più. */
 export function sellToPassing(g: Game, c: Cantina, good: Merce, qty: number): ActionResult & { gain?: number; borghi?: number } {
   const k = g.state.phase.kind;
   if (k !== 'signori' && k !== 'investimenti') return { ok: false, reason: 'si vende fra signori o nei dispendimenti' };
-  if (pesteOra(g.player, g.state.q)) return { ok: false, reason: PORTE_CHIUSE };
+  if (pesteCitta(g.player, g.state.q)) return { ok: false, reason: PORTE_CHIUSE };
   if (!isCount(qty)) return { ok: false, reason: 'quantità non valida' };
   if (qty > c[good]) return { ok: false, reason: `non avete tante ${UNITA[good][1]}` };
   const b = vendiAiBorghi(g.player, g.state.q, good, qty), gain = qty * passingPrices(g.state.q)[good] + b.extra;

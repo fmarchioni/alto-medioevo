@@ -15,6 +15,7 @@
  *
  * Il re vede la sua legittimità e le voci che l'hanno mossa; gli altri una parola: salda, incerta, vacillante.
  */
+import { pesteCitta } from './borghi';
 import { INT } from './economy';
 import { LEGIT_MAX, signoreOf, type DinastiaState } from './dinastia';
 import { wealthIndex } from './rank';
@@ -77,6 +78,7 @@ export const costoDieta = (state: GameState, i: number) => Math.max(DIETA.min, I
 export function dietaBlock(state: GameState, i: number): string | null {
   const d = state.dinastia;
   if (!conLegit(d) || d.re !== i) return 'solo il re convoca la dieta';
+  if (pesteCitta(state.players[i], state.q)) return "c'è la peste nella vostra città: i grandi del regno non si muovono";
   if (d.dieta !== undefined && state.q - d.dieta < DIETA.ogni) return `la dieta si convoca una volta ogni ${DIETA.ogni} anni: la prossima nel ${900 + d.dieta + DIETA.ogni}`;
   const p = state.players[i], costo = costoDieta(state, i);
   if (p.scudi - costo < -p.credito) return `i doni della dieta costano ${costo} scudi`;

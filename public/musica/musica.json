@@ -1,5 +1,5 @@
 {
-  "_istruzioni": "Musica del gioco. I file .mp3 stanno in questa cartella (public/musica). 'modalita': le tracce di sottofondo di ogni modalita' (base = gioco base, vie-mercanti, spade-castelli), suonate una dopo l'altra e poi da capo. 'momenti': le tracce brevi dei momenti forti. 'volume' da 0 a 1; 'sfumatura': secondi in cui una traccia cala prima di finire; 'silenzio': secondi di pausa prima della traccia seguente; 'durataMomenti': secondi al piu' di una traccia breve (alleluia e sin, dopo la distribuzione del grano, suonano fino in fondo).",
+  "_istruzioni": "Musica del gioco. I file .mp3 stanno in questa cartella (public/musica). 'modalita': le tracce di sottofondo di ogni modalita' (base = gioco base, vie-mercanti, spade-castelli), suonate una dopo l'altra e poi da capo. 'momenti': le tracce brevi dei momenti forti. 'volume' da 0 a 1; 'sfumatura': secondi in cui una traccia cala prima di finire; 'silenzio': secondi di pausa prima della traccia seguente; 'durataMomenti': secondi al piu' di una traccia breve (alleluia e sin, dopo la distribuzione del grano, suonano fino in fondo). 'peste' suona intera quando scoppia la peste; poi, finche' la peste dura, niente musica.",
   "modalita": {
     "base": ["pax-lombardiae.mp3", "main_game2.mp3", "Ohrata_The_Final_Surge.mp3"],
     "vie-mercanti": ["pax-lombardiae.mp3", "main_game2.mp3", "Ohrata_The_Final_Surge.mp3"],
@@ -17,7 +17,8 @@
     "sin": "sin.mp3",
     "vittoria": "vittoria.mp3",
     "sconfitta": "sconfitta.mp3",
-    "nozze": "nozze.mp3"
+    "nozze": "nozze.mp3",
+    "peste": "peste.mp3"
   },
   "volume": 0.35,
   "sfumatura": 6,

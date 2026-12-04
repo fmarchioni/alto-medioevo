@@ -22,6 +22,7 @@
  *   commessa a un parente che l'aveva chiesta; l'offerta vale solo se il
  *   parente gioca dopo di lui (così fa in tempo a spedire), e va accettata.
  */
+import { pesteCitta } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
@@ -277,6 +278,9 @@ export function quotaValue(tier: number): number {
 
 export const fairOpen = (st: FieraState, q: number) => (st.fiera?.q === q ? st.fiera : null);
 /** Contratti che il signore i vede alla fiera dell'anno. */
+/** La fiera dell'anno per il signore di turno: annullata se ha la peste in città. */
+export const fairNow = (g: Game, st: FieraState) => (pesteCitta(g.player, g.state.q) ? null : fairOpen(st, g.state.q));
+
 export function visibleTo(f: Fiera, i: number): Contratto[] {
   const t = f.quote[i] ?? -1;
   return t < 0 ? [] : f.contratti.slice(0, QUOTE[t].n);
@@ -288,10 +292,13 @@ const fairPhase = (g: Game): ActionResult | null => {
   return k === 'signori' || k === 'investimenti' ? null : { ok: false, reason: 'la fiera è aperta fra signori e nei dispendimenti' };
 };
 
+const FIERA_ANNULLATA = 'c\'è la peste in città, e la fiera è annullata';
+const fieraChiusa = (g: Game): ActionResult | null => fairPhase(g) ?? (pesteCitta(g.player, g.state.q) ? { ok: false, reason: FIERA_ANNULLATA } : null);
+
 /** Entra alla fiera con la quota `tier` (o sale a una quota più alta pagando la differenza). */
 export function joinFair(c: FairCtx, tier: number): ActionResult & { fee?: number } {
   const { g, st } = c, me = g.state.current, p = g.player;
-  const no = vietato(p, 'fiera') ? { ok: false as const, reason: vietato(p, 'fiera')! } : fairPhase(g);
+  const no = vietato(p, 'fiera') ? { ok: false as const, reason: vietato(p, 'fiera')! } : fieraChiusa(g);
   if (no) return no;
   const f = fairOpen(st, g.state.q);
   if (!f) return { ok: false, reason: `la prossima fiera si tiene nel ${900 + nextFair(g.state.q)}` };
@@ -310,7 +317,7 @@ export function joinFair(c: FairCtx, tier: number): ActionResult & { fee?: numbe
 /** Offre (o cambia l'offerta) per un contratto; prezzo 0 ritira l'offerta. */
 export function placeBid(c: FairCtx, contract: number, price: number): ActionResult {
   const { g, st } = c, me = g.state.current;
-  const no = vietato(g.player, 'fiera') ? { ok: false as const, reason: vietato(g.player, 'fiera')! } : fairPhase(g);
+  const no = vietato(g.player, 'fiera') ? { ok: false as const, reason: vietato(g.player, 'fiera')! } : fieraChiusa(g);
   if (no) return no;
   const f = fairOpen(st, g.state.q);
   if (!f) return { ok: false, reason: 'non è anno di fiera' };
@@ -327,7 +334,7 @@ export function placeBid(c: FairCtx, contract: number, price: number): ActionRes
 /** Compra il console per un contratto visibile: lo si vince al prezzo base, a meno che si sappia. */
 export function bribeConsole(c: FairCtx, contract: number): ActionResult {
   const { g, st } = c, me = g.state.current, p = g.player;
-  const no = fairPhase(g);
+  const no = fieraChiusa(g);
   if (no) return no;
   const f = fairOpen(st, g.state.q);
   if (!f) return { ok: false, reason: 'si compra il console nell\'anno della fiera' };

@@ -112,6 +112,12 @@ export interface Player {
   borghi?: Borgo[];
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
   peste?: Peste;
+  /** il lazzaretto costruito per l'epidemia cominciata in quest'anno (q) */
+  lazzaretto?: number;
+  /** le risposte date a Frate Anselmo sulla peste (src/domain/dialoghi.ts) */
+  rispostePeste?: import('./dialoghi').RispostePeste;
+  /** cantieri della peste: quest'anno palazzo e mura costano meno */
+  cantieri?: true;
   /** per i signori del computer: vocazione (dare grano al popolo o commerciarlo) */
   strategia?: Strategia;
 }
@@ -167,6 +173,8 @@ export interface Scalars {
   sprecato?: number;
   /** le richieste dei borghi vicini quest'anno (solo con `borghi`) */
   borghi?: RichiestaBorgo[];
+  /** quota della rendita dei mercati che resta con la peste (assente: niente peste) */
+  mercatiPeste?: number;
   /** grano reso e mandato in aiuto dai borghi all'inizio dell'anno (solo con `borghi`) */
   borghiInizio?: InizioBorghi;
   /** grano di scorta all'inizio del turno non ancora venduto (solo con `commercio`) */
@@ -339,6 +347,8 @@ export interface EventOutcome {
   chiamata?: { da: number; nome: string; giogo: number };
   pacts?: Pact[];
   choice?: 'pugna' | 'riscatto';
+  /** la peste ha trovato il lazzaretto pronto */
+  lazzaretto?: true;
 }
 
 export interface GameState {
@@ -362,6 +372,8 @@ export interface GameState {
   contenders?: number[];
   /** sorte dei fatti del reame (solo con `options.fatti`) */
   fatti?: FattiState;
+  /** anni (q) in cui cominciano le epidemie di peste, decisi in anticipo (solo con `borghi`) */
+  epidemie?: number[];
   /** sequenze delle annate (solo con `options.annate`) */
   annate?: AnnateState;
   log: string[];
@@ -385,7 +397,7 @@ export type ChronicleFact =
   /** grano dato a un borgo vicino */
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
-  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[] }
+  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true }
   /** assalto al covo di un borgo: servi e soldati caduti */
   | { t: 'covo'; nome: string; esito: EsitoCovo; servi: number; soldati: number }
   | {
@@ -418,6 +430,10 @@ export type ChronicleFact =
   | { t: 'migrazioni'; saldo: number; voci: string[] }
   /** le ere: un'opera costruita apre l'era `era` (solo con `ere`) */
   | { t: 'opera'; era: number }
+  /** il lazzaretto costruito con la peste nei borghi */
+  | { t: 'lazzaretto'; scudi: number }
+  /** la risposta data nel dialogo sulla peste */
+  | { t: 'dialogoPeste'; scelta: import('./dialoghi').SceltaPeste; riuscita?: boolean; scudi: number; citta: boolean }
   /** costruzione; servi: accorsi per un piano di palazzo (opzione `palazzoReale`) */
   | { t: 'build'; kind: 'terre' | 'mercato' | 'opificio' | 'palazzo' | 'granaio'; servi?: number }
   /** impresa temeraria: tentata, scoperta da un complice, o lasciata scadere */
@@ -438,6 +454,8 @@ export type ChronicleFact =
       bene?: BeneCasata; qty?: number; esito?: 'concesso' | 'prestato' | 'negato' | 'reso' | 'mancato' | 'offeso' | 'offensore';
       /** nozze: il signore umano ha già visto la vignetta (src/ui/investiture.ts, nozzeNotice); resta nel salvataggio */
       vista?: true;
+      /** lutto: morto di peste */
+      peste?: true;
     }
   /** sensale di piazza assoldato per l'anno */
   | { t: 'sensale'; who: SensaleId; cost: number }

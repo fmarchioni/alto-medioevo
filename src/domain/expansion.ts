@@ -64,6 +64,8 @@ export interface ExpansionRules {
   visitaChiamata?(g: Game): { faction: import('./fazioni').FactionId; da: number; giogo: number; mult: number } | null;
   /** il signore di turno ha assalito il covo di un borgo (`soldati`: caduti), o il covo non c'è più (`finito`) */
   onCovo?(g: Game, nome: string, soldati: number, finito: boolean): void;
+  /** soldati del fortino del signore di turno che muoiono (curando gli appestati) */
+  perdeSoldati?(g: Game, n: number): void;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
   /** rincaro (o sconto, se negativo) dell'usura in punti percentuali per il signore di turno, sommato a inizio turno a quella del raccolto, mai sotto zero (assente: 0) */

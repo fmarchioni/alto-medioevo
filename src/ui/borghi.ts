@@ -3,7 +3,7 @@
  * pannello, dove a ogni borgo che chiede grano si vende, si dona o si presta.
  */
 import { ANNATA_LABEL } from '../domain/annate';
-import { animoBorgo, BORGHI, genteDalBorgo, pesteOra, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
+import { animoBorgo, borgoMalato, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import type { Game } from '../domain/turn';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
@@ -40,18 +40,47 @@ function dovePeste(g: Game): string {
   return x ? [x.casa ? 'in città' : '', ...x.borghi.map(i => `a ${g.player.borghi?.[i]?.nome}`)].filter(Boolean).join(' e ') : '';
 }
 
-/** L'avviso della peste nella Delibera. */
+/** L'avviso della peste nella Delibera: in città le porte sono chiuse; in un borgo c'è ancora tempo per prepararsi. */
 export function avvisoPeste(g: Game): string {
-  const dove = dovePeste(g);
-  return dove ? `<div class="dispatches"><p><b class="warn">C'è la peste ${dove}: le porte della città sono chiuse.</b> Quest'anno non si scambia grano con nessuno, e i mercanti di passaggio non arrivano. Si compra solo il raccolto dei vostri contadini.</p></div>` : '';
+  const p = g.player, q = g.state.q, dove = dovePeste(g);
+  if (!dove) return pesteFinita(p, q) && p.fiducia !== undefined ? '<div class="dispatches"><p><b>La peste è finita!</b> Le strade si riaprono, e tutti vogliono comprare quello che non hanno comprato prima: i mercanti non sono mai stati così fiduciosi, e i mercati renderanno molto di più.</p></div>' : '';
+  const rischio = rischioPeste(p, q);
+  const testo = pesteCitta(p, q)
+    ? '<b class="warn">C\'è la peste in città: le porte sono chiuse.</b> Nessuno entra e nessuno esce, né mercanti né eserciti: non si vende grano, e si compra solo il raccolto dei vostri contadini.' + (g.state.dinastia ? ' La peste non si ferma davanti al palazzo: pregate per voi e per la vostra famiglia.' : '')
+    : `<b class="warn">C'è la peste ${dove}.</b> ${rischio ? `${rischio >= 0.4 ? 'Si avvicina, e l\'anno prossimo è facile che arrivi in città' : 'L\'anno prossimo può arrivare in città'}${g.state.dinastia ? ', e anche a palazzo' : ''}. Riempite i granai, perché a peste finita vorranno più grano la città e i borghi${haLazzaretto(p) ? '. Il lazzaretto è pronto' : ', e nei dispendimenti costruite il lazzaretto'}.` : 'È l\'ultimo anno dell\'epidemia: la città è salva.'}`;
+  const meno = Math.round((1 - mercatiPeste(p, q)) * 100);
+  const mercati = pesteCitta(p, q) ? ` I mercati sono quasi deserti: rendono il ${meno}% in meno.` : ` Per paura del contagio i mercati rendono il ${meno}% in meno.`;
+  return `<div class="dispatches"><p>${testo}${mercati}</p></div>`;
 }
+
+/** Il lazzaretto nei dispendimenti, finché la peste minaccia la città (altrimenti vuoto). */
+export function lazzarettoCard(g: Game): string {
+  const p = g.player;
+  if (!rischioPeste(p, g.state.q)) return '';
+  const c = puoLazzaretto(p, g.state.q);
+  return `<div class="build-card opera">${lazzarettoArt}
+      <div class="build-body">
+        <div class="build-head"><span class="build-title">Lazzaretto</span>${haLazzaretto(p) ? '' : `<span class="build-cost">${n(costoLazzaretto(p))} scudi</span>`}</div>
+        <p class="build-effect">C'è la peste ${dovePeste(g)}. Se arriva in città sarà una strage; con il lazzaretto si salveranno in molti. Vale per questa epidemia.</p>
+        <button data-act="lazzaretto" ${c.ok ? 'class="primary"' : 'disabled'}>${c.ok ? 'Costruisci' : c.reason}</button>
+      </div>
+    </div>`;
+}
+
+const lazzarettoArt = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true" data-label="lazzaretto">
+  <path d="M2 44 h60" stroke="#6b4a2c" stroke-width="2"/>
+  <path d="M8 44 v-16 h48 v16z" fill="#c9b48a"/><path d="M4 29 l28 -13 l28 13z" fill="#7a5a3a"/>
+  <path d="M32 4 v12 M28 8 h8" stroke="#3e2617" stroke-width="2.5"/>
+  <path d="M28 44 v-10 q4 -5 8 0 v10z" fill="#3e2617"/>
+  <g fill="#5d6b2e"><rect x="13" y="32" width="6" height="7"/><rect x="45" y="32" width="6" height="7"/></g>
+</svg>`;
 
 /** La carta dei borghi nella Delibera (vuota senza l'opzione). */
 export function borghiCard(g: Game): string {
   if (!g.state.scalars.borghi) return '';
   const { chiedono: k, fame: carestia } = richieste(g);
   const peste = dovePeste(g);
-  const sub = peste ? `<span class="warn">peste ${peste}: porte chiuse</span>` : k ? `${k === 1 ? 'un borgo chiede' : `${k} borghi chiedono`} grano${carestia ? ' · c\'è chi muore di fame' : ''}` : 'nessuno chiede grano';
+  const sub = peste ? `<span class="warn">peste ${peste}${pesteCitta(g.player, g.state.q) ? ': porte chiuse' : ''}</span>` : k ? `${k === 1 ? 'un borgo chiede' : `${k} borghi chiedono`} grano${carestia ? ' · c\'è chi muore di fame' : ''}` : 'nessuno chiede grano';
   const rubato = (g.state.scalars.borghiInizio?.furti ?? []).reduce((a, x) => a + x.qty, 0);
   return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">I borghi vicini</span><span class="card-sub">${sub}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
 }
@@ -84,7 +113,7 @@ function inizio(g: Game): string {
 function covi(g: Game): string {
   return (g.player.borghi ?? []).map((b, i) => {
     if (b.covo === undefined) return '';
-    if (pesteOra(g.player, g.state.q)) return '';
+    if (pesteCitta(g.player, g.state.q) || borgoMalato(g.player, i, g.state.q)) return '';
     const f = g.covo(i), furto = g.state.scalars.borghiInizio?.furti?.find(x => x.borgo === i);
     if (!f) return `<div class="borgo-covo"><span>I briganti di <b>${b.nome}</b> sono già stati assaliti quest'anno${b.dispersi === g.state.q + 1 ? ': dispersi, l\'anno prossimo non ruberanno' : ''}.</span></div>`;
     return `<div class="borgo-covo"><span>I briganti di <b>${b.nome}</b> sono ${n(f.briganti)}${furto ? ` e <span class="warn">hanno rubato ${n(furto.qty)} misure di grano</span>` : ''}. Marcerebbero ${n(f.servi)} servi${f.soldati ? ` e ${n(f.soldati)} soldati` : ''}: vittoria piena al <b>${Math.round(f.chance * 100)}%</b>.</span>
@@ -108,24 +137,24 @@ export function covoNotice(nome: string, esito: EsitoCovo, servi: number, soldat
 export function renderBorghi(g: Game, say: string): string {
   const p = g.player, sc = g.state.scalars, rr = sc.borghi ?? [], bb = p.borghi ?? [];
   const mille = (s: SceltaBorgo) => n(genteDalBorgo(p, 1000, s));
-  const peste = pesteOra(p, g.state.q);
+  const chiuse = pesteCitta(p, g.state.q);
   const righe = bb.map((b, i) => {
     const r = rr[i];
     if (!r) return '';
     const chi = animoBorgo(b, r.abitanti), animo = ANIMO[chi];
-    const fame = statoBorgo(r) === 'fame', malato = !!peste?.borghi.includes(i);
+    const fame = statoBorgo(r) === 'fame', malato = borgoMalato(p, i, g.state.q);
     const testa = `<td><div class="borgo-nome${b.covo === undefined ? '' : ' covo'}">${stemmaBorgo(b.nome)}<span><b>${b.nome}</b><br><small>${n(r.abitanti)} anime</small></span></div></td>
       <td>${malato ? '<b class="fame">c\'è la peste</b>' : fame ? '<b class="fame">muore di fame</b>' : ANNATA_LABEL[r.annata]}<br><small>${animo}</small>${mercanti(g, chi)}</td>`;
     const deve = b.prestito ? `<br><small>vi deve ${n(b.prestito.qty)}</small>` : '';
     const resta = Math.max(0, r.misure - r.dato), max = Math.min(resta, Math.floor(p.grano));
-    if (resta <= 0) return `<tr${malato ? ' class="fame"' : ''}>${testa}<td>${r.misure ? `avuto ${n(r.dato)}` : peste ? 'porte chiuse' : 'non chiede grano'}${deve}</td><td></td></tr>`;
+    if (resta <= 0) return `<tr${malato ? ' class="fame"' : ''}>${testa}<td>${r.misure ? `avuto ${n(r.dato)}` : malato || chiuse ? 'porte chiuse' : 'non chiede grano'}${deve}</td><td></td></tr>`;
     return `<tr${fame ? ' class="fame"' : ''}>${testa}<td><b>${n(resta)}</b>${r.dato ? `<br><small>già date ${n(r.dato)}</small>` : ''}${deve}</td>
       <td><div class="borgo-dai"><input type="number" name="borgo-${i}" min="0" max="${max}" step="1" value="${max}" inputmode="numeric" aria-label="misure per ${b.nome}" ${max ? '' : 'disabled'}>
         <button data-act="borgo" data-i="${i}" data-scelta="vendi" title="${r.prezzo} scudi ogni mille misure" ${max ? '' : 'disabled'}>Vendete a ${r.prezzo}</button>
         <button data-act="borgo" data-i="${i}" data-scelta="dona" ${max ? '' : 'disabled'}>Donate</button>
         <button data-act="borgo" data-i="${i}" data-scelta="presta" ${max && !b.prestito ? '' : 'disabled'}>Prestate</button></div></td></tr>`;
   }).join('');
-  const carta = cartaBorghi(p.feudo, bb.flatMap((b, i) => (rr[i] ? [{ nome: b.nome, stato: peste?.borghi.includes(i) ? 'fame' as const : statoBorgo(rr[i]), covo: b.covo !== undefined }] : [])));
+  const carta = cartaBorghi(p.feudo, bb.flatMap((b, i) => (rr[i] ? [{ nome: b.nome, stato: borgoMalato(p, i, g.state.q) ? 'fame' as const : statoBorgo(rr[i]), covo: b.covo !== undefined }] : [])));
   return `${carta}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
     <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     <div class="borghi-piede"><p class="hint">Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando
@@ -150,7 +179,8 @@ export function borgoReaction(nome: string, scelta: SceltaBorgo, qty: number, sc
 /** Che cosa dice il consigliere aprendo il pannello. */
 export function borghiQuestion(g: Game): string {
   const { chiedono: k, fame } = richieste(g);
-  if (pesteOra(g.player, g.state.q)) return `C'è la peste ${dovePeste(g)}: finché le porte sono chiuse, dai borghi non entra e non esce nessuno. L'anno prossimo chi l'ha avuta chiederà più grano.`;
+  if (pesteCitta(g.player, g.state.q)) return 'C\'è la peste in città: finché le porte sono chiuse, dai borghi non entra e non esce nessuno.';
+  if (!k && pesteOra(g.player, g.state.q)) return `C'è la peste ${dovePeste(g)}: finché dura, con quel borgo non si tratta. Poi chiederà più grano.`;
   if (!k) return 'Quest\'anno i borghi hanno di che mangiare: nessuno vi chiede grano.';
   return `${k === 1 ? 'Un borgo vi manda' : `${k} borghi vi mandano`} i loro messi a chiedere grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}. Che cosa rispondiamo?`;
 }

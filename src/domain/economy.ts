@@ -132,7 +132,7 @@ export const trustFactor = (p: Player) => (p.fiducia === undefined ? 1 : (MARKET
 export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   // i patti con le fazioni (protettorato bizantino, accordi saraceni) arricchiscono il commercio
   const tf = p.patti ? tradeFactors(p) : { mercati: 1, opifici: 1 };
-  let l1 = INT(((p.baseMercati * p.rateCommerzio) / 500) * trustFactor(p) * tf.mercati);
+  let l1 = INT(((p.baseMercati * p.rateCommerzio) / 500) * trustFactor(p) * tf.mercati * (sc.mercatiPeste ?? 1));
   if (l1 < 0) l1 = 0;
   let l2 = INT(((p.baseOpifici * p.rateCommerzio) / 500) * tf.opifici);
   if (l2 < 0) l2 = 0;

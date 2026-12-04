@@ -5,7 +5,7 @@
  */
 import { trustFactor } from '../domain/economy';
 import { fiduciaOf, livelloMid, livelloOf, MARKET_MULT, OPIFICIO_MULT, umoreOf, workFactor } from '../domain/gabelle';
-import { ACRI_IN_BLOCCO, ACRI_PER_ACQUISTO, COSTS, canInvest, canInvestTimes, MAX_ACRI, maxBotteghe, MAX_GRANAI, MAX_PALAZZO, type InvestmentKind } from '../domain/investments';
+import { ACRI_IN_BLOCCO, ACRI_PER_ACQUISTO, COSTS, costoDi, canInvest, canInvestTimes, MAX_ACRI, maxBotteghe, MAX_GRANAI, MAX_PALAZZO, type InvestmentKind } from '../domain/investments';
 import { GRANAIO_CAPACITY, granaryCapacity, SETTLER_GRAIN } from '../domain/gabelle';
 import { LISTING_VICTORY, missingFloors, PALAZZO_SERVI, palazzoServiMin, RANK_THRESHOLDS, titleName, victoryRule, wealthIndex, type Victory } from '../domain/rank';
 import { addettiDi, addettiNecessari, CITTA, contadiniNecessari, serviLiberi, spesaCitta } from '../domain/citta';
@@ -16,6 +16,7 @@ import { honorific } from './advisor';
 import { foreclosureWarning } from './pignoramenti';
 import { builderPortrait, buildingArt, operaArt } from './art';
 import { pick, speechBox, type Speaker } from './speaker';
+import { lazzarettoCard } from './borghi';
 import { menuBuildCard } from './trade';
 
 export const UGOLINO: Speaker = { name: 'Mastro Ugolino', role: 'capomastro del feudo', portrait: builderPortrait };
@@ -283,7 +284,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
       ${rec === k ? '<span class="ribbon">consigliato</span>' : ''}
       ${buildingArt[k]}
       <div class="build-body">
-        <div class="build-head"><span class="build-title">${TITLES[k]}</span><span class="build-cost">${n(COSTS[k])} scudi</span></div>
+        <div class="build-head"><span class="build-title">${TITLES[k]}</span><span class="build-cost">${n(costoDi(p, k))} scudi</span></div>
         <div class="build-owned">posseduti: <b>${n(cap.owned)}</b>${cap.unit ? ' ' + cap.unit : ''} su ${n(cap.max)}</div>
         <p class="build-effect">${effectText(p, k, !!g.state.options.palazzoReale, !!g.state.options.crescitaCerta)}</p>
         ${k === 'terre'
@@ -299,7 +300,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
       <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
       ${titoloInAttesa(p, ka)}
     </div>
-    <div class="build-cards">${operaCard(p)}${cards}${extra}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
+    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p)}${cards}${extra}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
     <p>Tesoro: <b>${n(p.scudi)}</b> scudi · credito degli usurai fino a <b>${n(-p.credito)}</b></p>
     ${cittaLine(g)}${usury}${g.state.options.pignoramenti ? foreclosureWarning(p, sc) : ''}
     <div class="btns"><button data-act="karta">Karta: guarda lo reame</button></div>`;

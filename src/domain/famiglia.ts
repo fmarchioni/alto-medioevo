@@ -22,7 +22,8 @@
 import { addPact, pactsOf, type FactionId } from './fazioni';
 import { rankOf, wealthIndex } from './rank';
 import type { Gender, GameState, Player } from './types';
-import { dinastiaRandom, NOMI_F, NOMI_M, type DinastiaState } from './dinastia';
+import { pesteCitta } from './borghi';
+import { dinastiaRandom, NOMI_F, NOMI_M, PESTE_FAMIGLIA, pesteInCasa, type DinastiaState } from './dinastia';
 
 export interface Persona {
   id: number;
@@ -209,7 +210,7 @@ export function initFamiglia(d: DinastiaState, state: GameState): void {
 
 export type FattoFamiglia =
   | { k: 'nascita'; chi: string; gender: Gender }
-  | { k: 'lutto'; chi: string; rel: 'figlio' | 'figlia' | 'consorte' };
+  | { k: 'lutto'; chi: string; rel: 'figlio' | 'figlia' | 'consorte'; peste?: true };
 
 /** Rischio annuo di morte di un membro della casata che non è il signore. */
 export function rischioMembro(eta: number): number {
@@ -227,6 +228,7 @@ export function annoFamiglia(state: GameState, d: DinastiaState, i: number): Fat
   const out: FattoFamiglia[] = [], q = state.q, s = signoreP(d, i);
   // il primo anno la famiglia è com'è: niente nascite né lutti prima che il signore abbia governato
   if (q === 0) return out;
+  if (pesteInCasa(state.players[i], q)) out.push(...pesteFamiglia(state, d, i));
   for (const x of (d.persone ?? []).filter(y => y.casa === i && vivo(y) && y.id !== s.id)) {
     if (dinastiaRandom(d) >= rischioMembro(etaP(x, q))) continue;
     const m = nozzeDi(d, x.id);
@@ -246,6 +248,24 @@ export function annoFamiglia(state: GameState, d: DinastiaState, i: number): Fat
     const gender: Gender = dinastiaRandom(d) < 0.5 ? 1 : 6;
     const x = nuovaPersona(d, { nome: nomeFiglio(d, i, gender), gender, nato: q, casa: i, genitore: s.id });
     out.push({ k: 'nascita', chi: x.nome, gender });
+  }
+  return out;
+}
+
+/** La peste è stata in città: il consorte e i figli in casa rischiano la vita, uno per uno (il signore in rollMorte). */
+function pesteFamiglia(state: GameState, d: DinastiaState, i: number): FattoFamiglia[] {
+  const out: FattoFamiglia[] = [], s = signoreP(d, i), m = nozzeDi(d, s.id), figli = figliInCasa(d, i);
+  const id = m ? coniuge(m, s.id) : null;
+  // un consorte che è signore di un'altra casata vive nella sua città
+  if (m && (id === null || dimora(d, personaOf(d, id)) === i) && dinastiaRandom(d) < PESTE_FAMIGLIA) {
+    out.push({ k: 'lutto', chi: nomeConsorte(d, m, s.id), rel: 'consorte', peste: true });
+    if (id === null) chiudi(state, d, m, state.q, 'morte');
+    else muore(state, d, id);
+  }
+  for (const x of figli) {
+    if (dinastiaRandom(d) >= PESTE_FAMIGLIA) continue;
+    muore(state, d, x.id);
+    out.push({ k: 'lutto', chi: x.nome, rel: x.gender === 1 ? 'figlio' : 'figlia', peste: true });
   }
   return out;
 }
@@ -327,9 +347,16 @@ export function doteForestiera(con: Sposo, x: Persona, q: number): number {
   return x.gender === 1 ? v : -v;
 }
 
+/** Con la peste in città non si celebrano nozze, né si entra in una città appestata per sposarsi (null: si può). */
+export function nozzeFerme(state: GameState, i: number, j = i): string | null {
+  if (pesteCitta(state.players[i], state.q)) return "c'è la peste in città: niente nozze finché non è passata";
+  return pesteCitta(state.players[j], state.q) ? `${state.players[j].name} ha la peste in città: niente nozze finché non è passata` : null;
+}
+
 /** Perché il membro x di i non può sposare con: null se può. */
 export function nozzeBlock(state: GameState, d: DinastiaState, i: number, x: Persona, con: Sposo): string | null {
-  const q = state.q;
+  const q = state.q, ferme = nozzeFerme(state, i, con.k === 'casata' ? personaOf(d, con.id).casa : i);
+  if (ferme) return ferme;
   if (!sposabili(d, i, q).some(y => y.id === x.id)) return `${x.nome} non si può sposare ora`;
   if (con.k === 'casata') {
     const y = personaOf(d, con.id), j = y.casa;

@@ -19,6 +19,7 @@
  *
  * Il caso usa il generatore di Spade e Castelli: la sequenza RND del gioco non cambia.
  */
+import { FORTINO_CHIUSO, pesteCitta } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { addFavore, type FactionId } from '../../domain/fazioni';
 import type { Game } from '../../domain/turn';
@@ -163,6 +164,7 @@ export function condotteBlock(g: Game, st: CondotteState): string | null {
   if (voc) return voc;
   if (g.state.phase.kind !== 'investimenti') return 'le condotte si prendono nei dispendimenti';
   if (!bandoAperto(st, g.state.q)) return `le potenze cercheranno soldati nel ${900 + nextCondotte(g.state.q + 1)}`;
+  if (pesteCitta(g.player, g.state.q)) return FORTINO_CHIUSO;
   return null;
 }
 

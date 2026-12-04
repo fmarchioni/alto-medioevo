@@ -24,13 +24,13 @@
  *   del palazzo e richieste speciali dal mazzo degli imprevisti.
  * Il sensale e i pignoramenti degli usurai sono ora nel gioco base.
  */
-import { pesteOra } from '../../domain/borghi';
+import { pesteCitta } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { daCento } from '../../domain/migrazioni';
 import { growPerPlayer, type BotCtx, type ExpansionRules } from '../../domain/expansion';
 import type { BotLevel } from '../../domain/types';
 import { ANNI_LIMITE, type DispaccioCasata } from '../../domain/prestiti';
-import { acriPerBotteghe, ACRI_PER_ACQUISTO, canInvest, COSTS, MAX_ACRI, MAX_PALAZZO, roomFor } from '../../domain/investments';
+import { acriPerBotteghe, ACRI_PER_ACQUISTO, canInvest, COSTS, costoDi, MAX_ACRI, MAX_PALAZZO, roomFor } from '../../domain/investments';
 import { FORECLOSURE_MIN_ACRI } from '../../domain/pignoramenti';
 import { victoryRule, wealthIndex } from '../../domain/rank';
 import type { Game } from '../../domain/turn';
@@ -45,7 +45,7 @@ import { addPrestige, marketPrestige, PRESTIGIO } from './prestigio';
 import { Mulberry32 } from '../../domain/rng';
 import { vietato } from '../../domain/vocazioni';
 import {
-  arrivals, bidOf, bribeConsole, chiudiImpegni, committed, CONSOLE_COSTO, FASCE, SPECIALE, deadlines, fairOpen, isFairYear, joinFair as joinFairOf, makeFair, placeBid, promised, QUOTE, resolveFair, ship,
+  arrivals, bidOf, bribeConsole, chiudiImpegni, committed, CONSOLE_COSTO, FASCE, SPECIALE, deadlines, fairNow, fairOpen, isFairYear, joinFair as joinFairOf, makeFair, placeBid, promised, QUOTE, resolveFair, ship,
   impegniOf, visibleTo, type FairCtx, type FieraDispatch, type FieraState,
   answerSplit, divisibili, divisioniA, expireSplits, metaDi, offerSplit, type Divisione, type Impegno,
 } from './fiera';
@@ -322,7 +322,7 @@ export function sellPassing(g: Game, good: Merce, qty: number): ActionResult & {
  * la fiera si produce, e al più si compra "alla cieca", prima di vedere i contratti. null: vendono.
  */
 export function passingBlock(g: Game, i = g.state.current): string | null {
-  if (pesteOra(g.state.players[i], g.state.q)) return PORTE_CHIUSE;
+  if (pesteCitta(g.state.players[i], g.state.q)) return PORTE_CHIUSE;
   const st = ms(g), f = fairOpen(st, g.state.q);
   if (f && (f.quote[i] ?? -1) >= 0) return "siete entrati alla fiera: i mercanti di passaggio non fanno affari con chi tratta con i forestieri";
   if (impegniOf(st, i).some(x => !x.spedito)) return 'avete contratti della fiera da spedire: i mercanti di passaggio non vi vendono la merce per i forestieri';
@@ -477,7 +477,7 @@ function botBorrow(c: BotCtx): void {
 function botSell(c: BotCtx, afterFair = false): void {
   const { g, level, rnd, log } = c;
   const st = ms(g), me = g.state.current, cant = cantinaOf(g);
-  const f = fairOpen(st, g.state.q);
+  const f = fairNow(g, st);
   // l'anno prima della fiera si riempiono i magazzini, se le casse lo permettono; nell'anno della fiera si vende dopo le offerte
   // vicino al trono non si accumula più per la fiera: la merce diventa prestigio, che conta nella ricchezza
   // il guerriero non va alla fiera: vende tutto ai mercanti di passaggio (piccolo commercio)
@@ -563,7 +563,7 @@ function bestQuota(g: Game, level: BotLevel): number {
 function botFair(c: BotCtx): void {
   const { g, level, rnd, log } = c;
   const st = ms(g), me = g.state.current, p = g.player, cant = cantinaOf(g);
-  const f = fairOpen(st, g.state.q);
+  const f = fairNow(g, st);
   if (!f) return;
   const out = yearlyOutput(p, cant);
   const cap = out.vino + out.manufatti + (cant.vino + cant.manufatti) / 2;
@@ -618,7 +618,7 @@ function botImprese(c: BotCtx): void {
 /** Il console comprato, dopo le offerte: sul contratto più ricco fra quelli offerti. */
 function botConsole(c: BotCtx): void {
   const { g, level, rnd, log } = c;
-  const st = ms(g), me = g.state.current, f = fairOpen(st, g.state.q);
+  const st = ms(g), me = g.state.current, f = fairNow(g, st);
   if (!f || !impresaCard(g, st, 'console') || g.player.scudi < CONSOLE_COSTO + 1000) return;
   if (level === 'medio' && rnd() < 0.5) return;
   const mine = f.offerte.filter(o => o.player === me).map(o => f.contratti.find(k => k.id === o.contract)!).sort((a, b) => b.qty * b.base - a.qty * a.base);
@@ -709,7 +709,7 @@ export const rules: ExpansionRules = {
     for (const id of expireImprese(g, st, me)) note(g, me, 'impresaLost', { card: IMPRESE_MERC.indexOf(id) });
     if (arrested) g.arrestCurrent();
     // il guerriero non tratta con i mercanti forestieri: niente annuncio della fiera
-    if (isFairYear(g.state.q) && st.fiera && !vietato(p, 'fiera')) send(st, me, { k: 'fieraAperta', q: g.state.q, n: st.fiera.contratti.length });
+    if (isFairYear(g.state.q) && st.fiera && !vietato(p, 'fiera') && !pesteCitta(p, g.state.q)) send(st, me, { k: 'fieraAperta', q: g.state.q, n: st.fiera.contratti.length });
     st.inbox = st.mail.filter(m => m.to === me).map(m => m.d);
     st.mail = st.mail.filter(m => m.to !== me);
     // il denaro che nessun signore ha voluto: ai mercanti di passaggio o in cassa; i mercanti rendono i prestiti scaduti
@@ -784,7 +784,7 @@ export const rules: ExpansionRules = {
   beforeInvest(g, kind) {
     if (kind !== 'palazzo') return { ok: true };
     const p = g.player, c = cantinaOf(g), need = palaceNeeds(p, c, committed(ms(g), g.state.current, 'manufatti'));
-    if (p.scudi - COSTS.palazzo - need.scudi < -p.credito) {
+    if (p.scudi - costoDi(p, 'palazzo') - need.scudi < -p.credito) {
       return { ok: false, reason: `il piano chiede ${need.manufatti} manufatti: ne mancano ${need.comprati}, che gli artigiani vendono per ${need.scudi} scudi` };
     }
     c.manufatti -= need.usati;
@@ -840,7 +840,7 @@ export const rules: ExpansionRules = {
   },
   // la fiera si fa dopo le rendite, quando le casse sono piene; poi si vende quel che avanza
   botBeforeInvest(c) {
-    if (fairOpen(ms(c.g), c.g.state.q)) {
+    if (fairNow(c.g, ms(c.g))) {
       botFair(c);
       botConsole(c);
       botSell(c, true);

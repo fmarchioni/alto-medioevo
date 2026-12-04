@@ -4,7 +4,7 @@
  */
 import { casaMadre } from '../domain/dinastia';
 import {
-  beniCasata, casateDelVincolo, haBene, limiteRichiesta, massimoRichiesta, nomeBene, PRESTITO_ANNI, prestitoFra, quantoBene, richiestaFra, richiesteA,
+  beniCasata, casateDelVincolo, haBene, limiteRichiesta, massimoRichiesta, nomeBene, PRESTITO_ANNI, prestitiFermi, prestitoFra, quantoBene, richiestaFra, richiesteA,
   rifiutiFra, rischioRottura, ROTTURA_RIFIUTO, type BeneCasata, type DispaccioCasata,
 } from '../domain/prestiti';
 import { FEUDI } from '../domain/rank';
@@ -43,6 +43,7 @@ export function prestitiSection(g: Game): string {
       ? `<p>La vostra richiesta di ${quantoBene(req.bene, req.qty)} attende la risposta di ${who}, nel suo turno.</p>`
       : `<p>${who} vi ha chiesto ${quantoBene(req.bene, req.qty)}: rispondete all'inizio del turno.</p>`;
     else if (d.casate[casaMadre(d, me) === j ? me : j].ramo?.chiesto === q) body = `<p class="hint">Quest'anno fra voi si è già chiesto un prestito.</p>`;
+    else if (prestitiFermi(st, me, j)) body = `<p class="hint">${cap(esc(prestitiFermi(st, me, j)!))}.</p>`;
     else {
       const opts = beni.map(b => {
         const max = massimoRichiesta(g, me, j, b);
@@ -69,7 +70,7 @@ export function esitoRichiestaText(g: Game, a: number, r: { answered?: boolean; 
 export function prestitoDecision(g: Game): { title: string; body: string; options: { label: string; op: string; target?: number; primary?: boolean; act?: string }[] } | null {
   const st = g.state, d = st.dinastia;
   if (!d?.persone || st.phase.kind !== 'commercio') return null;
-  const x = richiesteA(d, st.current)[0];
+  const x = richiesteA(d, st.current).find(y => !prestitiFermi(st, y.a, y.da));
   if (!x) return null;
   const me = st.current, have = haBene(g, me, x.bene), can = have >= x.qty;
   const n = rifiutiFra(d, x.da, me), risk = rischioRottura(d, x.da, me);

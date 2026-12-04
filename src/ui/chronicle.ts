@@ -283,6 +283,17 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
     for (const x of f.aiuti ?? []) put(2.5, `Nella carestia ${x.nome} non dimenticò il suo grano, e gliene mandò ${n(x.qty)} misure.`);
     for (const x of f.resi ?? []) put(0.8, `${x.nome} gli rese il grano prestato: ${n(x.qty)} misure.`);
   }
+  for (const f of py.of('lazzaretto')) put(3, `Con la peste nei borghi fece costruire un lazzaretto fuori le mura, per ${n(f.scudi)} scudi.`);
+  for (const f of py.of('dialogoPeste')) {
+    put(2.5, {
+      soldati: `Mandò i suoi uomini ${f.citta ? 'a curare gli appestati' : 'a sorvegliare le strade contro la peste'}.`,
+      cantieri: 'Mentre gli altri fuggivano la peste, aprì i cantieri.',
+      processione: f.riuscita ? `Portò il santo in processione contro la peste, e si gridò al miracolo: ${n(f.scudi)} scudi di offerte.` : 'Portò il santo in processione contro la peste, ma il santo finì in un fosso.',
+      speziale: f.riuscita ? `Comprò per ${n(-f.scudi)} scudi la triaca di uno speziale, e contro ogni previsione funzionò.` : `Comprò per ${n(-f.scudi)} scudi la triaca di uno speziale: era brodo.`,
+      rogo: 'Contro la peste bruciò stracci, topi e una parte del grano.',
+      eredita: `Incassò ${n(f.scudi)} scudi dai morti di peste senza eredi.`,
+    }[f.scelta]);
+  }
   for (const f of py.of('borgo')) {
     const gente = f.gente ? `, e ${n(f.gente)} dei suoi vennero a servirlo` : '';
     put(f.scelta === 'dona' ? 1.5 : 0.8, f.scelta === 'vendi' ? `Vendette ${n(f.qty)} misure di grano a ${f.nome} per ${n(f.scudi)} scudi${gente}.`
@@ -290,7 +301,8 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
   }
   for (const f of py.of('borghi')) {
     if (f.rifiutati?.length) put(2, `Negò il grano a ${f.rifiutati.join(' e ')}, che ${f.rifiutati.length > 1 ? 'morivano' : 'moriva'} di fame.`);
-    if (f.peste?.length) put(4, `La peste scoppiò a ${f.peste.join(' e a ')}, e le porte della città furono chiuse.`);
+    if (f.peste?.length) put(4, `La peste scoppiò a ${f.peste.join(' e a ')}, alle porte del feudo.`);
+    if (f.ripresa) put(3, 'Finita la peste, i mercanti tornarono in folla e i commerci ripresero di slancio.');
     for (const nome of f.covi ?? []) put(3, `${nome}, abbandonato alla fame, divenne un covo di briganti.`);
   }
   if (feed) {

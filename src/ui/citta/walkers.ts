@@ -6,7 +6,7 @@
  * posizioni sono in "coordinate di centro": il centro della tessera (gx, gy)
  * è (gx + 0.5, gy + 0.5), e `toWorld` le porta sullo schermo.
  */
-import { C, hash, isRoad, isWater, N, RING_1, ROAD_X, ROAD_Y, tileKey, type CityModel } from './layout';
+import { C, hash, isRoad, isWater, N, RING_1, RING_2, ROAD_X, ROAD_Y, tileKey, type CityModel } from './layout';
 
 export type Pt = [number, number];
 
@@ -236,6 +236,8 @@ export interface Vita {
   folla: number;
   /** giorno di mercato (Delibera): più mercanti, il banditore in piazza */
   mercato: boolean;
+  /** peste in città: in strada quasi solo i portatori degli appestati */
+  peste?: boolean;
 }
 
 /** Quanto lontano dal centro si entra in scena, in tessere: appena fuori dall'inquadratura. */
@@ -255,6 +257,10 @@ export const crowdOf = (servi: number): number => Math.max(3, Math.min(MAX_CROWD
 /** Giro della piazza, attorno al palazzo. */
 const SQUARE: Pt[] = [[C - 2, C - 2], [C + 2, C - 2], [C + 2, C + 2], [C - 2, C + 2], [C - 2, C - 2]].map(p => [p[0] + 0.5, p[1] + 0.5] as Pt);
 
+/** Con la peste in città: i paesani che si azzardano per strada, e quanti portatori (crescono con le case). */
+export const PESTE_PAESANI = 2;
+export const portatoriOf = (case_: number): number => Math.max(10, Math.min(26, Math.round(8 + case_ / 2)));
+
 /** Gli omini della vita di tutti i giorni, in ordine stabile: l'omino `id` fa sempre lo stesso mestiere. */
 export function ambient(m: CityModel, v: Vita): Walker[] {
   const blocked = blockedOf(m), out: Walker[] = [];
@@ -269,7 +275,7 @@ export function ambient(m: CityModel, v: Vita): Walker[] {
     return !!path && path.length > 1;
   };
   // paesani: da casa ai campi, o alle botteghe e alla piazza
-  const n = houses.length ? Math.round(crowdOf(v.servi) * v.folla) : 0;
+  const n = !houses.length ? 0 : v.peste ? PESTE_PAESANI : Math.round(crowdOf(v.servi) * v.folla);
   for (let i = 0; i < n; i++) {
     const toField = fields.length > 0 && r(i, 2) < 0.6;
     const to: Pt = toField ? fields[Math.floor(r(i, 3) * fields.length)] : shops.length && r(i, 3) < 0.7 ? shops[Math.floor(r(i, 4) * shops.length)] : [C - 2 + Math.floor(r(i, 4) * 5), C + 2];
@@ -278,6 +284,19 @@ export function ambient(m: CityModel, v: Vita): Walker[] {
       const home = houses[Math.floor(r(i, 1 + k * 20) * houses.length)];
       if (add(`paesano-${i}`, r(i, 5) < 0.55 ? 'contadino' : 'contadina', home, to, { speed: 0.9 + r(i, 6) * 0.5, wait: r(i, 7) * 14, pause: [3 + r(i, 8) * 10, 2 + r(i, 10) * 6] }, i)) break;
     }
+  }
+  // la peste: dalle case i portatori escono con i morti, chi a sud e chi a nord; niente mercanti, ronde o banditore
+  if (v.peste) {
+    // la fossa è appena oltre le mura esterne
+    const fuori = Math.min(D, RING_2 + 5);
+    for (let i = 0; i < (houses.length ? portatoriOf(houses.length) : 0); i++) {
+      const to: Pt = r(i, 41) < 0.65 ? [ROAD_X, C + fuori] : [ROAD_X, C - fuori];
+      for (let k = 0; k < 6; k++) {
+        const home = houses[Math.floor(r(i, 42 + k * 20) * houses.length)];
+        if (add(`portatore-${i}`, 'portatore', home, to, { mode: 'passa', speed: 0.6 + r(i, 43) * 0.2, wait: r(i, 44) * 14, pause: [0, 2 + r(i, 45) * 5] }, i)) break;
+      }
+    }
+    return out;
   }
   // mercanti: dal bordo della mappa al mercato (o alla piazza) e via
   const market = m.objects.find(o => o.kind === 'mercato') ?? m.objects.find(o => o.kind === 'fondaco');

@@ -6,6 +6,7 @@
  * legge soltanto. `index.ts` la traduce in omini (walkers.ts) ed effetti
  * (effects.ts) quando la sua chiave cambia.
  */
+import { pesteCitta } from '../../domain/borghi';
 import type { FactionId } from '../../domain/fazioni';
 import type { EventOutcome, GameState } from '../../domain/types';
 import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/rules';
@@ -81,7 +82,7 @@ const fazione = (f: FactionId, n = 5): Copione => {
 const EVENTI: Record<number, Copione> = {
   1: { nemici: true, gruppi: [g('longobardo', 4, 'nord', 'soglia-nord')] },
   2: { gruppi: [g('saraceno', 3, 'nord', 'palazzo', 1.8), g('mercante-asino', 1, 'nord', 'palazzo', 1.8, 'arriva', { attesa: 2.5 })], monete: { dove: 'palazzo' } },
-  3: { tinta: 'peste', folla: 0.2, croci: true, gruppi: [g('carretto-vuoto', 1, 'piazza', 'sud', 0.8, 'va'), g('monaco', 2, 'chiesa', 'sud', 0.8, 'va', { attesa: 2 })] },
+  3: { tinta: 'peste', folla: 0.2, croci: true, gruppi: [g('portatore', 1, 'piazza', 'sud', 0.7, 'va')] },
   4: { gruppi: [g('cavaliere', 1, 'nord', 'palazzo', 1.9), g('soldato', 5, 'nord', 'palazzo', 1.9, 'arriva', { attesa: 1 }), g('carretto', 1, 'nord', 'palazzo', 1.9, 'arriva', { attesa: 5 })], monete: { dove: 'palazzo' } },
   5: { alluvione: true, folla: 0.6 },
   6: { polvere: 'piazza', monete: { dove: 'piazza' }, gruppi: [g('contadino', 3, 'case', 'piazza', 1.6)] },
@@ -258,6 +259,16 @@ export function sceneOf(st: GameState, i: number, quiet = false): Scena {
         }
       }
     }
+  }
+  // la peste in città dura tutto l'anno, in ogni fase e anche a guardarla da fuori: strade vuote, croci e portatori
+  if (p && pesteCitta(p, st.q) && ph.kind !== 'fine' && c.tinta !== 'peste') {
+    // l'imprevisto o il fatto in corso si vede lo stesso; spariscono i carri e i contadini di ogni giorno
+    c = { ...c, tinta: 'peste', croci: true, folla: 0.2, gruppi: ph.kind === 'evento' || ph.kind === 'fatto' ? c.gruppi : [] };
+    tag += ':peste';
+  }
+  if (c.tinta === 'peste') {
+    vita.peste = true;
+    vita.mercato = false;
   }
   // Spade e castelli: finché la banda di briganti resta nel feudo, si aggira fuori dalle mura fra il bosco e le porte
   // (anche nella veduta di fine anno); scacciata o pagata, la scena si rifà senza

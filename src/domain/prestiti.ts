@@ -14,6 +14,7 @@
  * - Rompere il vincolo: il ramo esce dalla casata (non è più parente, il suo prestigio non va più alla
  *   casata madre) e l'offeso ha un casus belli, come per un ripudio: in Spade e castelli vale un assalto subito.
  */
+import { pesteCitta } from './borghi';
 import { casaMadre, dinastiaRandom, ramiDi, type DinastiaState } from './dinastia';
 import { CASUS_ANNI } from './famiglia';
 import type { Game } from './turn';
@@ -152,12 +153,20 @@ export const richiestaFra = (d: DinastiaState, i: number, j: number) => (d.richi
 export const debitoCasata = (st: GameState, i: number) => (st.dinastia?.prestiti ?? []).filter(x => x.a === i && x.bene === 'scudi').reduce((s, x) => s + x.qty, 0);
 export const richiesteA = (d: DinastiaState, i: number) => (d.richiesteCasata ?? []).filter(x => x.a === i);
 
+/** Con la peste in una delle due città non passa nulla: prestiti, risposte e scadenze aspettano (null: si può). */
+export function prestitiFermi(st: GameState, i: number, j: number): string | null {
+  const k = [i, j].find(x => pesteCitta(st.players[x], st.q));
+  return k === undefined ? null : `c'è la peste in città da ${st.players[k].name}: le porte sono chiuse, se ne riparla quando è passata`;
+}
+
 /** Perché `chi` non può chiedere ad `a` qty di bene (null: può). */
 export function bloccoRichiesta(g: Game, chi: number, a: number, bene: BeneCasata, qty: number): string | null {
   const st = g.state, d = st.dinastia;
   if (!d || !beniCasata(g).includes(bene)) return 'questo non si chiede in prestito';
   const r = ramoFra(d, chi, a);
   if (!r || st.players[a]?.caduto !== undefined) return 'si chiede solo fra casata madre e rami cadetti, finché il vincolo tiene';
+  const fermi = prestitiFermi(st, chi, a);
+  if (fermi) return fermi;
   if (prestitoFra(d, chi, a)) return "c'è già un prestito fra voi: prima va reso";
   if (richiestaFra(d, chi, a)) return "c'è già una richiesta in attesa di risposta";
   if (r.chiesto === st.q) return "quest'anno fra voi si è già chiesto un prestito";
@@ -190,6 +199,8 @@ export function chiediPrestito(g: Game, a: number, bene: BeneCasata, qty: number
 export function rispondiPrestito(g: Game, id: number, si: boolean): { ok: false; reason: string } | ({ ok: true } & EsitoRichiesta) {
   const d = g.state.dinastia!, req = (d.richiesteCasata ?? []).find(x => x.id === id && x.a === g.state.current);
   if (!req) return { ok: false, reason: 'nessuna richiesta di prestito' };
+  const fermi = si ? prestitiFermi(g.state, req.a, req.da) : null;
+  if (fermi) return { ok: false, reason: fermi };
   if (si && haBene(g, req.a, req.bene) < req.qty) return { ok: false, reason: `non avete ${quantoBene(req.bene, req.qty)} da prestare` };
   return { ok: true, ...esito(g, req, si) };
 }
@@ -222,14 +233,14 @@ function esito(g: Game, req: RichiestaCasata, si: boolean): EsitoRichiesta {
 
 /**
  * Inizio del turno: i prestiti del signore di turno arrivati a scadenza si rendono da soli, con quello
- * che c'è. Se non basta, il vincolo si rompe e chi ha prestato tiene quanto ha avuto.
+ * che c'è; con la peste in una delle due città si rendono l'anno dopo. Se non basta, il vincolo si rompe e chi ha prestato tiene quanto ha avuto.
  */
 export function scadenzePrestiti(g: Game): void {
   const st = g.state, d = st.dinastia, me = st.current;
   if (!d?.prestiti?.length) return;
   // chi è uscito di scena non rende e non riscuote
   d.prestiti = d.prestiti.filter(x => st.players[x.da]?.caduto === undefined && st.players[x.a]?.caduto === undefined);
-  for (const x of d.prestiti.filter(y => y.a === me && y.entro <= st.q)) {
+  for (const x of d.prestiti.filter(y => y.a === me && y.entro <= st.q && !prestitiFermi(st, me, y.da))) {
     d.prestiti = d.prestiti.filter(y => y !== x);
     const resi = Math.min(x.qty, daRendere(g, me, x.bene));
     sposta(g, me, x.da, x.bene, resi);
@@ -265,7 +276,7 @@ export function botPrestiti(g: Game, level: BotLevel): string | null {
   const st = g.state, d = st.dinastia, me = st.current, p = st.players[me];
   if (!d || !beniCasata(g).length) return null;
   // richieste rimaste in attesa (es. da un salvataggio in cui il signore era di un giocatore): risponde subito
-  for (const req of richiesteA(d, me)) esito(g, req, accettaBot(g, req, level));
+  for (const req of richiesteA(d, me).filter(x => !prestitiFermi(st, me, x.da))) esito(g, req, accettaBot(g, req, level));
   const kin = casateDelVincolo(st, me);
   if (!kin.length) return null;
   // scudi solo per un debito ancora dentro il credito (e che la rendita di un anno ripaga): si renderanno alla scadenza

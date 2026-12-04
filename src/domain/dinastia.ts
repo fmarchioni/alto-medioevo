@@ -47,7 +47,7 @@ import type { GameState, Gender, Player } from './types';
 /** anno in cui finisce la partita: incoronazione imperiale di Ottone I (2 febbraio 962) */
 export const ANNO_FINE = 962;
 
-export type CausaMorte = 'vecchiaia' | 'malattia' | 'battaglia' | 'rivolta' | 'congiura' | 'faida';
+export type CausaMorte = 'vecchiaia' | 'malattia' | 'battaglia' | 'rivolta' | 'congiura' | 'faida' | 'peste';
 export type Pericolo = 'battaglia' | 'rivolta';
 
 /** Un signore della casata. Gli anni sono in q (anno = 900 + q). */
@@ -353,8 +353,14 @@ export function addPericolo(d: DinastiaState, i: number, kind: Pericolo, rischio
   p[kind] = (p[kind] ?? 0) + rischio;
 }
 
-/** Rischi dell'anno, per causa. */
-export function rischi(d: DinastiaState, i: number, p: Player, q: number): Record<CausaMorte, number> {
+/** Con la peste in città muore così ogni membro della famiglia: il signore, il consorte e i figli in casa. */
+export const PESTE_FAMIGLIA = 0.3;
+
+/** L'anno scorso c'era la peste in città: i morti in famiglia si contano all'inizio di quest'anno. */
+export const pesteInCasa = (p: Player, q: number) => !!p.peste?.casa && p.peste.q === q - 1;
+
+/** Rischi dell'anno, per causa (la peste a parte, in rollMorte). */
+export function rischi(d: DinastiaState, i: number, p: Player, q: number): Record<Exclude<CausaMorte, 'peste'>, number> {
   const g = signoreOf(d, i), eta = etaOf(g, q), nat = rischioNaturale(eta, q - g.dal);
   // dopo i 50 anni la morte naturale è vecchiaia, prima è malattia
   const vecchio = eta >= 50;
@@ -373,7 +379,8 @@ export function rischi(d: DinastiaState, i: number, p: Player, q: number): Recor
 export function rollMorte(d: DinastiaState, i: number, p: Player, q: number): CausaMorte | null {
   const r = rischi(d, i, p, q);
   d.casate[i].pericoli = {};
-  const cause = Object.keys(r) as CausaMorte[];
+  if (pesteInCasa(p, q) && dinastiaRandom(d) < PESTE_FAMIGLIA) return 'peste';
+  const cause = Object.keys(r) as (keyof typeof r)[];
   const tot = cause.reduce((a, c) => a + r[c], 0);
   if (tot <= 0) return null;
   const x = dinastiaRandom(d);

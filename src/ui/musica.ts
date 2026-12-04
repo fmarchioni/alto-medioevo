@@ -10,6 +10,9 @@
  *   e il sottofondo riprende da dove era; dura comunque al più `durataMomenti` secondi (i jingle del grano fino in fondo).
  *   Vittoria e sconfitta in battaglia suonano finché la scena è aperta (da capo, se finiscono), poi 10 secondi di sfumatura.
  *
+ * - La peste: quando scoppia suona la sua traccia, tutta intera; poi niente musica (né sottofondo né tracce brevi, solo gli
+ *   effetti sonori) finché la peste non è finita (musicaPeste).
+ *
  * I browser non suonano prima di un gesto del giocatore: la musica parte al primo clic o tasto.
  * La scelta sì/no del giocatore si ricorda. Se il file di configurazione manca, valgono i valori qui sotto.
  */
@@ -22,8 +25,8 @@ export const CONFIG_URL = `${CARTELLA}musica.json`;
 const KEY = 'alto-medioevo/musica';
 
 /** Le tracce brevi dei momenti forti. */
-export type Stacco = 'requiem' | 'scongiuro' | 'festa' | 'battaglia' | 'sorpresa' | 'gloria' | 'intrigo' | 'alleluia' | 'sin' | 'vittoria' | 'sconfitta' | 'nozze';
-export const STACCHI: readonly Stacco[] = ['requiem', 'scongiuro', 'festa', 'battaglia', 'sorpresa', 'gloria', 'intrigo', 'alleluia', 'sin', 'vittoria', 'sconfitta', 'nozze'];
+export type Stacco = 'requiem' | 'scongiuro' | 'festa' | 'battaglia' | 'sorpresa' | 'gloria' | 'intrigo' | 'alleluia' | 'sin' | 'vittoria' | 'sconfitta' | 'nozze' | 'peste';
+export const STACCHI: readonly Stacco[] = ['requiem', 'scongiuro', 'festa', 'battaglia', 'sorpresa', 'gloria', 'intrigo', 'alleluia', 'sin', 'vittoria', 'sconfitta', 'nozze', 'peste'];
 /** I jingle dopo la distribuzione del grano (culle piene, morti di fame): suonano fino in fondo, oltre `durataMomenti`. */
 const JINGLE: readonly Stacco[] = ['alleluia', 'sin'];
 const JINGLE_MAX_S = 90;
@@ -51,7 +54,7 @@ export const CONFIG_DEFAULT: ConfigMusica = {
     'vie-mercanti': ['pax-lombardiae.mp3', 'main_game2.mp3', 'Ohrata_The_Final_Surge.mp3'],
     'spade-castelli': ['main_battle_expansion.mp3', 'main_battle_expansion2.mp3', 'Vows_of_the_Stone_Road.mp3'],
   },
-  momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3' },
+  momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3', peste: 'peste.mp3' },
   volume: 0.35,
   sfumatura: 6,
   silenzio: 3,
@@ -164,7 +167,7 @@ function attacca(): void {
   pausa = null;
   // durante una traccia breve il sottofondo tace: la traccia seguente aspetta che finisca
   // (anche quando la traccia breve è partita nel silenzio fra due tracce: prima le suonava sopra)
-  if (sospesa || stacco) {
+  if (sospesa || stacco || muta()) {
     pausa = setTimeout(attacca, 1000);
     return;
   }
@@ -264,6 +267,10 @@ export function cambiaMusica(): boolean {
     audio = null;
     sospesa = false;
     chiudiStacco(true);
+    // riaccesa nell'anno in cui la peste è scoppiata, la sua traccia ricomincia
+    if (lamento) ferma(lamento);
+    lamento = null;
+    ultimaPeste = '';
   }
   return on;
 }
@@ -333,7 +340,7 @@ export function lasciaStacco(): void {
 export function suonaStacco(tipo: Stacco, key: string): void {
   if (key === ultimo) return;
   ultimo = key;
-  if (!musicaAccesa() || typeof Audio === 'undefined') return;
+  if (muta() || !musicaAccesa() || typeof Audio === 'undefined') return;
   chiudiStacco(true, SFUMA_STACCO_MS, false);
   const s = new Audio(staccoUrl(tipo));
   s.volume = STACCO_VOLUME * (volumeMusica() / 100);
@@ -369,6 +376,59 @@ export function suonaStacco(tipo: Stacco, key: string): void {
   }, ZITTO_MS + 20);
 }
 
+// ---------------------------------------------------------------- la peste
+
+/** c'è la peste: il sottofondo e le tracce brevi tacciono */
+let peste = false;
+/** la traccia della peste, finché suona: arriva in fondo anche se la peste finisce prima */
+let lamento: HTMLAudioElement | null = null, ultimaPeste = '';
+const muta = () => peste || !!lamento;
+
+/**
+ * A ogni ridisegno nel turno del giocatore: c'è la peste? `scoppio`: l'epidemia appena scoppiata, la cui traccia suona una
+ * volta sola e per intero. Finita la peste il sottofondo riattacca da sé (attacca aspetta, e riprova ogni secondo).
+ */
+export function musicaPeste(ora: boolean, scoppio: string | null = null): void {
+  if (ora && !peste) {
+    chiudiStacco(false, ZITTO_MS, false);
+    const a = audio;
+    if (a) {
+      if (sospesa) ferma(a);
+      else sfuma(a, 0, ZITTO_MS, () => a.pause());
+      indice[modo] = (indice[modo] ?? 0) + 1;
+    }
+    audio = null;
+    sospesa = finendo = perCambio = false;
+    if (avviata || pausa) {
+      if (pausa) clearTimeout(pausa);
+      pausa = setTimeout(attacca, 1000);
+    }
+  }
+  peste = ora;
+  if (!ora || !scoppio || scoppio === ultimaPeste || !musicaAccesa() || typeof Audio === 'undefined') return;
+  ultimaPeste = scoppio;
+  if (lamento) ferma(lamento);
+  const s = new Audio(staccoUrl('peste'));
+  s.volume = STACCO_VOLUME * (volumeMusica() / 100);
+  lamento = s;
+  s.addEventListener('ended', () => { if (lamento === s) lamento = null; });
+  avviaAudio(s, () => {
+    // senza un gesto del giocatore il browser rifiuta: si riprova al prossimo ridisegno
+    if (lamento !== s) return;
+    lamento = null;
+    ultimaPeste = '';
+  });
+}
+
+/** La partita è finita, o si è usciti: torna la musica normale. */
+export function fineMusicaPeste(): void {
+  peste = false;
+  ultimaPeste = '';
+  const s = lamento;
+  lamento = null;
+  if (s) sfuma(s, 0, SFUMA_STACCO_MS, () => s.pause());
+}
+
 /** Al primo clic o tasto la musica parte (una volta sola: poi va da sé, traccia dopo traccia). */
 export function preparaMusica(doc: Document = document): void {
   void caricaConfig();
@@ -386,5 +446,5 @@ export function preparaMusica(doc: Document = document): void {
 /** Il giocatore ha mosso il cursore "Musica": sottofondo e traccia breve prendono subito il nuovo volume. */
 export function aggiornaVolumeMusica(): void {
   if (audio && !finendo && !sospesa && !sfumature.has(audio)) audio.volume = livello();
-  if (stacco && !sfumature.has(stacco)) stacco.volume = STACCO_VOLUME * (volumeMusica() / 100);
+  for (const a of [stacco, lamento]) if (a && !sfumature.has(a)) a.volume = STACCO_VOLUME * (volumeMusica() / 100);
 }

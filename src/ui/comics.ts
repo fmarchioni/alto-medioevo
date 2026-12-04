@@ -3,7 +3,8 @@
  * (classi .a-*), didascalia da fumetto, onomatopea e battuta di un personaggio.
  * Solo presentazione: gli effetti restano in src/domain/events.ts.
  */
-import { EVENTS } from '../domain/events';
+import { haLazzaretto } from '../domain/borghi';
+import { EVENTS, PESTE } from '../domain/events';
 import { stemmaBorgo } from './stemmi-borghi';
 import type { EventOutcome, Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -104,8 +105,8 @@ export const COMICS: Record<number, Comic> = {
     sound: ['DON... DON...', 'AHIMÈ!'],
     lines: ['Chiudete le porte!', 'Il morbo è nel borgo!', 'Pregate, pregate!'],
     captions: h => [
-      `Un morbo nero scende sul borgo, ${h}. Le campane suonano a morto: la peste si porta via quattro servi su dieci.`,
-      `Miasmi verdastri strisciano tra le case. Quando passano, il feudo ha perso il 40% dei suoi servi.`,
+      `Un morbo nero scende sul borgo, ${h}. Le campane suonano a morto: la peste svuota le case, una dopo l'altra.`,
+      `Miasmi verdastri strisciano tra le case. Quando passano, molte case restano vuote.`,
     ],
     scene: line => `${sky('#5c6a4e', '#a8ad86', 'sk3')}${ground('#6b6a4a')}
       ${house(30, 150)}${house(90, 150, 36, '#6b4a2c')}${house(240, 150, 44)}
@@ -353,7 +354,9 @@ export function comicText(eventId: number, p: Player, scudi?: number, covo?: str
   // i briganti di un borgo abbandonato: si dice da dove vengono
   const da = covo ? `${stemmaBorgo(covo)}I briganti di <b>${covo}</b>, il borgo che avete lasciato alla fame. `
     : amici ? `${stemmaBorgo(amici)}Volontari da <b>${amici}</b>, che non dimentica il vostro grano. ` : '';
-  return { caption: da + pick(c.captions(honorific(p), n(s))), sound: pick(c.sound), line: pick(c.lines) };
+  // la peste: il lazzaretto c'è, o manca
+  const peste = eventId !== PESTE ? '' : haLazzaretto(p) ? ' Il lazzaretto era pronto, e molti si salveranno.' : ' E non c\'è un lazzaretto dove portare i malati.';
+  return { caption: da + pick(c.captions(honorific(p), n(s))) + peste, sound: pick(c.sound), line: pick(c.lines) };
 }
 
 export function outcomeText(o: EventOutcome, p: Player): ComicText {

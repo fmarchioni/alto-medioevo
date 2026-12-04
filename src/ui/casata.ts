@@ -5,7 +5,7 @@
  */
 import {
   CASUS_ANNI, doteCasata, erede, etaP, ETA_MAGGIORE, ETA_NOZZE, fazioniSposabili, nomeConsorte, NOZZE_FAZIONE, personaOf, PRESTIGIO_RIPUDIO, pretendenti,
-  proposteA, REGGENZA_QUOTA, ripudiabili, signoreP, sposabili, type Matrimonio, type Persona, type Sposo,
+  nozzeFerme, proposteA, REGGENZA_QUOTA, ripudiabili, signoreP, sposabili, type Matrimonio, type Persona, type Sposo,
 } from '../domain/famiglia';
 import {
   APPANNAGGIO, casaMadre, congiurati, eleggibili, inReggenza, nomeCompleto, pesoVoto, RANGO_ELEGGIBILE, ramiDi, rischioCongiuraFratelli, signoreOf, TESTAMENTO_BONUS, votiTestamento, type Generazione,
@@ -229,8 +229,9 @@ export function renderCasata(g: Game, ui: CasataUi): string {
   }
   const reg = inReggenza(d, me, q) ? `<p class="hint">Regnate sotto reggenza fino al ${900 + signoreOf(d, me).reggenza!}: il consiglio trattiene il ${Math.round(REGGENZA_QUOTA * 100)}% della rendita.</p>` : '';
   const free = sposabili(d, me, q);
-  const nozze = free.length
-    ? `<ul class="nozze-list">${free.map(x => `<li><button data-act="din" data-op="membro" data-membro="${x.id}">Cercate nozze per ${esc(x.nome)}</button> <small>${etaP(x, q)} anni</small></li>`).join('')}</ul>`
+  const ferme = nozzeFerme(st, me);
+  const nozze = ferme ? `<p class="hint">${ferme.charAt(0).toUpperCase()}${ferme.slice(1)}.</p>`
+    : free.length ? `<ul class="nozze-list">${free.map(x => `<li><button data-act="din" data-op="membro" data-membro="${x.id}">Cercate nozze per ${esc(x.nome)}</button> <small>${etaP(x, q)} anni</small></li>`).join('')}</ul>`
     : `<p class="hint">Nessuno da sposare: i figli si sposano dai ${ETA_NOZZE} anni.</p>`;
   const rip = ripudiabili(d, me);
   const ripList = ui.ripudio !== undefined && rip.some(m => m.id === ui.ripudio)
@@ -254,7 +255,8 @@ export function renderCasata(g: Game, ui: CasataUi): string {
 export function nozzeDecision(g: Game): { title: string; body: string; options: { label: string; op: string; target?: number; primary?: boolean; act?: string }[] } | null {
   const d = g.state.dinastia;
   if (!d?.persone || g.state.phase.kind !== 'commercio') return null;
-  const x = proposteA(d, g.state.current)[0];
+  // con la peste in una delle due città la proposta aspetta l'anno dopo
+  const x = proposteA(d, g.state.current).find(y => !nozzeFerme(g.state, y.a, y.da));
   if (!x) return null;
   const mio = personaOf(d, x.mio), suo = personaOf(d, x.suo), q = g.state.q;
   // la dote la paga la famiglia della sposa: positiva se la ricevete voi

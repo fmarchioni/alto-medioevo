@@ -142,24 +142,29 @@ export function nozzeNotice(st: GameState, i: number, f: FattoFamiglia): Notice 
 /**
  * Avviso d'inizio turno per i lutti e le nascite in famiglia (Dinastia): il signore li apprende
  * subito, con la vignetta, e non dal giornale di fine anno. Il lutto viene prima della nascita.
+ * `morto`: il signore morto nello stesso anno; chi legge è il suo erede, e i parenti sono del morto.
  */
-export function famigliaNotice(p: Player, facts: FattoFamiglia[]): Notice | null {
+export function famigliaNotice(p: Player, facts: FattoFamiglia[], morto?: Extract<ChronicleFact, { t: 'successione' }>): Notice | null {
   const lutti = facts.filter(f => f.k === 'lutto'), nascite = facts.filter(f => f.k === 'nascita');
   if (!lutti.length && !nascite.length) return null;
+  const donna = (f: FattoFamiglia) => f.rel === 'figlia' || (f.rel === 'consorte' && (morto?.gender ?? p.gender) === 1);
   const chi = (f: FattoFamiglia) => {
     if (f.k !== 'lutto') return esc(f.chi);
+    if (morto) return `<b>${esc(f.chi)}</b> (${f.rel !== 'consorte' ? f.rel : donna(f) ? 'moglie' : 'marito'} di ${esc(morto.morto)})`;
     const rel = f.rel === 'figlio' ? 'vostro figlio' : f.rel === 'figlia' ? 'vostra figlia' : p.gender === 1 ? 'vostra moglie' : 'vostro marito';
     return `${rel} <b>${esc(f.chi)}</b>`;
   };
   const frasi: string[] = [];
   if (lutti.length) {
-    const nomi = lutti.map(chi).join(', ').replace(/, ([^,]*)$/, ' e $1');
-    frasi.push(`${lutti.length === 1 ? 'È morto' : 'Sono morti'} ${nomi}. La corte veste il lutto, le campane suonano a morto e il vescovo celebra le esequie nella cattedrale.`
-      .replace(/^È morto (vostra)/, 'È morta $1'));
+    const nomi = (ff: FattoFamiglia[]) => ff.map(chi).join(', ').replace(/, ([^,]*)$/, ' e $1');
+    const peste = lutti.filter(f => f.peste), altri = lutti.filter(f => !f.peste);
+    if (peste.length) frasi.push(`La peste è entrata anche a palazzo, e si è portata via ${nomi(peste)}.`);
+    if (altri.length) frasi.push(`${altri.length > 1 ? 'Sono morti' : donna(altri[0]) ? 'È morta' : 'È morto'} ${nomi(altri)}.`);
+    frasi.push('La corte veste il lutto, le campane suonano a morto e il vescovo celebra le esequie nella cattedrale.');
   }
   for (const f of nascite) {
     if (f.k !== 'nascita') continue;
-    frasi.push(`${lutti.length ? 'Ma il Signore dà e il Signore toglie: ' : ''}${f.gender === 1 ? 'è nato vostro figlio' : 'è nata vostra figlia'} <b>${esc(f.chi)}</b>, e il feudo festeggia il nuovo membro della casata.`);
+    frasi.push(`${lutti.length ? 'Ma il Signore dà e il Signore toglie: ' : ''}${f.gender === 1 ? 'è nato' : 'è nata'} ${morto ? '' : f.gender === 1 ? 'vostro figlio ' : 'vostra figlia '}<b>${esc(f.chi)}</b>${morto ? ` (${f.gender === 1 ? 'figlio' : 'figlia'} di ${esc(morto.morto)})` : ''}, e il feudo festeggia il nuovo membro della casata.`);
   }
   const s: Scena = lutti.length
     ? { art: 'morte-famiglia', caption: lutti.length === 1 && lutti[0].k === 'lutto' ? `La morte di ${lutti[0].chi}` : 'Lutto a corte' }

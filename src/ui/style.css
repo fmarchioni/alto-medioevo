@@ -163,6 +163,14 @@ input[type="number"] { width: 8em; }
 .card-title { font-size: 1.1rem; color: var(--ink); }
 .card-sub { font-size: .85rem; color: var(--muted); }
 
+/* ---------- dialoghi a scelta, come nelle avventure (src/ui/dialoghi.ts) ---------- */
+.dialogo { background: #1c120a; border: 2px solid var(--gold); border-radius: 10px; padding: 8px; margin: 8px 0 12px; }
+.dialogo .battuta.battuta { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; box-shadow: none; padding: 8px 10px; color: #e3bb4f; font-size: 1rem; line-height: 1.35; white-space: normal; }
+.dialogo .battuta.battuta small { display: block; margin-top: 3px; color: #c9b48a; font-size: .8rem; line-height: 1.35; }
+.dialogo .battuta.battuta:hover:not(:disabled), .dialogo .battuta.battuta:focus-visible { background: #3e2617; color: #fff3c4; }
+.dialogo .battuta.battuta:disabled { opacity: .5; }
+.dialogo .detto { margin: 4px 10px; color: #fff3c4; }
+
 /* ---------- scelta della quantità ---------- */
 .decide { animation: say-in .3s ease-out; }
 .qty-row { display: flex; gap: 12px; align-items: center; }

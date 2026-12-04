@@ -4,7 +4,7 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { assaltaCovo, borgoDeiProfughi, chiudiBorghi, covoDeiBriganti, creaBorghi, daiAlBorgo, domandaDopoPeste, forzeCovo, inizioBorghi, pesoCovi, pesoDecime, pesteOra, richiesteBorghi, tiraPeste, voceBorghi, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
+import { assaltaCovo, BORGHI, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, INT, type RateKind, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -23,6 +23,7 @@ import {
   resolveFaction, winChance, type Defense, type FactionOption,
   UNGARI_GRANO_MIN, UNGARI_TENTATIVI,
 } from './fazioni';
+import { dialogoPeste, rispondiPeste, type EsitoPeste, type OpzionePeste, type SceltaPeste } from './dialoghi';
 import { Mulberry32 } from './rng';
 import { canInvestTimes, invest, roomFor, type InvestmentKind } from './investments';
 import { bottino, cartaInMano, COMPLICE_CHANCE, IMPRESA_SUCCESSO, impresaOfEvent, multa, scadenza, silenzioDal } from './imprese';
@@ -31,7 +32,7 @@ import {
   accettaNozze, annoFamiglia, casusBelli, celebra, doteCasata, doteForestiera, ETA_MAGGIORE, etaP, nozzeBlock, nozzeDi, parenti, personaOf, REGGENZA_QUOTA, ripudia, ripudiabili, signoreP, type Sposo,
 } from './famiglia';
 import { cittaLibere, cittaRamo, fondaRamo, fondatoreRamo, rischioCongiura, trasferisci, type Avviso } from './dinastia';
-import { sposabili } from './famiglia';
+import { nozzeFerme, sposabili } from './famiglia';
 import { chiediPrestito, quantoBene, rispondiPrestito, scadenzePrestiti, type BeneCasata, type EsitoRichiesta } from './prestiti';
 import { APPANNAGGIO, congiuraSuccessione, congiurati, fratelliErede, eleggibili, eleggiSuccessore, ETA_MALUMORI, etaOf, nasceRamo, primoRe, type AnnuncioCorona } from './dinastia';
 import { addPericolo, annotaRango, candidaAlTrono, casataVincitrice, initDinastia, inReggenza, prestigioOf, rinominaErede, RISCHIO_BATTAGLIA, RISCHIO_RIVOLTA, rollMorte, signoreOf, succedi, type Pericolo, type Successione } from './dinastia';
@@ -211,8 +212,6 @@ export class Game {
     const st = this.state;
     // Dinastia: il signore può morire prima di cominciare l'anno; l'erede gioca il turno con quello che gli resta
     const succ = this.deathAtTurnStart();
-    // Dinastia: i prestiti di casata scaduti si rendono da soli (prima dei dispacci dell'espansione)
-    scadenzePrestiti(this);
     if (st.options.annate) st.annate ??= initAnnate(st);
     const annata = st.annate ? annataOf(st.annate, st.current, st.q) : undefined;
     startOfTurn(this.player, st.scalars, this.rng, annata);
@@ -238,6 +237,8 @@ export class Game {
       delete st.scalars.coloni;
     }
     this.startBorghi(annata);
+    // Dinastia: i prestiti di casata scaduti si rendono da soli (prima dei dispacci dell'espansione, e dopo aver saputo della peste)
+    scadenzePrestiti(this);
     this.rules?.onTurnStart?.(this);
     this.state.spoiledThisYear = false;
     // un'espansione può arrestare il signore all'inizio del turno (arrestCurrent)
@@ -466,6 +467,9 @@ export class Game {
     if (no) return no;
     const d = this.state.dinastia!, prop = (d.proposte ?? []).find(x => x.id === id && x.a === this.state.current);
     if (!prop) return { ok: false, reason: 'nessuna proposta di nozze' };
+    // con la peste la proposta non cade: aspetta
+    const ferme = accetta ? nozzeFerme(this.state, prop.a, prop.da) : null;
+    if (ferme) return { ok: false, reason: ferme };
     return this.settleNozze(prop, accetta);
   }
 
@@ -652,7 +656,7 @@ export class Game {
       if (q > scadenza(i)) {
         delete p.impresa;
         this.record({ t: 'impresa', id: i.id, esito: 'scaduta', amount: 0 });
-      }
+      } else if (pesteCitta(p, q)) i.dal++; // con le porte chiuse l'impresa non si tenta: l'occasione dura un anno in più
       return false;
     }
     if (q > silenzioDal(i)) {
@@ -697,7 +701,7 @@ export class Game {
   /** Il signore di turno può giocare la sua carta adesso (nella Delibera o nei dispendimenti). */
   canUseImpresa(): boolean {
     const k = this.state.phase.kind;
-    return (k === 'commercio' || k === 'investimenti') && cartaInMano(this.player, this.state.q);
+    return (k === 'commercio' || k === 'investimenti') && !pesteCitta(this.player, this.state.q) && cartaInMano(this.player, this.state.q);
   }
 
   /** Gioca la carta: metà delle volte il bottino, metà l'arresto. */
@@ -826,11 +830,26 @@ export class Game {
     sc.domandaAnno = sc.domanda;
     sc.nutrito = 0;
     sc.venduto = 0;
-    const { compra, vendi } = grainPrices(sc.prezzo, p.fiducia);
-    sc.prezzoBase = sc.prezzo;
-    sc.ricarico = ricarico(p.fiducia);
+    this.prezziDeiMercanti(sc.prezzo, p.fiducia);
+  }
+
+  /** Il prezzo del grano dell'anno, con il ricarico dei mercanti sfiduciati. */
+  private prezziDeiMercanti(base: number, fiducia: number): void {
+    const sc = this.state.scalars, { compra, vendi } = grainPrices(base, fiducia);
+    sc.prezzoBase = base;
+    sc.ricarico = ricarico(fiducia);
     sc.prezzo = compra;
     sc.prezzoVendita = vendi;
+  }
+
+  /** Finita la peste i commerci riprendono di slancio: la fiducia dei mercanti sale al massimo, e tutti lo sanno. */
+  private ripresaDopoPeste(): void {
+    const p = this.player, sc = this.state.scalars, f = BORGHI.peste.ripresa;
+    if (p.fiducia === undefined || p.fiducia >= f) return;
+    p.fiducia = f;
+    if (sc.inizio) sc.inizio.fiducia = f;
+    this.prezziDeiMercanti(sc.prezzoBase ?? sc.prezzo, f);
+    this.record({ t: 'borghi', ripresa: true });
   }
 
   // ---------- i borghi vicini (opzione `borghi`)
@@ -839,13 +858,18 @@ export class Game {
   private startBorghi(annata: AnnataKind | undefined): void {
     const st = this.state, p = this.player, sc = st.scalars;
     delete sc.borghiInizio;
+    delete sc.mercatiPeste;
+    delete p.cantieri;
     if (!st.options.borghi || p.caduto !== undefined) {
       delete sc.borghi;
       return;
     }
     p.borghi ??= creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
-    tiraPeste(p, st.q, !!st.options.ricorrenza && inPausa(p, eventKey(PESTE), st.q));
+    st.epidemie ??= creaEpidemie(!!st.options.dinastia, st.rngState.reduce((a, v) => (a ^ v) >>> 0, 0), st.q);
+    tiraPeste(p, st.q, st.epidemie);
     const peste = pesteOra(p, st.q);
+    if (peste) sc.mercatiPeste = mercatiPeste(p, st.q);
+    else if (pesteFinita(p, st.q)) this.ripresaDopoPeste();
     if (peste?.borghi.length) this.record({ t: 'borghi', peste: peste.borghi.map(i => p.borghi![i].nome) });
     const fame = domandaDopoPeste(p, st.q, sc.domanda);
     sc.domanda += fame;
@@ -858,6 +882,25 @@ export class Game {
       const nome = (i: number) => p.borghi![i].nome;
       this.record({ t: 'borghi', resi: ini.resi.map(x => ({ nome: nome(x.borgo), qty: x.qty })), aiuti: ini.aiuti.map(x => ({ nome: nome(x.borgo), qty: x.qty })), ...(ini.furti ? { furti: ini.furti.map(x => ({ nome: nome(x.borgo), qty: x.qty })) } : {}) });
     }
+  }
+
+  /** Il dialogo che si apre prima della Delibera (null: nessuno, o già fatto). */
+  dialogo(): OpzionePeste[] | null {
+    return this.state.phase.kind === 'commercio' && this.state.scalars.borghi ? dialogoPeste(this.player, this.state.q) : null;
+  }
+
+  /** Risponde nel dialogo. */
+  rispondi(id: SceltaPeste): ActionResult & { esito?: EsitoPeste } {
+    this.expect('commercio');
+    const o = this.dialogo()?.find(x => x.id === id);
+    if (!o) return { ok: false, reason: 'non è il momento' };
+    if (!o.ok) return { ok: false, reason: 'tesoro e credito insufficienti' };
+    const esito = rispondiPeste(this.player, this.state.scalars, this.state.q, id, this.levaSoldati());
+    if (esito.soldati) this.rules?.perdeSoldati?.(this, esito.soldati);
+    this.log(`contro la peste sceglie: ${id}`);
+    this.record({ t: 'dialogoPeste', scelta: id, scudi: esito.scudi, citta: pesteCitta(this.player, this.state.q), ...(esito.riuscita === undefined ? {} : { riuscita: esito.riuscita }) });
+    this.sync();
+    return { ok: true, esito };
   }
 
   /** Dà grano al borgo i: vendendolo, donandolo o prestandolo. */
@@ -877,7 +920,7 @@ export class Game {
   /** Le forze davanti al covo del borgo i (null: non è un covo, o quest'anno è già stato assalito). */
   covo(i: number): ForzeCovo | null {
     const b = this.player.borghi?.[i], r = this.state.scalars.borghi?.[i];
-    if (!b || !r || b.covo === undefined || b.assalto === this.state.q || pesteOra(this.player, this.state.q)) return null;
+    if (!b || !r || b.covo === undefined || b.assalto === this.state.q || pesteCitta(this.player, this.state.q) || borgoMalato(this.player, i, this.state.q)) return null;
     return forzeCovo(this.player, r.abitanti, this.levaSoldati());
   }
 
@@ -920,7 +963,7 @@ export class Game {
     this.expect('commercio');
     if (!isQuantity(qty)) return { ok: false, reason: 'quantità non valida' };
     const sc = this.state.scalars, p = this.player;
-    if (pesteOra(p, this.state.q)) return { ok: false, reason: 'c\'è la peste, e le porte della città sono chiuse' };
+    if (pesteCitta(p, this.state.q)) return { ok: false, reason: 'c\'è la peste, e le porte della città sono chiuse' };
     const price = sc.prezzoVendita ?? sc.prezzo;
     const r = sellGrain(p, sc, qty);
     if (r.ok) {
@@ -995,9 +1038,9 @@ export class Game {
   /** Estrae l'evento dell'anno (dopo il nutrimento, ed eventualmente gli affari fra signori). */
   private drawYearEvent(): void {
     // la peste in città è l'imprevisto dell'anno: nessun esercito si avvicina (chi è stato chiamato verrà dopo)
-    if (pesteOra(this.player, this.state.q)?.casa) {
-      if (this.state.options.ricorrenza) segnaRicorrenza(this.player, eventKey(PESTE), this.state.q);
-      return this.eventoFisso(EVENTS.find(e => e.id === PESTE)!);
+    if (pesteCitta(this.player, this.state.q)) {
+      const ev = EVENTS.find(e => e.id === PESTE)!;
+      return this.eventoFisso({ ...ev, effect: { kind: 'serviPercent', percent: mortiPeste(this.player) } });
     }
     if (this.visitaChiamata()) return;
     if (this.cignoNero()) return;
@@ -1058,6 +1101,7 @@ export class Game {
   /** Un imprevisto senza scelta: l'effetto è immediato. */
   private eventoFisso(ev: RandomEvent): void {
     const outcome = applyFixedEvent(this.player, ev);
+    if (ev.id === PESTE && haLazzaretto(this.player)) outcome.lazzaretto = true;
     if (ev.id === RIOT_EVENT) this.pericolo(this.state.current, 'rivolta', RISCHIO_RIVOLTA);
     this.rules?.onEvent?.(this, ev.id, outcome);
     this.tame(outcome);
@@ -1266,7 +1310,7 @@ export class Game {
       p.scudi -= amount;
       this.record({ t: 'fattoAnnuo', kind: 'decima', amount });
     }
-    const pilgrims = Math.min(this.luckCap(), pilgrimIncome(p));
+    const pilgrims = Math.min(this.luckCap(), pilgrimIncome(p, this.state.q));
     if (pilgrims > 0) {
       p.scudi += pilgrims;
       this.record({ t: 'fattoAnnuo', kind: 'pellegrini', amount: pilgrims });
@@ -1353,6 +1397,19 @@ export class Game {
     return { ok: true };
   }
 
+  /** Con la peste nei borghi: costruisce il lazzaretto, prima che arrivi in città (nei dispendimenti). */
+  buildLazzaretto(): ActionResult {
+    this.expect('investimenti');
+    const p = this.player, c = puoLazzaretto(p, this.state.q), scudi = costoLazzaretto(p);
+    if (!c.ok) return c;
+    p.scudi -= scudi;
+    p.lazzaretto = p.peste!.dal;
+    this.log(`costruisce il lazzaretto: ${scudi} scudi`);
+    this.record({ t: 'lazzaretto', scudi });
+    this.enterInvestments();
+    return { ok: true };
+  }
+
   /** Saldo dei cittadini (opzione `migrazioni`): le voci per il signore di turno, del gioco base e dell'espansione. */
   vociMigrazione(): VoceMigrazione[] {
     const borghi = this.state.scalars.borghi ? voceBorghi(this.player, this.state.scalars.borghi) : null;
@@ -1361,7 +1418,10 @@ export class Game {
 
   /** Servi che arriveranno (o partiranno) a fine anno; 0 senza l'opzione `migrazioni`. */
   saldoCittadini(): number {
-    return this.state.options.migrazioni ? Math.max(saldoMigratorio(this.vociMigrazione()), -Math.max(0, this.player.servi)) : 0;
+    if (!this.state.options.migrazioni) return 0;
+    const saldo = Math.max(saldoMigratorio(this.vociMigrazione()), -Math.max(0, this.player.servi));
+    // con la peste in città le porte sono chiuse: nessuno arriva e nessuno parte
+    return pesteCitta(this.player, this.state.q) ? 0 : saldo;
   }
 
   /** Opzione 5 "karta": rivede il reame e torna agli investimenti. */

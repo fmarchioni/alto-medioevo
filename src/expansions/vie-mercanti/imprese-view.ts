@@ -5,7 +5,7 @@
  */
 import type { Game } from '../../domain/turn';
 import { bubble, COMICS, ground, hood, person, sky } from '../../ui/comics';
-import { ANNACQUATO_SCOPERTO, CONSOLE_COSTO, CONSOLE_SCANDALO, fairOpen, visibleTo, type FieraState } from './fiera';
+import { ANNACQUATO_SCOPERTO, CONSOLE_COSTO, CONSOLE_SCANDALO, fairNow, visibleTo, type FieraState } from './fiera';
 import { contractLine } from './fiera-view';
 import { hasPort } from './geografia';
 import {
@@ -102,7 +102,7 @@ function cardBody(g: Game, st: ImpreseState & FieraState, c: CartaMerc, can: boo
         <button data-act="ext" data-op="smuggle" ${can && max >= CONTRABBANDO_MIN ? '' : 'disabled'}>Imbarcate</button></span>`;
     }
     case 'console': {
-      const f = fairOpen(st, g.state.q), vis = f ? visibleTo(f, g.state.current) : [];
+      const f = fairNow(g, st), vis = f ? visibleTo(f, g.state.current) : [];
       const opts = vis.map(k => `<option value="${k.id}">${contractLine(k)}</option>`).join('');
       return `<p>Per ${n(CONSOLE_COSTO)} scudi un contratto della fiera è vostro al prezzo base, qualunque cosa offrano gli altri. Una volta su ${Math.round(1 / CONSOLE_SCANDALO)} si viene a sapere: niente contratto, prestigio perduto e fuori dalle due fiere seguenti.</p>
         ${vis.length ? `<span class="ext-form"><select name="console-k" aria-label="contratto">${opts}</select>

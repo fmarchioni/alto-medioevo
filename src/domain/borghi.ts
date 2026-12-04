@@ -67,16 +67,19 @@ export const BORGHI = {
   /** peso che ogni covo aggiunge alle decime dell'abate: i complici sono i suoi briganti */
   decime: 2,
   /**
-   * la peste: in media un anno su sei colpisce la città o almeno un borgo. Non prima dell'anno `dal`, e dopo una peste
-   * passano `tregua` anni; poi ogni anno scoppia con probabilità `anno`, in un luogo a caso fra la città e i tre borghi,
-   * e ciascuno degli altri la prende con probabilità `contagio`. Nei `tregua` anni dopo, chi l'ha avuta chiede più grano: la città una quota della
-   * domanda, i borghi tante misure per abitante.
+   * la peste: un'epidemia per partita, due in Dinastia. L'anno in cui comincia è deciso in anticipo, in una di queste
+   * finestre (la prima: mai nei primi quattro anni), e dura al più tre anni (tiraPeste). `citta` è la probabilità che
+   * tocchi alla città nel primo, secondo e terzo anno. Nei `dopo` anni seguenti chi l'ha avuta chiede più grano: la
+   * città una quota della domanda, i borghi tante misure per abitante. `mercati` è la quota della rendita dei mercati
+   * che resta con la peste in città o nei borghi (in città se ne perdono ancora da 1 a `sorte` punti su cento); finita l'epidemia la fiducia dei mercanti sale a `ripresa` (0: no).
    */
-  peste: { dal: 3, tregua: 2, anno: 0.25, contagio: 0.1, domanda: 0.25, misure: 2 },
+  peste: { regno: [[4, 12]], dinastia: [[4, 20], [30, 50]], citta: [0.25, 0.5, 0.25], dopo: 2, domanda: 0.25, misure: 2, mercati: { citta: 0.5, borghi: 0.75, sorte: 25 }, ripresa: 100 },
+  /** servi che la peste in città si porta via (su cento), senza e con il lazzaretto; il lazzaretto costa `costo` scudi per servo, almeno `minimo` */
+  lazzaretto: { senza: 40, con: 20, costo: 1, minimo: 1000 },
 };
 
-/** L'ultima peste attorno a un signore: l'anno, se ha colpito la sua città e quali borghi. */
-export interface Peste { q: number; casa: boolean; borghi: number[] }
+/** L'ultima peste attorno a un signore: l'anno, se ha colpito la sua città o quale borgo, e l'anno in cui è cominciata l'epidemia. */
+export interface Peste { q: number; casa: boolean; borghi: number[]; dal?: number; /** rischio che l'anno dopo passi in città, se il signore l'ha cambiato (src/domain/dialoghi.ts) */ rischio?: number }
 
 /** vittoria: il covo è espugnato; mezza: la banda si disperde per un anno; sconfitta */
 export type EsitoCovo = 'vittoria' | 'mezza' | 'sconfitta';
@@ -99,6 +102,8 @@ export interface Borgo {
   assalto?: number;
   /** anno in cui la banda dispersa non ruba */
   dispersi?: number;
+  /** anno dell'ultima peste nel borgo */
+  peste?: number;
   /** merce che i suoi mercanti hanno già comprato nell'anno q */
   comprato?: { q: number; merci: Record<string, number> };
 }
@@ -128,7 +133,7 @@ const NOMI = [
   'Molino del Rio', 'Selvapiana', 'Borgo dei Frati', 'Acquaviva', 'San Lorenzo', 'Poggio Rosso', 'Castagneto', 'Canneto', 'Roccabruna',
 ];
 
-const mix = (...xs: number[]) => xs.reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261);
+export const mix = (...xs: number[]) => xs.reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261);
 
 /** I tre borghi di un signore (il nome dipende dal feudo). */
 export function creaBorghi(p: Player, salt: number): Borgo[] {
@@ -149,33 +154,96 @@ export const abitantiBorgo = (i: number, q: number) => Math.round(BORGHI.abitant
 
 // ---------------------------------------------------------------- la peste
 
-/** La peste di quest'anno (assente: nessuna): le porte della città sono chiuse. */
-export const pesteOra = (p: Player, q: number) => (p.peste?.q === q ? p.peste : undefined);
-
-/** Gli anni dopo la peste: chi l'ha avuta chiede più grano. */
-const dopoPeste = (p: Player, q: number) => (p.peste && q > p.peste.q && q <= p.peste.q + BORGHI.peste.tregua ? p.peste : undefined);
-
-/** Inizio dell'anno: la peste scoppia in città o nei borghi? `salva`: la città l'ha avuta da poco, tocca solo ai borghi. */
-export function tiraPeste(p: Player, q: number, salva = false): void {
-  const x = BORGHI.peste, bb = p.borghi ?? [];
-  if (!bb.length || q < x.dal || (p.peste && q <= p.peste.q + x.tregua)) return;
-  const r = new Mulberry32(mix(bb[0].seme, q, 0x9e57e));
-  if (r.next() >= x.anno) return;
-  const luoghi = [...(salva ? [] : [-1]), ...bb.keys()], primo = luoghi[INT(r.next() * luoghi.length)];
-  const colpiti = luoghi.filter(i => r.next() < x.contagio || i === primo);
-  p.peste = { q, casa: colpiti.includes(-1), borghi: colpiti.filter(i => i >= 0) };
+/** Gli anni (q) in cui cominciano le epidemie della partita. `ora`: un salvataggio vecchio le decide a partita in corso. */
+export function creaEpidemie(dinastia: boolean, salt: number, ora: number): number[] {
+  const r = new Mulberry32(mix(salt, 0x9e57e));
+  return (dinastia ? BORGHI.peste.dinastia : BORGHI.peste.regno).filter(([, a]) => a >= ora).map(([da, a]) => {
+    const primo = Math.max(da, ora);
+    return primo + INT(r.next() * (a - primo + 1));
+  });
 }
 
-/** Misure che la città chiede in più dopo la peste. */
-export const domandaDopoPeste = (p: Player, q: number, domanda: number) => (dopoPeste(p, q)?.casa ? INT(domanda * BORGHI.peste.domanda) : 0);
+/** La peste di quest'anno attorno al signore, in città o in un borgo (assente: nessuna). */
+export const pesteOra = (p: Player, q: number) => (p.peste?.q === q ? p.peste : undefined);
 
-/** Le richieste dei borghi del signore nell'anno q (anche un covo di briganti ha fame). Con la peste le porte sono chiuse: nessuno chiede. */
+/** La peste è in città: le porte sono chiuse, nessuno entra e nessuno esce. */
+export const pesteCitta = (p: Player, q: number) => !!pesteOra(p, q)?.casa;
+
+/** Quota della rendita dei mercati che resta quest'anno (1: niente peste). */
+export function mercatiPeste(p: Player, q: number): number {
+  const x = pesteOra(p, q), m = BORGHI.peste.mercati;
+  if (!x) return 1;
+  if (!x.casa) return m.borghi;
+  const r = new Mulberry32(mix(p.borghi?.[0]?.seme ?? 0, q, 0x3e2ca));
+  return (Math.round(m.citta * 100) - (m.sorte ? 1 + INT(r.next() * m.sorte) : 0)) / 100;
+}
+
+/** L'epidemia è finita l'anno scorso: si riaprono le strade, e i mercanti tornano pieni di fiducia. */
+export const pesteFinita = (p: Player, q: number) => p.peste?.q === q - 1;
+
+/** La peste è nel borgo i: con lui non si tratta. */
+export const borgoMalato = (p: Player, i: number, q: number) => !!pesteOra(p, q)?.borghi.includes(i);
+
+/** Perché i soldati non lasciano la città appestata. */
+export const FORTINO_CHIUSO = 'c\'è la peste in città, e i soldati non escono dal fortino';
+
+/** La peste è finita da poco: chi l'ha avuta chiede più grano. */
+const daPoco = (anno: number | undefined, q: number) => anno !== undefined && q > anno && q <= anno + BORGHI.peste.dopo;
+
+/**
+ * Inizio dell'anno: dove arriva la peste. Il primo anno dell'epidemia tocca a un luogo a caso fra la città e i tre
+ * borghi. Se tocca a un borgo, il secondo anno metà delle volte passa in città, altrimenti in un altro borgo; se la città
+ * è ancora indenne, il terzo e ultimo anno tocca di nuovo a uno dei quattro luoghi. Presa la città, l'epidemia è finita.
+ */
+export function tiraPeste(p: Player, q: number, epidemie: number[]): void {
+  const x = BORGHI.peste, bb = p.borghi ?? [], dal = epidemie.find(e => q >= e && q < e + x.citta.length);
+  if (!bb.length || dal === undefined || p.peste?.q === q) return;
+  // gli anni dopo il primo continuano l'epidemia solo per chi l'ha vista cominciare, e ha la città indenne
+  if (q > dal && (p.peste?.dal !== dal || p.peste.casa)) return;
+  const r = new Mulberry32(mix(bb[0].seme, q, 0x9e57e));
+  // il signore può avere cambiato il rischio della città nel dialogo dell'anno scorso
+  if (r.next() < ((q > dal ? p.peste!.rischio : undefined) ?? x.citta[q - dal])) {
+    p.peste = { q, casa: true, borghi: [], dal };
+    return;
+  }
+  const sani = q === dal + 1 ? [...bb.keys()].filter(i => !p.peste!.borghi.includes(i)) : [...bb.keys()];
+  const i = sani[INT(r.next() * sani.length)];
+  bb[i].peste = q;
+  p.peste = { q, casa: false, borghi: [i], dal };
+}
+
+/** Probabilità che l'anno prossimo la peste passi dai borghi alla città (0: l'epidemia è finita, o non c'è). */
+export function rischioPeste(p: Player, q: number): number {
+  const x = pesteOra(p, q);
+  return x && !x.casa && x.dal !== undefined ? x.rischio ?? BORGHI.peste.citta[q + 1 - x.dal] ?? 0 : 0;
+}
+
+/** Il lazzaretto vale per l'epidemia in corso. */
+export const haLazzaretto = (p: Player) => p.lazzaretto !== undefined && p.lazzaretto === p.peste?.dal;
+
+export const costoLazzaretto = (p: Player) => Math.max(BORGHI.lazzaretto.minimo, Math.ceil((Math.max(0, p.servi) * BORGHI.lazzaretto.costo) / 100) * 100);
+
+/** Si può costruire il lazzaretto? Solo con la peste nei borghi, prima che arrivi in città. */
+export function puoLazzaretto(p: Player, q: number): { ok: true } | { ok: false; reason: string } {
+  if (!rischioPeste(p, q)) return { ok: false, reason: 'la peste non minaccia la città' };
+  if (haLazzaretto(p)) return { ok: false, reason: 'il lazzaretto è già pronto' };
+  if (p.scudi - costoLazzaretto(p) < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
+  return { ok: true };
+}
+
+/** Servi su cento che la peste in città si porta via, con il lazzaretto e con la risposta data a Frate Anselmo quest'anno. */
+export const mortiPeste = (p: Player) => (haLazzaretto(p) ? BORGHI.lazzaretto.con : BORGHI.lazzaretto.senza) + (p.peste && p.rispostePeste?.q === p.peste.q ? p.rispostePeste.morti : 0);
+
+/** Misure che la città chiede in più dopo la peste. */
+export const domandaDopoPeste = (p: Player, q: number, domanda: number) => (p.peste?.casa && daPoco(p.peste.q, q) ? INT(domanda * BORGHI.peste.domanda) : 0);
+
+/** Le richieste dei borghi del signore nell'anno q (anche un covo di briganti ha fame). Non chiede il borgo appestato, né nessuno se la peste è in città. */
 export function richiesteBorghi(p: Player, q: number, delFeudo: AnnataKind): RichiestaBorgo[] {
-  const chiuse = !!pesteOra(p, q), dopo = dopoPeste(p, q)?.borghi ?? [];
+  const chiuse = pesteCitta(p, q);
   return (p.borghi ?? []).map((b, i) => {
     const annata = annataBorgo(b, q, delFeudo), abitanti = abitantiBorgo(i, q);
     const band = PRICE_BAND[annata], r = new Mulberry32(mix(b.seme, q, 0x9e37)).next();
-    return { annata, abitanti, misure: chiuse ? 0 : Math.round(abitanti * (BORGHI.chiesta[annata] + (dopo.includes(i) ? BORGHI.peste.misure : 0))), prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0 };
+    return { annata, abitanti, misure: chiuse || borgoMalato(p, i, q) ? 0 : Math.round(abitanti * (BORGHI.chiesta[annata] + (daPoco(b.peste, q) ? BORGHI.peste.misure : 0))), prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0 };
   });
 }
 
@@ -222,9 +290,9 @@ export interface InizioBorghi {
  * raccolto in vendita), in proporzione: così non basta tenere vuoto il granaio.
  */
 export function inizioBorghi(p: Player, rr: RichiestaBorgo[], q: number, delFeudo: AnnataKind, campi = { raccolto: 0 }): InizioBorghi {
-  const out: InizioBorghi = { resi: [], aiuti: [] }, chiuse = !!pesteOra(p, q); // con la peste non entra grano
+  const out: InizioBorghi = { resi: [], aiuti: [] };
   (p.borghi ?? []).forEach((b, i) => {
-    const r = rr[i];
+    const r = rr[i], chiuse = pesteCitta(p, q) || borgoMalato(p, i, q); // con la peste non entra grano
     b.grazie = Math.floor(b.grazie * BORGHI.memoria);
     if (b.covo !== undefined && b.dispersi !== q) {
       const granaio = Math.max(0, p.grano), tutto = granaio + campi.raccolto;
@@ -308,7 +376,7 @@ export const borgoDeiProfughi = (p: Player, rr: RichiestaBorgo[], q: number) =>
   unoDi((p.borghi ?? []).filter((_, i) => rr[i]?.annata === 'carestia').map(b => b.nome), p, q);
 
 /** Peso dei profughi fra i fatti del reame (con la peste le porte sono chiuse). */
-export const pesoProfughi = (p: Player, rr: RichiestaBorgo[], q: number) => pesteOra(p, q) ? 0 : BORGHI.profughi.base + BORGHI.profughi.borgo * rr.filter(r => r.annata === 'carestia').length;
+export const pesoProfughi = (p: Player, rr: RichiestaBorgo[], q: number) => pesteCitta(p, q) ? 0 : BORGHI.profughi.base + BORGHI.profughi.borgo * rr.filter(r => r.annata === 'carestia').length;
 
 const covi = (p: Player) => (p.borghi ?? []).filter(b => b.covo !== undefined);
 
@@ -321,13 +389,13 @@ export const pesoCovi = (p: Player) => BORGHI.briganti * covi(p).length;
 /** Peso che i covi aggiungono alle decime dell'abate. */
 export const pesoDecime = (p: Player) => BORGHI.decime * covi(p).length;
 
-/** I volontari dei borghi amici: il peso che aggiungono ai mercenari, e chi verrebbe (il borgo più grato). Nessuno con la peste. */
+/** I volontari dei borghi amici: il peso che aggiungono ai mercenari, e chi verrebbe (il borgo più grato). Nessuno da un borgo appestato, né con la peste in città. */
 export function volontariBorghi(p: Player, q: number): { peso: number; da?: string; sconto: number } {
   const out: { peso: number; da?: string; sconto: number } = { peso: 0, sconto: 0 };
-  if (pesteOra(p, q)) return out;
+  if (pesteCitta(p, q)) return out;
   (p.borghi ?? []).forEach((b, i) => {
     const animo = animoBorgo(b, abitantiBorgo(i, q));
-    if (animo !== 'riconoscente' && animo !== 'devoto') return;
+    if ((animo !== 'riconoscente' && animo !== 'devoto') || borgoMalato(p, i, q)) return;
     const v = BORGHI.volontari[animo];
     out.peso += v.peso;
     if (v.sconto > out.sconto) Object.assign(out, { da: b.nome, sconto: v.sconto });
@@ -349,10 +417,10 @@ export interface MercanteBorgo { nome: string; borgo: Borgo; extra: number; rest
 
 /** I mercanti dei borghi amici per una merce, da chi paga meglio: più il borgo vi è grato, più pagano, comprano e portano. */
 export function mercantiBorghi(p: Player, q: number, merce: string): MercanteBorgo[] {
-  if (p.caduto !== undefined || pesteOra(p, q)) return [];
+  if (p.caduto !== undefined || pesteCitta(p, q)) return [];
   return (p.borghi ?? []).flatMap((borgo, i) => {
     const abitanti = abitantiBorgo(i, q), animo = animoBorgo(borgo, abitanti);
-    if (animo !== 'riconoscente' && animo !== 'devoto') return [];
+    if ((animo !== 'riconoscente' && animo !== 'devoto') || borgoMalato(p, i, q)) return [];
     const m = BORGHI.mercanti[animo], gia = borgo.comprato?.q === q ? borgo.comprato.merci[merce] ?? 0 : 0;
     return [{ nome: borgo.nome, borgo, extra: m.extra, resta: Math.max(0, Math.round(abitanti * m.compra) - gia), porta: m.porta }];
   }).sort((a, b) => b.extra - a.extra);

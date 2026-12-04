@@ -10,9 +10,10 @@ import type { Player, Scalars } from '../domain/types';
 import type { ExtCard } from '../expansions/types';
 import { ANSELMO, question, ruleNote, type TradeMode } from './advisor';
 import { cardArt } from './art';
+import type { Replica } from './dialoghi';
 import { speechBox } from './speaker';
 import { granoUtile, SAZIETA } from '../domain/sazieta';
-import { pesteOra } from '../domain/borghi';
+import { pesteCitta } from '../domain/borghi';
 import { avvisoPeste, borghiCard, renderBorghi } from './borghi';
 
 export interface TradeUi {
@@ -22,6 +23,8 @@ export interface TradeUi {
   mode: 'menu' | TradeMode | 'borghi';
   advisor: string;
   qty: number;
+  /** la replica del dialogo appena fatto, da leggere prima della Delibera (src/ui/dialoghi.ts) */
+  replica?: Replica;
 }
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -173,7 +176,7 @@ export function renderExtCards(cards: ExtCard[], title = 'Fra signori'): string 
 export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
   const p = g.player, sc = g.state.scalars;
   if (t.mode === 'menu') {
-    const chiuse = !!pesteOra(p, g.state.q);
+    const chiuse = pesteCitta(p, g.state.q);
     const card = (mode: TradeMode, title: string, sub: string) => {
       const disabled = (mode === 'buy' && maxQty('buy', p, sc) === 0) || (mode === 'sell' && chiuse) ? 'disabled' : '';
       return `<button class="action-card ${mode === 'feed' ? 'decisive' : ''}" data-act="tradeMode" data-mode="${mode}" ${disabled}>

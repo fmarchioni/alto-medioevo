@@ -89,6 +89,8 @@ function createCity(): City {
   let staticDirty = true;
   let cam: Camera | null = null;
   let raf = 0, last = 0, clock = 0, sceneAt = 0;
+  // da quando c'è la tinta di adesso: la peste dura più fasi, e il cielo (con le croci) non si rifà ogni volta
+  let tintAt = 0, tintNow: Scena['tinta'];
   const home = (() => {
     const p = toWorld(C + 0.5, C + 0.5);
     return { x: p.x, y: p.y - TH * 0.6 };
@@ -122,6 +124,10 @@ function createCity(): City {
     cast = [];
     effects.clear('scena');
     sceneAt = clock;
+    if (scene?.tinta !== tintNow) {
+      tintNow = scene?.tinta;
+      tintAt = clock;
+    }
     if (!model || !scene) return;
     const m = model, blocked = blockedOf(m);
     scene.gruppi.forEach((gr, gi) => {
@@ -389,7 +395,7 @@ function createCity(): City {
     const t = placeOf(m, 'chiesa');
     for (let k = 0; k < 6; k++) {
       const gx = t[0] + 0.3 + (k % 3) * 0.55, gy = t[1] + 2.3 + Math.floor(k / 3) * 0.5, p = toWorld(gx, gy);
-      if (clock - sceneAt < 1 + k * 0.7) continue;
+      if (clock - tintAt < 1 + k * 0.7) continue;
       out.push({
         x: p.x - 5, y: p.y - 15, w: 10, h: 17, depth: gx + gy,
         paint(c) {
@@ -460,7 +466,7 @@ function createCity(): City {
     if (scene?.barca) boatFigure(figures);
     if (scene?.croci) crossFigures(model, figures);
     effects.update(dt);
-    const tint = scene?.tinta, fade = Math.min(1, (clock - sceneAt) / 1.2);
+    const tint = scene?.tinta, fade = Math.min(1, (clock - tintAt) / 1.2);
     drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, figures, c => {
       if (tint) {
         c.fillStyle = tint === 'notte' ? `rgba(8, 12, 48, ${0.52 * fade})` : `rgba(46, 58, 26, ${0.36 * fade})`;

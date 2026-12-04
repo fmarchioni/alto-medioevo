@@ -2,7 +2,7 @@
  * Atto di acquisto: una piccola pergamena che registra ogni acquisto nei
  * dispendimenti (terre, mercati, opifici, palazzo), con sigillo di ceralacca.
  */
-import { ACRI_PER_ACQUISTO, COSTS, type InvestmentKind } from '../domain/investments';
+import { ACRI_PER_ACQUISTO, costoDi, type InvestmentKind } from '../domain/investments';
 import { FEUDI, titleName } from '../domain/rank';
 import type { Player } from '../domain/types';
 import { isPainted, pick } from './speaker';
@@ -27,7 +27,7 @@ const NOTARIES = ['Ser Guglielmo', 'Ser Rolando', 'Ser Ildebrando', 'Ser Gherard
 /** times: acquisti fatti in una volta (le terre a blocchi) */
 export function makeDeed(kind: InvestmentKind, p: Player, year: number, number: number, times = 1): Deed {
   const who = `${titleName(p.title)} ${esc(p.name)} da ${FEUDI[p.feudo]}`;
-  const price = `per il prezzo di ${n(COSTS[kind] * times)} scudi`;
+  const price = `per il prezzo di ${n(costoDi(p, kind) * times)} scudi`;
   let title: string, what: string;
   switch (kind) {
     case 'terre':

@@ -24,6 +24,7 @@
 import type { Game } from '../../domain/turn';
 import type { ActionResult } from '../../domain/types';
 import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
+import { pesteCitta } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import type { Campaign, SpadeState } from './rules';
@@ -309,7 +310,9 @@ export function soccorri(x: ProtezioneCtx): void {
       // chi è già in viaggio o sul posto resta per questa battaglia
       for (const a of (st.aiuti ?? []).filter(a => a.tutela && a.owner === c.p && a.to === c.m)) a.fino = Math.max(a.fino ?? a.arrive, k.arrive);
       const need = Math.max(0, c.n - impegnati(st, c.p, c.m));
-      const sent = Math.min(need, Math.max(0, st.soldati[c.p]));
+      // con la peste in città i soldati non escono dal fortino: la parola è mancata, ma senza colpa
+      const peste = pesteCitta(g.state.players[c.p], q);
+      const sent = peste ? 0 : Math.min(need, Math.max(0, st.soldati[c.p]));
       const arrive = q + x.travelYears(c.p, c.m);
       if (sent > 0) {
         st.soldati[c.p] -= sent;
@@ -317,7 +320,7 @@ export function soccorri(x: ProtezioneCtx): void {
       }
       // la parola mancata: non c'è colpa per chi è a sua volta assediato
       const assediato = (st.assedi ?? []).some(s => s.target === c.p);
-      const manca = need - sent, risarcimento = manca > 0 && !assediato ? mancanza(x, c, manca / c.n) : 0;
+      const manca = need - sent, risarcimento = manca > 0 && !assediato && !peste ? mancanza(x, c, manca / c.n) : 0;
       const tot = impegnati(st, c.p, c.m);
       x.tell(c.p, { k: 'protParte', to: c.m, contro: k.owner, n: sent, arrive, battaglia: k.arrive, manca, risarcimento, ...(assediato ? { assediato: true } : {}) });
       x.tell(c.m, { k: 'protArriva', by: c.p, contro: k.owner, n: tot, arrive, battaglia: k.arrive, manca, risarcimento });
@@ -384,6 +387,7 @@ export function ritorsioneBlock(x: ProtezioneCtx, target: number): string | null
   if (c.ritorsione === q) return "quest'anno avete già pagato una ritorsione";
   const no = x.intoccabile(c.p, target);
   if (no) return `${ps[c.p].name} non può: ${no}`;
+  if (pesteCitta(ps[c.p], q)) return `${ps[c.p].name} ha la peste in città, e i suoi soldati non escono dal fortino`;
   if (st.soldati[c.p] < PROTEZIONE_MIN) return `${ps[c.p].name} non ha soldati nel fortino da mandare`;
   if (ps[me].scudi < c.quota * RITORSIONE_ANNI) return `la ritorsione costa ${c.quota * RITORSIONE_ANNI} scudi, e non li avete`;
   return null;

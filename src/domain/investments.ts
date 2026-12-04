@@ -14,6 +14,10 @@ export const COSTS: Record<InvestmentKind, number> = {
   granaio: 1000,
 };
 
+/** Cantieri della peste (src/domain/dialoghi.ts): quota del prezzo di palazzo e mura quell'anno. */
+export const CANTIERI = 0.75;
+export const costoDi = (p: Player, kind: InvestmentKind) => (kind === 'palazzo' && p.cantieri ? COSTS[kind] * CANTIERI : COSTS[kind]);
+
 /** Granai che si possono costruire (solo con l'opzione `commercio`). */
 export const MAX_GRANAI = 20;
 
@@ -57,7 +61,7 @@ export const roomFor = (p: Player, kind: 'mercato' | 'opificio') => maxBotteghe(
  */
 export function canInvest(p: Player, kind: InvestmentKind): ActionResult {
   const inBonus = landBonus(p);
-  if (p.scudi - COSTS[kind] < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
+  if (p.scudi - costoDi(p, kind) < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
   switch (kind) {
     case 'terre':
       if (p.acri === MAX_ACRI) return { ok: false, reason: `massimo ${MAX_ACRI} acri` };
@@ -86,7 +90,7 @@ export function canInvest(p: Player, kind: InvestmentKind): ActionResult {
 export function invest(p: Player, kind: InvestmentKind): ActionResult {
   const check = canInvest(p, kind);
   if (!check.ok) return check;
-  p.scudi -= COSTS[kind];
+  p.scudi -= costoDi(p, kind);
   if (kind === 'terre') p.acri += ACRI_PER_ACQUISTO;
   else if (kind === 'mercato') p.mercato += 1;
   else if (kind === 'opificio') p.opificio += 1;
@@ -103,6 +107,6 @@ export function canInvestTimes(p: Player, kind: InvestmentKind, times: number): 
   const one = canInvest(p, kind);
   if (!one.ok) return one;
   if (kind === 'terre' && p.acri + times * ACRI_PER_ACQUISTO > MAX_ACRI) return { ok: false, reason: `si arriva al più a ${MAX_ACRI} acri` };
-  if (p.scudi - times * COSTS[kind] < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
+  if (p.scudi - times * costoDi(p, kind) < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
   return { ok: true };
 }

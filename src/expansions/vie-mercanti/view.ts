@@ -4,7 +4,7 @@
  * regole sono in rules.ts, merci.ts, fiera.ts e geografia.ts.
  */
 import { bottegheBar } from '../../ui/botteghe-bar';
-import { mercantiBorghi, pesteOra } from '../../domain/borghi';
+import { mercantiBorghi, pesteCitta } from '../../domain/borghi';
 import { FEUDI } from '../../domain/rank';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
@@ -24,7 +24,7 @@ import {
 import { specialitaText, SPECIALITA, ZONA_FEUDO, ZONA_NOME } from './geografia';
 import type { EventoViaggio } from './carovane';
 import { MERCATI_MAX, MERCATI_PER_PUNTO, PRESTIGIO, prestigeName } from './prestigio';
-import { fairOpen, FIERA_OGNI, impegniOf, metaDi, QUOTE, type FieraDispatch } from './fiera';
+import { fairNow, FIERA_OGNI, impegniOf, metaDi, QUOTE, type FieraDispatch } from './fiera';
 import { consumiChronicle, festaTitoloText, festeCardSub, festePanel, palaceLine, requestNote } from './consumi-view';
 import { BANCHETTI, RICHIESTE, type Banchetto, type RichiestaId } from './consumi';
 import { impresaCardNote, impresaChronicle, impresaDispatchHead, impresaDispatchText, impreseAside, smuggleArrestText } from './imprese-view';
@@ -233,7 +233,7 @@ function mercato(g: Game, st: MercantiState): string {
   const p = g.player, me = g.state.current, ps = g.state.players, c = cantinaOf(g), prices = passingPrices(g.state.q);
   const made = c.prodotto?.q === g.state.q ? c.prodotto : null;
   const re = conRe(g), offer = passingOffer(g.state.q, re), blocked = passingBlock(g);
-  const peste = pesteOra(p, g.state.q);
+  const peste = pesteCitta(p, g.state.q);
   const daiBorghi = (good: Merce) => mercantiBorghi(p, g.state.q, good).filter(m => m.resta > 0)
     .map(m => `<br><small>da ${m.nome}: ${prices[good] + m.extra} scudi, fino a ${n(m.resta)}</small>`).join('');
   const rows = MERCI.map(good => {
@@ -348,7 +348,7 @@ export const view: ExpansionView = {
   // la fiera, dopo Fra signori: nell'anno della fiera per entrare e fare le offerte, poi per spedire la merce
   afterSignori(g) {
     const st = ms(g), me = g.state.current;
-    return fairOpen(st, g.state.q) || impegniOf(st, me).some(x => !x.spedito) ? 'fiera' : null;
+    return fairNow(g, st) || impegniOf(st, me).some(x => !x.spedito) ? 'fiera' : null;
   },
 
   aside(g) {
@@ -412,7 +412,7 @@ export const view: ExpansionView = {
     }
     if (panel === 'vigne') return `${SPECIALITA[p.feudo].kind === 'vino' ? `Le colline di ${FEUDI[p.feudo]} sono fatte per la vite, ${h(p)}: qui il vino rende di più.` : `La vite rende più del grano, ${h(p)}, ma il vino non sfama nessuno.`}`;
     if (panel === 'fiera') {
-      const f = fairOpen(ms(g), g.state.q), todo = impegniOf(ms(g), g.state.current).filter(x => !x.spedito);
+      const f = fairNow(g, ms(g)), todo = impegniOf(ms(g), g.state.current).filter(x => !x.spedito);
       if (f) return f.quote[g.state.current] < 0 ? `${h(p)}, la fiera è aperta! Pagate la quota d'ingresso: più investite, più contratti vedrete.` : `Fate le vostre offerte, ${h(p)}. Chiedete poco e vincerete, ma badate di avere la merce.`;
       if (todo.length) return `${h(p)}, i mercanti forestieri aspettano la vostra merce. Spedite prima, e incasserete prima.`;
       return `La fiera torna ogni ${FIERA_OGNI} anni, ${h(p)}. Riempite i magazzini.`;
@@ -431,7 +431,7 @@ export const view: ExpansionView = {
     if (!panel) return '';
     // la pagina della fiera dopo Fra signori: il dipinto a sinistra (la fiera aperta, o le merci che partono)
     if (ui.step) {
-      const open = !!fairOpen(ms(g), g.state.q);
+      const open = !!fairNow(g, ms(g));
       return `<h2>${open ? 'La fiera dei mercanti forestieri' : 'Le merci per la fiera'}</h2>
         <div class="fiera-pagina"><figure class="fiera-quadro"><img src="${illustrationUrl(open ? 'fiera-aperta' : 'fiera-spedizioni')}" alt="${open ? 'la fiera sotto le mura della città' : 'i carri carichi di botti e casse partono per la fiera'}"></figure>
         <div>${speechBox(IACOPO, ui.say)}<div class="ext-panel">${panel.render(g, ms(g))}</div></div></div>
@@ -565,7 +565,7 @@ export const view: ExpansionView = {
       return c ? ((c.vino ?? 0) + (c.manufatti ?? 0)) * 5 : 0;
     }
     if (op === 'joinFair') {
-      const f = fairOpen(st, g.state.q), had = f?.quote[g.state.current] ?? -1, t = QUOTE[Number(data.tier)];
+      const f = fairNow(g, st), had = f?.quote[g.state.current] ?? -1, t = QUOTE[Number(data.tier)];
       return t ? t.fee - (had >= 0 ? QUOTE[had].fee : 0) : 0;
     }
     return 0;

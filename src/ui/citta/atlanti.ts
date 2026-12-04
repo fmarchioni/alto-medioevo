@@ -16,6 +16,8 @@ export const ATLANTI: Readonly<Record<string, string>> = {
   'carretto-vuoto': 'carretto-vuoto',
   // il brigante incappucciato col randello (2026-12-01): la banda fuori dalle mura e l'imprevisto dei briganti
   brigante: 'brigante',
+  // il portatore degli appestati, con i morti sul carretto a mano (2026-12-03)
+  portatore: 'portatore',
 };
 
 /** Ingrandimento al disegno: l'atlante resta leggero e il gioco lo porta alla misura giusta (il carretto alto circa 40 px, un po' meno di una casa piccola). */

@@ -14,7 +14,7 @@
  * sequenza RND del motore non cambia.
  */
 import { PRICE_BAND } from './annate';
-import { pesoProfughi } from './borghi';
+import { pesoProfughi, pesteCitta } from './borghi';
 import { INT } from './economy';
 import { fattoKey, inPausa } from './ricorrenza';
 import { grainPrices } from './gabelle';
@@ -134,8 +134,10 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   const leader = ps.reduce((a, _, i) => (wealthIndex(ps[i]) > wealthIndex(ps[a]) ? i : a), 0);
   // con il mazzo degli imprevisti il ciambellano resta solo fra gli imprevisti: niente doppione fra i fatti
   const pausa = (id: FattoId) => !!st.options.ricorrenza && inPausa(ps[who], fattoKey(id), st.q);
-  // il re d'Italia (Dinastia) non riceve la visita del re: il re è lui
-  const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who);
+  // il re d'Italia (Dinastia) non riceve la visita del re: il re è lui. Con la peste in città le porte sono chiuse: non entrano il re,
+  // i pellegrini del santo e il mastro del mulino nuovo
+  const chiuse = pesteCitta(ps[who], st.q);
+  const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'));
   // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
   const borghi = who === st.current ? st.scalars.borghi : undefined;
   const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(ps[who], borghi, st.q) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));
@@ -181,8 +183,8 @@ export function fattiIncomeFactor(p: Player): number {
   return k;
 }
 
-/** Entrate dei pellegrini (reliquia): 1 scudo ogni 10 servi. */
-export const pilgrimIncome = (p: Player) => (hasEffetto(p, 'reliquia') ? INT(p.servi / 10) : 0);
+/** Entrate dei pellegrini (reliquia): 1 scudo ogni 10 servi, niente con la peste in città. */
+export const pilgrimIncome = (p: Player, q: number) => (hasEffetto(p, 'reliquia') && !pesteCitta(p, q) ? INT(p.servi / 10) : 0);
 
 // ---------------------------------------------------------------- esito
 
