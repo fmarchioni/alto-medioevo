@@ -1,0 +1,125 @@
+/**
+ * Le battaglie animate (opzione iniziale "Battaglie animate"): il ponte fra il gioco e il campo di battaglia (src/battaglia).
+ * Qui si prepara l'esercito di chi assale e la città vera di chi difende, e l'esito del campo si traduce nei conti del dominio.
+ */
+import type { Config } from '../battaglia/campo';
+import { graficaAoe } from './citta/atlanti';
+import { cityExtra } from './citta/stato';
+import type { Assalto, Fine } from '../battaglia/sim';
+import type { Combattuta, FactionId } from '../domain/fazioni';
+import type { Game } from '../domain/turn';
+import type { EsitoScontro, Scontro } from '../domain/types';
+
+/** Il campo di battaglia, caricato solo alla prima battaglia (è un pezzo a sé del pacchetto, con la sua grafica). */
+async function apriBattaglia(cfg: Config): Promise<Assalto> {
+  const { apriBattaglia: apri } = await import('../battaglia/campo');
+  return apri(cfg);
+}
+
+/** chi difende ha vinto: il nemico è fuggito, s'è ritirato o è calata la notte */
+export const vinceDifesa = (f: Fine | null): boolean => f === 'ritirata' || f === 'rotta' || f === 'tramonto';
+
+/** Quanti di chi difende sono caduti: prima i soldati del fortino, poi la milizia dei servi. */
+function caduti(a: Assalto, soldati: number): { soldati: number; servi: number } {
+  const morti = a.conti().nemici;
+  const s = Math.min(soldati, morti);
+  return { soldati: s, servi: Math.max(0, morti - s) };
+}
+
+/** Le distruzioni del campo, per voce di danni(). */
+function rovine(a: Assalto): { mercati: number; opifici: number; restauro: number } {
+  const d = a.danni(), voce = (v: string) => d.find(x => x.voce === v);
+  return {
+    mercati: voce('Mercati da ricostruire')?.quanti ?? 0,
+    opifici: voce('Opifici da ricostruire')?.quanti ?? 0,
+    restauro: voce('Edifici e mura da restaurare')?.scudi ?? 0,
+  };
+}
+
+/**
+ * La fazione assale il signore di turno: si combatte sul campo, chi gioca difende. Torna l'esito per Game.chooseFaction.
+ */
+export async function battagliaFazione(g: Game, f: FactionId, nemici: number): Promise<Combattuta> {
+  const p = g.player, i = g.state.current;
+  const extra = { ...cityExtra(g.state, i, 'estate'), breccia: false, accampamento: false };
+  const soldati = Math.max(0, extra.soldati ?? 0), mura = Math.max(0, extra.mura ?? 0);
+  const q = new URLSearchParams({ fazione: f, soldati: String(Math.max(20, Math.round(nemici))), acri: String(Math.max(0, p.acri)) });
+  const { modo } = await import('../battaglia/fazioni');
+  const FAZ = modo(q);
+  const a = await apriBattaglia({
+    setup: {
+      difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo,
+      seme: (g.state.q * 7919 + p.feudo * 104729 + Math.round(nemici)) >>> 0,
+      scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano),
+      citta: { signore: p, extra },
+      ...FAZ.setup(q),
+    },
+    ruolo: 'difesa', fazione: FAZ, subito: true,
+    tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
+    titolo: `${p.name}: l'assalto`,
+  });
+  const win = vinceDifesa(a.fine), preso = a.preso(), morti = caduti(a, soldati), r = rovine(a);
+  return {
+    win,
+    scudi: win ? 0 : Math.round(preso.scudi),
+    grano: win ? 0 : Math.round(preso.grano),
+    servi: morti.servi, soldati: morti.soldati,
+    mercati: r.mercati, opifici: r.opifici,
+    restauro: r.restauro, campi: a.campiBruciati,
+  };
+}
+
+/**
+ * Uno scontro di guerra fra signori (Spade e Castelli): chi gioca assale, o difende se ad assalire è il computer.
+ * La grafica è quella scelta per la città (?grafica=aoe).
+ */
+export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro> {
+  const ps = g.state.players, d = ps[s.target], att = ps[s.attacker];
+  const ruolo = !att.bot || (s.alleato !== undefined && !ps[s.alleato].bot) ? 'attacco' : 'difesa';
+  const extra = { ...cityExtra(g.state, s.target, 'estate'), breccia: false, accampamento: false };
+  const difensori = Math.max(0, Math.round(s.difensori));
+  const a = await apriBattaglia({
+    setup: {
+      soldati: Math.max(1, Math.round(s.n)), catapulte: s.cat, difensori, servi: s.servi, mura: s.mura, feudo: d.feudo,
+      seme: (g.state.q * 7919 + s.attacker * 131 + s.target * 17 + s.round) >>> 0,
+      scudi: s.scudi, grano: s.grano, acri: Math.max(0, d.acri),
+      citta: { signore: d, extra },
+      ...(s.goal === 'distruzione' ? { incendio: true } : {}),
+    },
+    ruolo, subito: true,
+    tinte: { aoe: graficaAoe(), feudo: d.feudo },
+    titolo: `${att.name} ${s.round > 1 ? `assedia ${d.name}: ${s.round}° assalto` : `assale ${d.name}`}`,
+  });
+  const preso = a.preso(), c = a.conti(), morti = caduti(a, difensori), r = rovine(a);
+  return {
+    attacker: s.attacker, target: s.target, round: s.round,
+    win: !vinceDifesa(a.fine),
+    attackerLost: c.caduti, defenderLost: morti.soldati, serviLost: morti.servi, catLost: Math.max(0, c.catapulte),
+    scudi: Math.round(preso.scudi), grano: Math.round(preso.grano), brecce: c.brecce,
+    ...r, campi: a.campiBruciati,
+  };
+}
+
+/** Tutte le battaglie animate dell'anno, una dopo l'altra. */
+export async function giocaBattaglie(g: Game, scontri: Scontro[]): Promise<EsitoScontro[]> {
+  const out: EsitoScontro[] = [];
+  for (const s of scontri) out.push(await battagliaGuerra(g, s));
+  return out;
+}
+
+/** L'opzione "Battaglie animate" della pagina d'avvio, ricordata da una partita all'altra (la prima volta è spenta). */
+const SCELTA = 'alto-medioevo/battaglie';
+export function battaglieScelte(): boolean {
+  try {
+    return localStorage.getItem(SCELTA) === 'si';
+  } catch {
+    return false;
+  }
+}
+export function ricordaBattaglie(on: boolean): void {
+  try {
+    localStorage.setItem(SCELTA, on ? 'si' : 'no');
+  } catch {
+    // senza memoria del browser vale per questa volta
+  }
+}

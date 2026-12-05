@@ -353,10 +353,62 @@ export interface FactionOutcome extends EventOutcome {
 }
 
 /**
+ * La battaglia combattuta sul campo (opzione battaglieAnimate, src/battaglia): decide lei la vittoria e i danni, al posto del
+ * dado. `scudi` e `grano`: quel che il nemico ha caricato sui carri; `servi` e `soldati`: i caduti della milizia e del fortino;
+ * `mercati` e `opifici` distrutti; `restauro`: gli scudi per rifare case, mura e torri; `campi`: le zolle bruciate.
+ */
+export interface Combattuta {
+  win: boolean;
+  scudi: number;
+  grano: number;
+  servi: number;
+  soldati: number;
+  mercati: number;
+  opifici: number;
+  restauro: number;
+  campi: number;
+}
+/** il grano perduto per ogni zolla di campo bruciata (sul grano del signore), fino a CAMPI_MAX */
+export const CAMPO_BRUCIATO = 0.03, CAMPI_MAX = 0.3;
+
+interface Conti {
+  scudi(v: number): void;
+  grano(pct: number): void;
+  lose(k: 'mercato' | 'opificio' | 'palazzo'): boolean;
+  pact(kind: PactKind): void;
+}
+/**
+ * L'esito della battaglia combattuta. Respinti, il bottino della vittoria è quello di sempre (con `m`, il secondo RND); i danni
+ * vengono dal campo, vinta o persa: i caduti, le botteghe bruciate, il restauro, i campi; persa, anche quel che hanno portato via.
+ */
+function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, c: Combattuta, cigno: boolean, k: Conti): FactionOutcome {
+  out.win = c.win;
+  if (c.win) {
+    const loot = { franchi: [400, 1200], ungari: [600, 1500], longobardi: [300, 1000], bizantini: [500, 1200], saraceni: [400, 1200] }[f];
+    k.scudi((loot[0] + (loot[1] - loot[0]) * m) * (cigno ? CIGNO_LOOT : 1));
+    k.pact('respinti');
+  } else {
+    if (cigno) k.pact('giogo');
+    k.scudi(-Math.min(Math.max(0, p.scudi), c.scudi));
+    if (c.grano > 0 && p.grano > 0) k.grano(Math.min(1, c.grano / p.grano));
+  }
+  // le botteghe bruciate sul campo, vinta o persa
+  for (let i = 0; i < c.mercati; i++) k.lose('mercato');
+  for (let i = 0; i < c.opifici; i++) k.lose('opificio');
+  const servi = Math.min(Math.max(0, p.servi), INT(c.servi));
+  p.servi -= servi;
+  out.servi -= servi;
+  if (c.restauro > 0) k.scudi(-c.restauro);
+  if (c.campi > 0) k.grano(Math.min(CAMPI_MAX, c.campi * CAMPO_BRUCIATO));
+  return out;
+}
+
+/**
  * Applica la scelta. Le battaglie consumano 2 RND (esito ed entità), le altre
  * scelte nessuno. `chance` è la probabilità di vittoria (da winChance).
+ * `combattuta`: la battaglia giocata sul campo, che decide al posto del dado (consuma gli stessi 2 RND).
  */
-export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng: Rng, q: number, chance = 0.5, cigno = false, chiamata = false): FactionOutcome {
+export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng: Rng, q: number, chance = 0.5, cigno = false, chiamata = false, combattuta?: Combattuta): FactionOutcome {
   const out: FactionOutcome = { faction: f, option: opt, scudi: 0, servi: 0 };
   const scudi = (v: number) => { v = INT(v); p.scudi += v; out.scudi += v; };
   const servi = (pct: number) => {
@@ -383,6 +435,7 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
     out.choice = 'pugna';
     out.win = rng.next() < chance;
     const m = rng.next();
+    if (combattuta) return combattutaSul(p, f, out, m, combattuta, cigno, { scudi, grano, lose, pact });
     if (out.win) {
       const loot = { franchi: [400, 1200], ungari: [600, 1500], longobardi: [300, 1000], bizantini: [500, 1200], saraceni: [400, 1200] }[f];
       scudi((loot[0] + (loot[1] - loot[0]) * m) * (cigno ? CIGNO_LOOT : 1));

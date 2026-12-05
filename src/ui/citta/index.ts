@@ -10,11 +10,13 @@
  */
 import { staParlando } from '../speaker';
 import { Assets } from './assets';
+import { ATLANTE_AOE_BASE, ATLANTE_AOE_SCALA } from './atlanti-aoe';
+import { EDIFICI_AOE } from './edifici-aoe';
 import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
 import { Effects } from './effects';
-import { TH, toWorld, TW } from './iso';
+import { depthOf, TH, toWorld, TW } from './iso';
 import { added, addedFields, BANK_X, C, hash, RIVER_W, type CityModel, type CityObject } from './layout';
-import { drawFrame, drawStatic, frameFor, K, makeLayer, PEOPLE, ZOOM_MAX, type Camera, type Figure, type Placed } from './render';
+import { drawFrame, drawStatic, frameFor, K, makeLayer, PEOPLE, place, VENTO, ventoMercato, ZOOM_MAX, type Camera, type Figure, type Placed } from './render';
 import { placeOf, type Scena } from './scene';
 import { advance, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, poseOf, route, stepOf, type Walker } from './walkers';
 
@@ -187,14 +189,14 @@ function createCity(): City {
   // ------------------------------------------------------------ figure del fotogramma
 
   /** Chi ha l'atlante a 8 direzioni (atlanti.ts): la riga secondo la direzione, la colonna secondo il passo; niente specchio né saltello. */
-  const atlasFigure = (w: Walker, img: HTMLImageElement, scala = 1): Figure | null => {
+  const atlasFigure = (w: Walker, img: HTMLImageElement, scala = 1, linea = ATLANTE_BASE): Figure | null => {
     if (w.alpha <= 0.02) return null;
     const pose = poseOf(w), p = toWorld(pose.gx, pose.gy);
     // fermo, l'omino guarda dove andava; la prima colonna è il passo a gambe quasi unite
     const riga = rigaAtlante(pose.dx, pose.dy);
     const col = w.moving ? passoAtlante(w.pos, PASSO_LUNGO.has(w.sprite) ? PASSO_BESTIA : PASSO_PERSONA, w.cum.length * 0.37 + w.side * 9) : 0;
     const cw = img.naturalWidth / ATLANTE_COLONNE, ch = img.naturalHeight / ATLANTE_RIGHE;
-    const wd = cw * K * PEOPLE * scala, ht = ch * K * PEOPLE * scala, base = ATLANTE_BASE * K * PEOPLE * scala;
+    const wd = cw * K * PEOPLE * scala, ht = ch * K * PEOPLE * scala, base = linea * K * PEOPLE * scala;
     const x = p.x - wd / 2, y = p.y - ht + base + 3, alpha = w.alpha;
     return {
       x: x - 2, y, w: wd + 4, h: ht + 4, depth: pose.gx + pose.gy,
@@ -211,6 +213,9 @@ function createCity(): City {
   };
 
   const walkerFigure = (w: Walker, dt: number): Figure | null => {
+    // la prova con gli omini di Age of Empires II (atlanti.ts, graficaAoe): c'è l'atlante solo se è acceso
+    const aoe = w.torch ? undefined : assets.get(`aoe:${w.sprite}`);
+    if (aoe) return atlasFigure(w, aoe, ATLANTE_AOE_SCALA[w.sprite], ATLANTE_AOE_BASE[w.sprite]);
     const atlante = ATLANTI[w.sprite] ? assets.get(`atlante:${ATLANTI[w.sprite]}`) : undefined;
     if (atlante && !w.torch) return atlasFigure(w, atlante, ATLANTE_SCALA[ATLANTI[w.sprite]] ?? 1);
     const pose = poseOf(w), f = facing(w.sprite, pose.dx, pose.dy);
@@ -409,6 +414,40 @@ function createCity(): City {
     }
   };
 
+  /**
+   * Gli edifici animati di Age of Empires II (edifici-aoe.ts, la prova ?grafica=aoe): non stanno nello strato statico ma si
+   * disegnano a ogni fotogramma, col punto a terra al centro dell'impronta e la scala degli omini di AoE.
+   */
+  const aoeEdificio = (o: CityModel['objects'][number]) => (EDIFICI_AOE[o.sprite] ? assets.get(`aoe-edificio:${o.sprite}`) : undefined);
+  const aoeFigures = (m: CityModel, out: Figure[]) => {
+    for (const o of m.objects) {
+      const img = aoeEdificio(o), e = EDIFICI_AOE[o.sprite];
+      if (!img || !e) continue;
+      // il mulino sta sulla riva (gx alto è il fiume): il piede un poco indietro, verso terra
+      const k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(o.gx + o.size * 0.3, o.gy + o.size / 2);
+      const i = Math.floor(((clock / e.durata) % 1) * e.n), sx = (i % e.cols) * e.cw, sy = Math.floor(i / e.cols) * e.ch;
+      const x = c.x - e.ax * k, y = c.y - e.ay * k, w = e.cw * k, h = e.ch * k;
+      out.push({ x, y, w, h, depth: depthOf(o.gx, o.gy, o.size), paint: ctx => ctx.drawImage(img, sx, sy, e.cw, e.ch, x, y, w, h) });
+    }
+  };
+
+  /**
+   * Il vento sui teli dei mercati: sopra il mercato fermo (nello strato statico) si posa un fotogramma coi teli che ondeggiano
+   * (`<sprite>-vento`), a raffiche (ventoMercato).
+   */
+  const ventoFigures = (m: CityModel, out: Figure[]) => {
+    for (const o of m.objects) {
+      if (o.kind !== 'mercato') continue;
+      const nome = `${o.sprite}-vento`, img = assets.get(nome);
+      if (!img) continue;
+      const i = ventoMercato(m.seed, o.gx, o.gy, clock), p = i ? place(assets, o) : null;
+      if (!p) continue;
+      const fw = img.naturalWidth / VENTO.n;
+      // appena davanti al mercato fermo, che altrimenti si ridisegnerebbe sopra
+      out.push({ x: p.x, y: p.y, w: p.w, h: p.h, depth: p.depth + 0.01, paint: ctx => ctx.drawImage(img, i * fw, 0, fw, img.naturalHeight, p.x, p.y, p.w, p.h) });
+    }
+  };
+
   // ------------------------------------------------------------ ciclo
 
   const frame = (now: number) => {
@@ -429,7 +468,9 @@ function createCity(): City {
     }
     if (staticDirty) {
       layer ??= makeLayer();
-      statics = drawStatic(layer, model, assets);
+      // senza gli edifici che si disegnano animati (aoeFigures)
+      const fermi = model.objects.filter(o => !aoeEdificio(o));
+      statics = drawStatic(layer, fermi.length < model.objects.length ? { ...model, objects: fermi } : model, assets);
       staticDirty = false;
     }
     const still = reduced();
@@ -445,7 +486,9 @@ function createCity(): City {
       cam = next;
     }
     if (still) {
-      drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px);
+      const fermi: Figure[] = [];
+      aoeFigures(model, fermi);
+      drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, fermi);
       return;
     }
     const figures: Figure[] = [];
@@ -463,6 +506,8 @@ function createCity(): City {
       if (f) figures.push(f);
     }
     waterFigures(model, figures);
+    aoeFigures(model, figures);
+    ventoFigures(model, figures);
     if (scene?.barca) boatFigure(figures);
     if (scene?.croci) crossFigures(model, figures);
     effects.update(dt);

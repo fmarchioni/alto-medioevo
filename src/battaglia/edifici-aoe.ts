@@ -1,0 +1,177 @@
+/**
+ * Mura, porte e torri di Age of Empires II (atlanti di tools/assalto/mura-aoe.mjs, in public/battaglia/aoe). Ogni pezzo ha il
+ * punto a terra al centro della sua tessera; i tratti si crepano al 25, 50 e 75% di danno; torri e porte crollano coi
+ * 100 fotogrammi di AoE (qui CROLLO secondi) e restano macerie; i tratti, che in AoE non hanno crollo, sprofondano nella polvere.
+ * I due tratti ai lati della porta diventano le sue torri, come in AoE, dove la porta è un arco fra due torri a tre tessere l'una
+ * dall'altra: qui le torri sono a due, e si spostano di mezza tessera verso l'esterno (scartoTorre), con chi ci sta sopra.
+ */
+import { BASE, BATTAGLIA } from './percorsi';
+import { depthOf, TH, toWorld, TW } from '../ui/citta/iso';
+import { EDIFICI_AOE } from '../ui/citta/edifici-aoe';
+import { carica, COLORE_FEUDO, tingi } from './grafica-aoe';
+import MANIFESTO from './edifici.json';
+import type { Struttura } from './sim';
+
+interface Pezzo { cols: number; cw: number; ch: number; ax: number; ay: number; scala: number }
+const M = MANIFESTO as Record<string, Pezzo>;
+/** secondi del crollo di torri e porte, e dello sprofondare di un tratto */
+const CROLLO = 2.6, SPROFONDA = 0.9;
+/** px di mondo di cui l'arco della porta entra nella torre di dietro */
+const ENTRA = 12;
+/** Lo stendardo in cima alle torri in piedi: px di mondo fra il piede della torre e quello dell'asta; secondi di un giro del vento. */
+const BANDIERA: Record<string, number> = { pilastro: 92, guardia: 122 };
+const SVENTOLA = 4;
+
+const fogli = new Map<string, HTMLCanvasElement | HTMLImageElement | null>();
+const foglio = (n: string) => fogli.get(n) ?? undefined;
+/** il colore con cui sono tinti gli atlanti caricati: cambiando feudo si ritingono */
+let tinta = '';
+/** Carica gli atlanti e li tinge col colore del feudo; `pronto` a ognuno finito (la pagina ridisegna). */
+export function caricaEdifici(pronto: () => void): void {
+  if (COLORE_FEUDO.join() !== tinta) {
+    fogli.clear();
+    tinta = COLORE_FEUDO.join();
+  }
+  for (const n of Object.keys(M)) {
+    if (fogli.has(n)) continue;
+    fogli.set(n, null);
+    void tingi(`${BATTAGLIA}aoe/edificio-${n}`, COLORE_FEUDO).then(t => {
+      fogli.set(n, t);
+      pronto();
+    });
+  }
+  carica(`${BASE}sprites/edifici-aoe/mulino.png`).then(i => {
+    mulino = i;
+    pronto();
+  }).catch(() => undefined);
+}
+
+/** Il mulino a vento della città (src/ui/citta/edifici-aoe.ts), sulla riva come il mulino ad acqua che sostituisce. */
+let mulino: HTMLImageElement | undefined;
+const MULINO = EDIFICI_AOE.mulino, SCALA_MULINO = (64 / 96) * 0.75;
+function disegnaMulino(ctx: CanvasRenderingContext2D, s: Struttura, cose: { d: number; f: () => void }[]): boolean {
+  if (!mulino || s.giu) return false;
+  const e = MULINO, img = mulino, k = SCALA_MULINO, c = toWorld(s.o.gx + s.o.size * 0.3, s.o.gy + s.o.size / 2);
+  const i = Math.floor(((performance.now() / 1000 / e.durata) % 1) * e.n), sx = (i % e.cols) * e.cw, sy = Math.floor(i / e.cols) * e.ch;
+  cose.push({ d: depthOf(s.o.gx, s.o.gy, s.o.size), f: () => ctx.drawImage(img, sx, sy, e.cw, e.ch, c.x - e.ax * k, c.y - e.ay * k, e.cw * k, e.ch * k) });
+  return true;
+}
+
+/** Il momento in cui ogni struttura è caduta (tempo della battaglia), per il crollo: chi manca è già macerie. */
+export const cadute = new WeakMap<Struttura, number>();
+
+type Vicino = (gx: number, gy: number) => Struttura | undefined;
+/** La porta accanto a un tratto di mura, lungo la cerchia: quel tratto è una torre della porta. */
+export function portaAccanto(s: Struttura, vicino: Vicino): Struttura | undefined {
+  if (s.o.kind !== 'mura') return undefined;
+  const { gx, gy } = s.o, x = s.o.sprite === 'mura-no';
+  return [x ? vicino(gx - 1, gy) : vicino(gx, gy - 1), x ? vicino(gx + 1, gy) : vicino(gx, gy + 1)].find(p => p?.o.kind === 'porta');
+}
+
+/** Di quanto, in tessere, la torre accanto alla porta si scosta dalla sua tessera: mezza, lontano dalla porta. */
+export function scartoTorre(s: Struttura, vicino: Vicino): [number, number] {
+  const p = portaAccanto(s, vicino);
+  return p ? [(s.o.gx - p.o.gx) * 0.5, (s.o.gy - p.o.gy) * 0.5] : [0, 0];
+}
+
+/** Quanto è alto il camminamento: px di mondo sopra la tessera (gli arcieri sulle mura). */
+export function quotaAoe(s: Struttura | undefined, vicino: Vicino): number {
+  if (!s || s.giu) return 0;
+  if (s.o.kind === 'mura' && !portaAccanto(s, vicino)) return 42;
+  if (s.o.kind === 'porta') return 80;
+  return 86;
+}
+
+const danno = (s: Struttura) => (s.hp >= s.max * 0.75 ? 0 : s.hp >= s.max * 0.5 ? 1 : s.hp >= s.max * 0.25 ? 2 : 3);
+
+/** Un fotogramma di un pezzo col punto a terra in (x, y). */
+function stampa(ctx: CanvasRenderingContext2D, nome: string, col: number, x: number, y: number): boolean {
+  const p = M[nome], img = foglio(nome);
+  if (!img) return false;
+  const k = p.scala;
+  ctx.drawImage(img, col * p.cw, 0, p.cw, p.ch, x - p.ax * k, y - p.ay * k, p.cw * k, p.ch * k);
+  return true;
+}
+
+/** Il fotogramma di chi crolla: 0 intero, poi il crollo, l'ultimo le macerie. */
+const fotogrammaCrollo = (nome: string, s: Struttura, t: number) => {
+  if (!s.giu) return 0;
+  const da = cadute.get(s), n = M[nome].cols;
+  return da === undefined ? n - 1 : Math.min(n - 1, 1 + Math.floor(((t - da) / CROLLO) * (n - 2)));
+};
+
+/** Quale pezzo per una struttura forte: il nome dell'atlante e la colonna, o il tratto che sprofonda. */
+function pezzo(s: Struttura, vicino: Vicino, t: number): { nome: string; col: number; giu?: number } {
+  const { kind, sprite, flip } = s.o;
+  if (kind === 'porta') {
+    const nome = flip ? 'porta-ne' : 'porta-no';
+    return { nome, col: fotogrammaCrollo(nome, s, t) };
+  }
+  if (sprite.startsWith('torre-guardia')) return { nome: 'guardia', col: fotogrammaCrollo('guardia', s, t) };
+  if (kind === 'torre' || portaAccanto(s, vicino)) return s.giu ? { nome: 'torre', col: fotogrammaCrollo('torre', s, t) } : { nome: 'pilastro', col: danno(s) };
+  const nome = sprite === 'mura-ne' ? 'tratto-ne' : 'tratto-no';
+  if (!s.giu) return { nome, col: danno(s) };
+  const da = cadute.get(s), k = da === undefined ? 1 : (t - da) / SPROFONDA;
+  return k >= 1 ? { nome: 'macerie', col: 0 } : { nome, col: 3, giu: k };
+}
+
+/** Il prisma di una tessera (il rombo alzato fino al cielo): ciò che ci sta dentro è di chi la occupa. */
+function prisma(ctx: CanvasRenderingContext2D, gx: number, gy: number, dx = 0): void {
+  const t = toWorld(gx, gy), su = 400;
+  t.x += dx;
+  ctx.moveTo(t.x - TW / 2, t.y + TH / 2 - su);
+  ctx.lineTo(t.x - TW / 2, t.y + TH / 2);
+  ctx.lineTo(t.x, t.y + TH);
+  ctx.lineTo(t.x + TW / 2, t.y + TH / 2);
+  ctx.lineTo(t.x + TW / 2, t.y + TH / 2 - su);
+  ctx.closePath();
+}
+
+/**
+ * Mette fra le cose da disegnare (ordinate per profondità) la struttura forte s; false se non è un pezzo di AoE o l'atlante non
+ * è pronto, e allora la pagina disegna quello di prima.
+ */
+export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino: Vicino, t: number, cose: { d: number; f: () => void }[]): boolean {
+  if (!s.forte) return s.o.sprite === 'mulino' && disegnaMulino(ctx, s, cose);
+  const { nome, col, giu } = pezzo(s, vicino, t);
+  if (!foglio(nome)) return false;
+  const [sx, sy] = scartoTorre(s, vicino), c = toWorld(s.o.gx + 0.5 + sx, s.o.gy + 0.5 + sy), d = depthOf(s.o.gx, s.o.gy, 1) + sx + sy - (nome === 'macerie' || (s.giu && col === M[nome].cols - 1) ? 1 : 0);
+  if (giu !== undefined) {
+    // il tratto senza crollo: affonda sotto la linea di terra mentre sbiadisce
+    const p = M[nome];
+    cose.push({ d, f: () => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(c.x - 200, c.y + p.scala * (p.ch - p.ay) - 400, 400, 400);
+      ctx.clip();
+      ctx.globalAlpha = 1 - giu * 0.6;
+      stampa(ctx, nome, col, c.x, c.y + giu * 40);
+      ctx.restore();
+    } });
+    if (foglio('macerie')) cose.push({ d: d - 0.01, f: () => stampa(ctx, 'macerie', 0, c.x, c.y) });
+    return true;
+  }
+  if (s.o.kind !== 'porta' || s.giu) {
+    cose.push({ d, f: () => stampa(ctx, nome, col, c.x, c.y) });
+    const alta = BANDIERA[nome];
+    if (alta !== undefined && !s.giu && foglio('bandiera')) {
+      // ogni torre col suo vento: il passo parte da un punto diverso; l'orologio è quello vero, sventola anche in pausa
+      const n = M.bandiera.cols, i = Math.floor((performance.now() / 1000 / SVENTOLA) * n + s.o.gx * 7 + s.o.gy * 13) % n;
+      cose.push({ d: d + 0.001, f: () => stampa(ctx, 'bandiera', i, c.x, c.y - alta) });
+    }
+    return true;
+  }
+  // l'arco della porta sporge sulle due torri: dentro quella di dietro non si vede, salvo ENTRA px (senza, fra la torre e l'arco
+  // resta una fessura; con tutto l'arco, i suoi merli passano davanti alla faccia della torre)
+  const dietro = s.o.flip ? [s.o.gx, s.o.gy - 1.5] : [s.o.gx - 1.5, s.o.gy];
+  cose.push({ d, f: () => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(c.x - 400, c.y - 400, 800, 800);
+    prisma(ctx, dietro[0], dietro[1], (s.o.flip ? 1 : -1) * ENTRA);
+    ctx.clip('evenodd');
+    stampa(ctx, nome, col, c.x, c.y);
+    ctx.restore();
+  } });
+  return true;
+}

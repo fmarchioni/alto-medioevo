@@ -20,7 +20,7 @@ import type { ExpansionRules, MacinaRule } from './expansion';
 import { applyFixedEvent, ATTACK, BRIGANTI, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
-  resolveFaction, winChance, type Defense, type FactionOption,
+  resolveFaction, winChance, type Combattuta, type Defense, type FactionOption,
   UNGARI_GRANO_MIN, UNGARI_TENTATIVI,
 } from './fazioni';
 import { dialogoPeste, rispondiPeste, type EsitoPeste, type OpzionePeste, type SceltaPeste } from './dialoghi';
@@ -40,7 +40,7 @@ import { RIOT_EVENT } from './gabelle';
 import { annoDelRe, convocaDieta, LEGIT_VOCI, muoviLegit } from './legittimita';
 import { consigliereDi, pagaConsigliere } from './consigliere';
 import type { Rng } from './rng';
-import type { ActionResult, AnnataKind, BotLevel, ChronicleFact, GameState, Gender, Options, Player, Strategia } from './types';
+import type { ActionResult, AnnataKind, BotLevel, ChronicleFact, EsitoScontro, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
 
 export interface NewPlayer {
@@ -1174,15 +1174,16 @@ export class Game {
     return Math.max(0, this.rules?.leva?.soldati(this) ?? 0);
   }
 
-  /** Risponde all'attacco di una fazione. */
-  chooseFaction(option: FactionOption): ActionResult {
+  /** Risponde all'attacco di una fazione. `combattuta`: la battaglia giocata sul campo (battaglie animate), al posto del dado. */
+  chooseFaction(option: FactionOption, combattuta?: Combattuta): ActionResult {
     const ph = this.state.phase;
     if (ph.kind !== 'evento' || !ph.awaitingChoice || !ph.faction) throw new Error('nessuna fazione in attesa');
     const opt = this.factionOptions().find(o => o.id === option);
     if (!opt) return { ok: false, reason: 'scelta non prevista per questa fazione' };
     if (!opt.ok) return { ok: false, reason: 'scelta non possibile ora' };
     const difesa = this.factionDefense().total, nemici = ph.nemici ?? hordeSize(ph.faction, this.state.q, 0.5);
-    const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno, !!ph.chiamata);
+    const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno, !!ph.chiamata, combattuta);
+    if (combattuta?.soldati && outcome.win !== undefined) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), combattuta.soldati));
     if (ph.chiamata) outcome.chiamata = { ...ph.chiamata, nome: this.state.players[ph.chiamata.da]?.name ?? '' };
     if (option === 'concedere') {
       // partono i soldati del fortino; quelli che mancano si arruolano a forza fra i servi, e il popolo s'infuria
@@ -1510,17 +1511,58 @@ export class Game {
       if (st.current >= st.players.length) {
         if (st.contenders?.length) return this.crown(st.contenders);
         st.current = 0;
-        this.rules?.onYearClose?.(this);
-        if (st.dinastia) {
-          this.electKing();
-          // la legittimità del re: un anno di regno in più, la stanchezza, il re troppo potente
-          annoDelRe(st);
+        // battaglie animate: prima si combattono sul campo gli scontri di chi gioca
+        const scontri = this.interattiva && st.options.battaglieAnimate ? this.anteprimaBattaglie() : [];
+        if (scontri.length) {
+          st.phase = { kind: 'battaglie', scontri };
+          return;
         }
-        st.q += 1;
-        // Dinastia: nel 962 il Regno d'Italia passa all'Impero
-        if (st.dinastia && this.year >= st.dinastia.fine) return this.endDinastia();
+        if (this.chiudiAnno()) return;
       }
     } while (st.players[st.current].caduto !== undefined);
+    if (this.lastStanding()) return;
+    this.beginPlayerTurn();
+  }
+
+  /** Chiusura dell'anno (dopo l'ultimo signore): guerre, re, anno nuovo. true se la partita è finita. */
+  private chiudiAnno(): boolean {
+    const st = this.state;
+    this.rules?.onYearClose?.(this);
+    if (st.dinastia) {
+      this.electKing();
+      // la legittimità del re: un anno di regno in più, la stanchezza, il re troppo potente
+      annoDelRe(st);
+    }
+    st.q += 1;
+    // Dinastia: nel 962 il Regno d'Italia passa all'Impero
+    if (st.dinastia && this.year >= st.dinastia.fine) {
+      this.endDinastia();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * La partita è giocata da qualcuno davanti allo schermo (l'interfaccia lo accende): solo allora le battaglie animate fermano
+   * la chiusura dell'anno. Le copie (consigliere, prove) non si fermano mai.
+   */
+  interattiva = false;
+
+  /** Gli scontri di fine anno dove combatte chi gioca, visti su una copia della partita. */
+  anteprimaBattaglie(): Scontro[] {
+    if (!this.rules?.anteprimaBattaglie) return [];
+    const copia = new Game(structuredClone(this.state), new Mulberry32(0), this.rules);
+    const umano = (i?: number) => i !== undefined && !this.state.players[i]?.bot;
+    return this.rules.anteprimaBattaglie(copia).filter(s => umano(s.attacker) || umano(s.target) || umano(s.alleato));
+  }
+
+  /** Battaglie animate: gli esiti combattuti sul campo; poi l'anno si chiude con quelli al posto dei dadi. */
+  continueBattaglie(esiti: EsitoScontro[]): void {
+    const st = this.state;
+    if (st.phase.kind !== 'battaglie') throw new Error('nessuna battaglia in attesa');
+    this.rules?.esitiBattaglie?.(this, esiti);
+    if (this.chiudiAnno()) return;
+    if (st.players[st.current].caduto !== undefined) return this.advance();
     if (this.lastStanding()) return;
     this.beginPlayerTurn();
   }

@@ -238,6 +238,8 @@ export interface Options {
   migrazioni?: boolean;
   /** condotte: con Spade e Castelli le potenze forestiere assoldano i soldati dei signori, e ne nasce il favore (src/expansions/spade-castelli/condotte.ts) */
   condotte?: boolean;
+  /** battaglie animate: gli assalti delle fazioni (e le guerre di Spade e Castelli dove c'è chi gioca) si combattono sul campo (src/battaglia) */
+  battaglieAnimate?: boolean;
   /** Dinastia: la legittimità del re pesa sull'elezione, la corona vale per anno di regno (src/domain/legittimita.ts) */
   legittimita?: boolean;
   /** il consigliere di corte prende il posto del sensale per i giocatori: lettera e mosse a fine anno (src/domain/consigliere.ts) */
@@ -312,8 +314,52 @@ export type Phase =
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
   | { kind: 'investimenti' }
+  /** battaglie animate: a fine anno, prima delle guerre, gli scontri dove c'è chi gioca si combattono sul campo */
+  | { kind: 'battaglie'; scontri: Scontro[] }
   /** winner -1: nessun vincitore (tutti i signori fuori dalla partita) */
   | { kind: 'fine'; winner: number };
+
+/** Battaglie animate: uno scontro di guerra dell'anno, come lo vede l'anteprima (Spade e Castelli). */
+export interface Scontro {
+  attacker: number;
+  target: number;
+  /** assalto dell'assedio (1: la prima battaglia) */
+  round: number;
+  goal: 'bottino' | 'distruzione';
+  /** l'alleato dell'attacco comune, se c'è */
+  alleato?: number;
+  /** soldati di chi assale (con mercenari e alleato) e catapulte */
+  n: number;
+  cat: number;
+  /** di chi difende: soldati in campo (con mercenari e aiuti), servi, cerchie di mura, tesoro e grano */
+  difensori: number;
+  servi: number;
+  mura: number;
+  scudi: number;
+  grano: number;
+}
+
+/** L'esito di uno scontro combattuto sul campo, che vale al posto dei dadi. */
+export interface EsitoScontro {
+  attacker: number;
+  target: number;
+  round: number;
+  win: boolean;
+  attackerLost: number;
+  defenderLost: number;
+  serviLost: number;
+  catLost: number;
+  /** il bottino portato via */
+  scudi: number;
+  grano: number;
+  /** mura e torri abbattute (brecce) */
+  brecce: number;
+  /** distruzioni in città: mercati e opifici, scudi del restauro del resto, zolle di campo bruciate */
+  mercati: number;
+  opifici: number;
+  restauro: number;
+  campi: number;
+}
 
 export interface RenditePreview {
   mercati: number; // l1

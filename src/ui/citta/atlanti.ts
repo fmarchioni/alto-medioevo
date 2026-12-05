@@ -23,6 +23,20 @@ export const ATLANTI: Readonly<Record<string, string>> = {
 /** Ingrandimento al disegno: l'atlante resta leggero e il gioco lo porta alla misura giusta (il carretto alto circa 40 px, un po' meno di una casa piccola). */
 export const ATLANTE_SCALA: Readonly<Record<string, number>> = { carretto: 1.27, 'carretto-vuoto': 1.27 };
 
+const GRAFICA_KEY = 'alto-medioevo/grafica';
+
+/**
+ * Prova degli omini di Age of Empires II (atlanti-aoe.ts, 2026-12-05): con ?grafica=aoe nell'indirizzo la città li usa, e la scelta
+ * resta; ?grafica=classica torna agli atlanti di prima.
+ */
+export function graficaAoe(): boolean {
+  if (typeof localStorage === 'undefined' || typeof location === 'undefined') return false;
+  const q = new URLSearchParams(location.search).get('grafica');
+  if (q === 'aoe') localStorage.setItem(GRAFICA_KEY, 'aoe');
+  else if (q === 'classica') localStorage.removeItem(GRAFICA_KEY);
+  return localStorage.getItem(GRAFICA_KEY) === 'aoe';
+}
+
 /** Distanza fra la linea di terra dell'atlante e il fondo della cella (tools/ritaglia-48.mjs). */
 export const ATLANTE_BASE = 3;
 export const ATLANTE_COLONNE = 6;

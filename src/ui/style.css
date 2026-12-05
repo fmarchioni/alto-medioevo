@@ -76,6 +76,8 @@ input, select { font: inherit; color: var(--ink); background: var(--paper); bord
 input[type="number"] { width: 8em; }
 .setup { display: grid; gap: 12px; max-width: 520px; }
 .setup > label { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.setup > label.check { justify-content: flex-start; }
+.setup > label.check small { opacity: .75; }
 .lord { border: 1px solid var(--line); border-radius: 4px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .lord legend { color: var(--gold); }
 .radio { display: flex; gap: 12px; }

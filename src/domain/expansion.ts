@@ -8,7 +8,7 @@ import type { Game } from './turn';
 import type { InvestmentKind } from './investments';
 import type { BeniCasata } from './prestiti';
 import type { VoceMigrazione } from './migrazioni';
-import type { ActionResult, BotLevel, EventOutcome, GameState } from './types';
+import type { ActionResult, BotLevel, EsitoScontro, EventOutcome, GameState, Scontro } from './types';
 
 /** Contesto delle decisioni di un signore del computer. */
 export interface BotCtx {
@@ -84,6 +84,12 @@ export interface ExpansionRules {
   prestiti?: BeniCasata;
   /** tutti i signori hanno giocato l'anno 900 + q (prima che q avanzi) */
   onYearClose?(g: Game): void;
+  /**
+   * Battaglie animate: gli scontri di fine anno, giocati su `copia` (una copia della partita, che si può sporcare) per vederli
+   * prima; e gli esiti combattuti sul campo, che onYearClose userà al posto dei dadi.
+   */
+  anteprimaBattaglie?(copia: Game): Scontro[];
+  esitiBattaglie?(g: Game, esiti: EsitoScontro[]): void;
   /** signori del computer: azioni dell'espansione prima della Delibera */
   botBeforeTrade?(c: BotCtx): void;
   /** signori del computer: affari fra signori, chiuso il mercato del grano (con `signori`) */

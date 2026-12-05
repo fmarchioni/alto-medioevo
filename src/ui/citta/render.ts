@@ -51,8 +51,9 @@ function drawImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: numb
 /** Ritaglio dell'immagine di partenza, in pixel: x, y, larghezza, altezza. */
 type Crop = [number, number, number, number];
 
-function drawTile(ctx: CanvasRenderingContext2D, m: CityModel, a: Assets, gx: number, gy: number): void {
+function drawTile(ctx: CanvasRenderingContext2D, m: CityModel, a: Assets, gx: number, gy: number, prato?: CanvasPattern): void {
   const g = groundAt(m, gx, gy), { x, y } = toWorld(gx, gy);
+  if (prato && (g.sprite === 'erba' || g.sprite === 'erba-fiori')) return;
   if (g.sprite === 'acqua') {
     rhombus(ctx, x, y - 0.5);
     ctx.fillStyle = hash(m.seed, gx, gy, 11) < 0.5 ? '#3f7d93' : '#42839a';
@@ -126,14 +127,21 @@ function drawPlaced(ctx: CanvasRenderingContext2D, p: Placed, shadow: boolean): 
   drawImage(ctx, p.img, p.x, p.y, p.w, p.h, p.flip, p.crop);
 }
 
-/** Ridisegna lo strato statico: tutto il mondo visibile, non solo la mappa. */
-export function drawStatic(layer: HTMLCanvasElement, m: CityModel, a: Assets): Placed[] {
+/**
+ * Ridisegna lo strato statico: tutto il mondo visibile, non solo la mappa. Con `prato` (in coordinate di mondo) il fondo è quella
+ * trama al posto del verde pieno, e le tessere d'erba non si disegnano (la prova ?grafica=aoe dell'assalto).
+ */
+export function drawStatic(layer: HTMLCanvasElement, m: CityModel, a: Assets, prato?: CanvasPattern): Placed[] {
   const ctx = layer.getContext('2d');
   if (!ctx) return [];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, layer.width, layer.height);
   ctx.setTransform(SS, 0, 0, SS, -WORLD.x0 * SS, -WORLD.y0 * SS);
+  if (prato) {
+    ctx.fillStyle = prato;
+    ctx.fillRect(WORLD.x0, WORLD.y0, WORLD.w, WORLD.h);
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   const sMin = Math.floor(WORLD.y0 / (TH / 2)) - 2, sMax = Math.ceil((WORLD.y0 + WORLD.h) / (TH / 2)) + 1;
@@ -142,7 +150,7 @@ export function drawStatic(layer: HTMLCanvasElement, m: CityModel, a: Assets): P
   for (let s = sMin; s <= sMax; s++) for (let d = -dMax; d <= dMax; d++) {
     if ((s + d) & 1) continue;
     const gx = (s + d) / 2, gy = (s - d) / 2;
-    drawTile(ctx, m, a, gx, gy);
+    drawTile(ctx, m, a, gx, gy, prato);
     const wild = wildAt(m.seed, gx, gy);
     if (wild) all.push({ id: '', kind: 'natura', sprite: wild, gx, gy, size: 0, flip: hash(m.seed, gx, gy, 16) < 0.5 });
   }
@@ -155,6 +163,19 @@ export function drawStatic(layer: HTMLCanvasElement, m: CityModel, a: Assets): P
     placed.push(p);
   }
   return placed;
+}
+
+/**
+ * Il vento sui teli dei mercati. `<sprite>-vento` è una striscia di VENTO.n fotogrammi del mercato fermo coi soli teli che
+ * ondeggiano appena (tools/mercati-vento.py); il primo è uguale al fermo. Dà il fotogramma da posare sul fermo all'istante `t`
+ * in secondi, 0 se l'aria è ferma. Ogni lotto ha le sue raffiche: un giro intero si fa se la raffica c'è quando comincia, così
+ * l'onda non si spezza a metà.
+ */
+export const VENTO = { n: 8, giro: 1.1, soglia: 0.1 };
+export function ventoMercato(seed: number, gx: number, gy: number, t: number): number {
+  const fase = hash(seed, gx, gy, 31) * 100, giro = Math.floor(t / VENTO.giro), t0 = giro * VENTO.giro;
+  const raffica = Math.sin(t0 * 0.5 + fase) * 0.6 + Math.sin(t0 * 1.3 + fase * 2) * 0.4;
+  return raffica > VENTO.soglia ? Math.floor(((t / VENTO.giro) % 1) * VENTO.n) : 0;
 }
 
 /** Qualcosa che si muove sopra lo strato statico: un omino, una barca, l'acqua dell'alluvione. */

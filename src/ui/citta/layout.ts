@@ -132,9 +132,13 @@ export function wildAt(seed: number, gx: number, gy: number): string | null {
 // ---------------------------------------------------------------- pianta
 
 type Lot = [number, number];
-/** lotti di 2×2 tessere, in ordine di costruzione */
-const MARKET_LOTS: Lot[] = [[12, 16], [10, 16], [8, 16], [12, 18], [10, 18]];
-const WORKSHOP_LOTS: Lot[] = [[16, 12], [18, 12], [16, 10], [18, 10], [16, 8]];
+/**
+ * lotti di 2×2 tessere, in ordine di costruzione. Mercati e opifici stanno in due quartieri, alternati: uno a sud-ovest e a est,
+ * l'altro a nord (in alto sullo schermo), così un assedio che ne brucia uno non spegne tutta l'industria. Il primo mercato sta a
+ * nord-est (17,6), lontano dalle porte e dalla strada.
+ */
+const MARKET_LOTS: Lot[] = [[17, 6], [8, 6], [10, 16], [6, 8], [8, 16]];
+const WORKSHOP_LOTS: Lot[] = [[16, 12], [12, 6], [18, 12], [10, 6], [16, 10]];
 const BARN_LOTS: Lot[] = [[16, 16], [18, 16], [16, 18], [18, 18]];
 const FONDACO_LOT: Lot = [6, 16];
 /** caserma (Spade e castelli): lo stesso lotto del fondaco, perché le espansioni non stanno mai insieme */
@@ -245,7 +249,18 @@ export function housesShown(caseReame: number): number {
   return Math.min(MAX_CASE_CITTA, 30 + Math.round(Math.sqrt(caseReame - 30) * 1.7));
 }
 
-/** Botteghe da disegnare: ogni cinque una grande (true), le altre piccole; al più `max`, le grandi per prime. */
+/**
+ * Il mercato cresce nel suo lotto: col primo mercato due botteghe, poi tre, quattro, la piazza piena (mercato-1) e, al quinto,
+ * il mercato grande (mercato-2); il sesto apre il lotto seguente. Uno sprite per lotto, al più `max` lotti.
+ */
+export const MERCATI = ['mercato-bott-2', 'mercato-bott-3', 'mercato-bott-4', 'mercato-1', 'mercato-2'];
+export function marketLots(n: number, max: number): string[] {
+  const lots: string[] = [];
+  for (let r = Math.max(0, n); r > 0 && lots.length < max; r -= MERCATI.length) lots.push(MERCATI[Math.min(r, MERCATI.length) - 1]);
+  return lots;
+}
+
+/** Botteghe da disegnare (gli opifici): ogni cinque una grande (true), le altre piccole; al più `max`, le grandi per prime. */
 export function shops(n: number, max: number): boolean[] {
   const big = Math.floor(Math.max(0, n) / 5), small = Math.max(0, n) % 5;
   return [...Array<boolean>(big).fill(true), ...Array<boolean>(small).fill(false)].slice(0, max);
@@ -282,7 +297,7 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   if (ere && era >= 4) put('scriptorium', 'scriptorium', 'scriptorium', SCRIPTORIUM_LOT, 2);
 
   // mercati, opifici, granai; il mulino sul fiume è la prima opera (senza le ere: il primo opificio)
-  shops(k.mercati, MARKET_LOTS.length).forEach((big, i) => put('mercato', `mercato-${i}`, big ? 'mercato-2' : 'mercato-1', MARKET_LOTS[i], 2));
+  marketLots(k.mercati, MARKET_LOTS.length).forEach((sprite, i) => put('mercato', `mercato-${i}`, sprite, MARKET_LOTS[i], 2));
   if (ere ? era >= 1 : k.opifici >= 1) put('mulino', 'mulino', 'mulino', MILL_AT, 1);
   shops(ere ? k.opifici : k.opifici - 1, WORKSHOP_LOTS.length).forEach((big, i) => put('opificio', `opificio-${i}`, big ? 'opificio-2' : 'opificio-1', WORKSHOP_LOTS[i], 2));
   // strade e ponti: le strade della mappa lastricate e il ponte sul fiume

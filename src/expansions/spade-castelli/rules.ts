@@ -73,7 +73,8 @@ import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
 import { livelloOf, RIOT_EVENT, sereno, umoreOf } from '../../domain/gabelle';
-import type { ActionResult, EventOutcome, Player } from '../../domain/types';
+import type { ActionResult, EsitoScontro, EventOutcome, Player, Scontro } from '../../domain/types';
+import { CAMPI_MAX, CAMPO_BRUCIATO } from '../../domain/fazioni';
 import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
 import { LEVA_ANNI, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore } from '../../domain/fazioni';
 import {
@@ -344,6 +345,8 @@ export interface Siege {
 }
 
 export interface SpadeState extends CondotteState, GiogoState, ProtezioneState {
+  /** battaglie animate: gli esiti combattuti sul campo per la chiusura di quest'anno, al posto dei dadi (poi si svuota) */
+  esitiAnimati?: EsitoScontro[];
   mura: number[];
   /** soldati nel fortino, gli unici che difendono, combattono e si congedano */
   soldati: number[];
@@ -855,6 +858,9 @@ function goHome(g: Game, st: SpadeState, owner: number, n: number, cat: number, 
  * Applica perdite e saccheggio; in distruzione anche strage, incendio e
  * mura abbattute. Ritorna l'esito (le schiere non si spostano qui).
  */
+/** l'anteprima delle battaglie animate: ogni scontro che si combatte, mentre si gioca la chiusura dell'anno su una copia */
+let spia: ((s: Scontro) => void) | null = null;
+
 function fight(g: Game, attacker: number, target: number, n1: number, cat1: number, goal: WarGoal, round: number, merc1 = 0, ally?: Alleato): WarResult {
   const st = ss(g), ps = g.state.players, p = ps[attacker], d = ps[target];
   const rnd = roll(st);
@@ -868,39 +874,52 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   if (st.mercenari?.[target]) st.mercenari[target] = null;
   // i soldati mandati in difesa da un alleato combattono con la guarnigione
   const aidN = aidAtOf(st, target, g.state.q);
+  const destroy = goal === 'distruzione';
+  spia?.({ attacker, target, round, goal, n: n + merc, cat, difensori: fieldSoldiers(g, target) + mercDef + aidN, servi: Math.max(0, d.servi), mura, scudi: Math.max(0, d.scudi), grano: Math.max(0, d.grano), ...(ally ? { alleato: ally.owner } : {}) });
+  // battaglie animate: lo scontro combattuto sul campo decide al posto dei dadi
+  const e = st.esitiAnimati?.find(x => x.attacker === attacker && x.target === target && x.round === round);
   const attack = (n + merc) * (0.7 + 0.6 * rnd());
   const defense = defenseOf(d, fieldSoldiers(g, target) + mercDef + aidN, mura, cat) * (0.7 + 0.6 * rnd());
-  const win = attack > defense;
-  const attackerLost = INT(n * (win ? 0.05 + 0.15 * rnd() : 0.3 + 0.3 * rnd()));
-  const defFrac = win ? 0.3 + 0.3 * rnd() : 0.05 + 0.15 * rnd();
-  const defenderLost = INT(st.soldati[target] * defFrac);
+  const win = e ? e.win : attack > defense;
+  const attackerLost = e ? Math.min(n, INT(e.attackerLost * (n / Math.max(1, n + merc)))) : INT(n * (win ? 0.05 + 0.15 * rnd() : 0.3 + 0.3 * rnd()));
+  const inCampo = fieldSoldiers(g, target) + mercDef + aidN;
+  const defFrac = e ? Math.min(1, e.defenderLost / Math.max(1, inCampo)) : win ? 0.3 + 0.3 * rnd() : 0.05 + 0.15 * rnd();
+  const defenderLost = Math.min(Math.max(0, st.soldati[target]), INT(st.soldati[target] * defFrac));
   const aidLost = aidN ? loseAid(st, target, g.state.q, defFrac) : 0;
   // le catapulte si perdono soprattutto nelle sconfitte
-  const catLost = cat ? Math.min(cat, Math.round(cat * (win ? 0.15 * rnd() : 0.3 + 0.4 * rnd()))) : 0;
-  const destroy = goal === 'distruzione';
+  const catLost = e ? Math.min(cat, e.catLost) : cat ? Math.min(cat, Math.round(cat * (win ? 0.15 * rnd() : 0.3 + 0.4 * rnd()))) : 0;
   // anche la milizia dei servi combatte: qualcuno cade pure quando l'assalto è respinto
   const militia = INT(Math.max(0, d.servi) * MILITIA);
-  const serviLost = win ? INT(Math.max(0, d.servi) * (destroy ? SIEGE_KILL * (0.8 + 0.4 * rnd()) : 0.03 * rnd())) : INT(militia * (0.05 + 0.1 * rnd()));
-  // le catapulte più forti delle mura colpiscono le case: muoiono servi comunque vada l'assalto
-  const over = bombardRings(mura, cat);
+  const serviLost = e ? Math.min(Math.max(0, d.servi), INT(e.serviLost))
+    : win ? INT(Math.max(0, d.servi) * (destroy ? SIEGE_KILL * (0.8 + 0.4 * rnd()) : 0.03 * rnd())) : INT(militia * (0.05 + 0.1 * rnd()));
+  // le catapulte più forti delle mura colpiscono le case: muoiono servi comunque vada l'assalto (sul campo, sono già fra i caduti)
+  const over = e ? 0 : bombardRings(mura, cat);
   const bombard = over > 0 ? INT(Math.max(0, d.servi - serviLost) * Math.min(1, BOMBARD_KILL * over) * (0.5 + 0.5 * rnd())) : 0;
   st.soldati[target] -= defenderLost;
   d.servi -= serviLost + bombard;
+  // sul campo: i mercati e gli opifici distrutti, il restauro del resto, i campi bruciati
+  if (e) {
+    const giu = (k: 'mercato' | 'opificio', v: number) => { d[k] -= Math.max(0, Math.min(d[k] - 1, v)); };
+    giu('mercato', e.mercati);
+    giu('opificio', e.opifici);
+    d.scudi -= INT(e.restauro);
+    if (e.campi > 0) d.grano -= INT(Math.max(0, d.grano) * Math.min(CAMPI_MAX, e.campi * CAMPO_BRUCIATO));
+  }
 
   let scudi = 0, grano = 0, rings = 0;
   if (win) {
     // anche i mercenari rimasti in piedi fanno bottino per il loro signore
     const survivors = n - attackerLost + INT(merc * (n ? 1 - attackerLost / n : 0.9));
-    scudi = INT(Math.min(Math.max(0, d.scudi), survivors * LOOT_SCUDI));
-    grano = INT(Math.min(d.grano * 0.5, survivors * LOOT_GRANO));
+    scudi = e ? INT(Math.min(Math.max(0, d.scudi), e.scudi)) : INT(Math.min(Math.max(0, d.scudi), survivors * LOOT_SCUDI));
+    grano = e ? INT(Math.min(Math.max(0, d.grano), e.grano)) : INT(Math.min(d.grano * 0.5, survivors * LOOT_GRANO));
     d.scudi -= scudi;
     d.grano -= grano;
     p.scudi += scudi;
     p.grano += grano;
     if (destroy) {
-      // l'assedio brucia i granai e, con le catapulte, abbatte una cerchia
-      d.grano -= INT(d.grano * SIEGE_BURN);
-      if (cat - catLost >= CATAPULTS_PER_RING && st.mura[target] > 0) {
+      // l'assedio brucia i granai e, con le catapulte (o le brecce aperte sul campo), abbatte una cerchia
+      if (!e) d.grano -= INT(d.grano * SIEGE_BURN);
+      if ((e ? e.brecce > 0 : cat - catLost >= CATAPULTS_PER_RING) && st.mura[target] > 0) {
         st.mura[target] -= 1;
         rings = 1;
       }
@@ -2898,9 +2917,25 @@ export const rules: ExpansionRules = {
   // tutte le battaglie dell'anno si combattono quando tutti hanno giocato; poi le mura nuove sono pronte
   onYearClose(g) {
     resolveBattles(g);
+    ss(g).esitiAnimati = undefined;
     rimandaAiuti(g);
     completaMura(ss(g));
     chiudiAnnoCondotte(condCtx(g));
+  },
+
+  // battaglie animate: gli scontri dell'anno, visti su una copia; poi gli esiti del campo al posto dei dadi
+  anteprimaBattaglie(copia) {
+    const out: Scontro[] = [];
+    spia = s => out.push(s);
+    try {
+      resolveBattles(copia);
+    } finally {
+      spia = null;
+    }
+    return out;
+  },
+  esitiBattaglie(g, esiti) {
+    ss(g).esitiAnimati = esiti;
   },
 
   // saldo dei cittadini: chi subisce un assalto perde gente, la lunga pace ne attira

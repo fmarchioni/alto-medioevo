@@ -5,7 +5,8 @@
 import { ANNATA_LABEL } from '../domain/annate';
 import type { RateKind } from '../domain/economy';
 import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/gabelle';
-import type { FactionOption } from '../domain/fazioni';
+import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni';
+import { battagliaFazione, battaglieScelte, giocaBattaglie, ricordaBattaglie } from './battaglie';
 import type { Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
@@ -91,7 +92,11 @@ interface UiState {
   message: string;
   setup: { count: number; sorte: Sorte; rngKind: RngKind; names: string[]; genders: Gender[]; kinds: PlayerKind[]; levels: BotLevel[]; vocazioni: (Vocazione | 'sorte' | '')[]; expansion: string | null; obiettivo: Obiettivo;
     /** con un solo signore si chiede conferma prima di iniziare: la domanda è aperta, o il giocatore ha scelto di giocare da solo */
-    soloAsk?: boolean; soloOk?: boolean };
+    soloAsk?: boolean; soloOk?: boolean;
+    /** battaglie animate: assalti e guerre di chi gioca si combattono sul campo */
+    battaglie: boolean };
+  /** una battaglia animata è aperta: i bottoni che la lanciano non ripartono */
+  inBattaglia?: boolean;
   /** pannelli dell'espansione nella Delibera */
   ext: ExtUi;
   /** Dinastia: pannello della casata */
@@ -228,7 +233,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   preparaSuoni();
   const startRng: RngKind = opts.rngKind ?? 'mulberry';
   const ui: UiState = {
-    game: null, slot: null, rngKind: startRng, message: '', setup: { count: 1, sorte: 'normale', rngKind: startRng, names: [], genders: [], kinds: [], levels: [], vocazioni: [], expansion: null, obiettivo: 'regno' },
+    game: null, slot: null, rngKind: startRng, message: '', setup: { count: 1, sorte: 'normale', rngKind: startRng, names: [], genders: [], kinds: [], levels: [], vocazioni: [], expansion: null, obiettivo: 'regno', battaglie: battaglieScelte() },
     ext: { key: '', panel: null, say: '' },
     casata: { key: '', open: false },
     trade: { key: '', mode: 'menu', advisor: '', qty: 0 },
@@ -274,6 +279,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       ui.rendite = { key: turnKey(g), draft: currentRates(g.player), advisor: treasurerGreeting(g) };
     }
     const ph = g?.state.phase;
+    // la partita sullo schermo: solo lei si ferma per le battaglie animate (le copie del consigliere no)
+    if (g) g.interattiva = true;
     if (g && ph?.kind === 'evento') {
       const key = `${turnKey(g)}-${ph.eventId}`;
       if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo, ph.da) };
@@ -535,6 +542,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const t = e.target as HTMLInputElement;
     rememberSetup(t);
     if (t.name === 'sorte') ui.setup.sorte = t.value as Sorte;
+    if (t.name === 'battaglie') ricordaBattaglie(ui.setup.battaglie = t.checked);
     if (t.name === 'count') {
       ui.setup.count = Number(t.value);
       render();
@@ -664,7 +672,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         // la Dinastia si gioca sempre con le vocazioni (le due espansioni insieme); il Regno con l'espansione scelta
         const exp = findExpansion(ui.setup.obiettivo === 'dinastia' ? VOCAZIONI_ID : ui.setup.expansion);
         const rules = GAME_OPTIONS;
-        const chosen = opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte };
+        const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
         ui.game = Game.create(players, makeRng(ui.rngKind), ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen, exp?.rules ?? null);
         ui.slot = newSlotId();
         ui.message = '';
@@ -928,10 +936,34 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         }
         return act(() => g!.continueAfterSignori());
       }
-      case 'faction': return act(() => { g!.chooseFaction(btn.dataset.opt as FactionOption); });
+      case 'faction': {
+        const opt = btn.dataset.opt as FactionOption, ph = g!.state.phase;
+        // battaglie animate: chi gioca difende sul campo, e l'esito vale al posto del dado
+        if (g!.state.options.battaglieAnimate && BATTLE_OPTIONS.includes(opt) && ph.kind === 'evento' && ph.faction && !g!.player.bot) {
+          if (ui.inBattaglia) return;
+          ui.inBattaglia = true;
+          const nemici = ph.nemici ?? hordeSize(ph.faction, g!.state.q, 0.5);
+          void battagliaFazione(g!, ph.faction, nemici).then(esito => {
+            ui.inBattaglia = false;
+            act(() => g!.chooseFaction(opt, esito));
+          });
+          return;
+        }
+        return act(() => { g!.chooseFaction(opt); });
+      }
       case 'pugna': return act(() => g!.chooseEvent('pugna'));
       case 'riscatto': return act(() => g!.chooseEvent('riscatto'));
       case 'afterEvent': return act(() => g!.continueAfterEvent());
+      case 'battaglie': {
+        const ph = g!.state.phase;
+        if (ph.kind !== 'battaglie' || ui.inBattaglia) return;
+        ui.inBattaglia = true;
+        void giocaBattaglie(g!, ph.scontri).then(esiti => {
+          ui.inBattaglia = false;
+          act(() => g!.continueBattaglie(esiti));
+        });
+        return;
+      }
       case 'fatto': return act(() => { g!.chooseFatto(btn.dataset.opt!); });
       case 'afterFatto': return act(() => g!.continueAfterFatto());
       case 'impresa': return act(() => g!.useImpresa());
@@ -1162,6 +1194,7 @@ function renderSetup(ui: UiState): string {
         <option value="normale" ${ui.setup.sorte === 'normale' ? 'selected' : ''}>normale (un fatto l'anno)</option>
         <option value="molto" ${ui.setup.sorte === 'molto' ? 'selected' : ''}>molto (un fatto ogni due anni)</option>
       </select></label>
+      <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}
@@ -1405,6 +1438,15 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
     case 'successione':
       body = renderSuccessione(g, ph.s);
       break;
+    case 'battaglie': {
+      const ps = st.players, nome = (i: number) => esc(ps[i]?.name ?? '');
+      const righe = ph.scontri.map(s => `<li><b>${nome(s.attacker)}</b>${s.alleato !== undefined ? ` con ${nome(s.alleato)}` : ''} ${s.round > 1 ? `dà il ${s.round}° assalto a` : 'assale'} <b>${nome(s.target)}</b>: ${fmt(s.n)} soldati${s.cat ? ` e ${fmt(s.cat)} catapulte` : ''} contro ${fmt(s.difensori)} soldati${s.mura ? ` e ${s.mura} ${s.mura === 1 ? 'cerchia' : 'cerchie'} di mura` : ''}${s.goal === 'distruzione' ? ', per distruggere' : ', per il bottino'}.</li>`).join('');
+      body = `<h2>Le battaglie dell'anno</h2>
+        <p class="big">Tutti i signori hanno giocato: gli eserciti arrivano sotto le mura. Queste battaglie si combattono sul campo, una dopo l'altra; le altre si decidono come sempre.</p>
+        <ul class="battaglie-anno">${righe}</ul>
+        <div class="btns"><button data-act="battaglie" class="primary">Alle armi!</button></div>`;
+      break;
+    }
     case 'arresto':
       body = `<h2>Arrestato!</h2>${ph.motivo === 'debiti'
         ? `<p class="big">Avete chiuso l'anno con <b>${Math.round(-p.scudi).toLocaleString('it-IT')} scudi</b> di debiti, oltre i ${DEBITO_ARRESTO.toLocaleString('it-IT')} che gli usurai sopportano. Le guardie vi portano in ceppi: per voi la partita è finita.</p>`

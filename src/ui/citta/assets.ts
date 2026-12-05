@@ -4,7 +4,9 @@
  * dell'immagine, quindi bastano larghezza e altezza naturali: il manifest
  * serve solo alla pipeline di ritaglio.
  */
-import { ATLANTI } from './atlanti';
+import { ATLANTI, graficaAoe } from './atlanti';
+import { ATLANTI_AOE } from './atlanti-aoe';
+import { EDIFICI_AOE } from './edifici-aoe';
 
 export interface SpriteSpec {
   dir: string;
@@ -28,7 +30,12 @@ export const SPRITES: Record<string, SpriteSpec> = {
   'quercia-1': t('natura', 1.3), 'quercia-2': t('natura', 1.3), sassi: t('natura', 0.8), covone: t('natura', 0.9), 'cespuglio-1': t('natura', 0.9), 'cespuglio-2': t('natura', 0.9),
   'palazzo-1': t('palazzo', 0.72), 'palazzo-2': t('palazzo', 0.84), 'palazzo-3': t('palazzo', 0.94), 'palazzo-4': t('palazzo', 1), 'palazzo-5': t('palazzo', 1.02), 'palazzo-6': t('palazzo', 1.1),
   'casa-paglia': t('edifici', 1.3), 'casa-orto': t('edifici', 1.4), 'casa-pozzo': t('edifici', 1.3),
-  'mercato-1': t('edifici', 0.92), 'mercato-2': t('edifici', 0.95), 'opificio-1': t('edifici', 0.98), 'opificio-2': t('edifici', 0.98),
+  'mercato-1': t('edifici', 0.92),
+  // il mercato che cresce (foglio di Gemini, 2026-12-05): due, tre, quattro botteghe, prima della piazza piena di mercato-1
+  'mercato-bott-2': t('edifici', 0.92), 'mercato-bott-3': t('edifici', 0.92), 'mercato-bott-4': t('edifici', 0.92),
+  // e i teli che ondeggiano: strisce di fotogrammi da posare sul fermo (ventoMercato in render.ts, tools/mercati-vento.py)
+  'mercato-bott-2-vento': t('edifici', 0.92), 'mercato-bott-3-vento': t('edifici', 0.92), 'mercato-bott-4-vento': t('edifici', 0.92), 'mercato-1-vento': t('edifici', 0.92),
+'mercato-2': t('edifici', 0.95), 'opificio-1': t('edifici', 0.98), 'opificio-2': t('edifici', 0.98),
   mulino: t('edifici', 2), granaio: t('edifici', 0.82), chiesa: t('edifici', 0.98), cattedrale: t('edifici', 1.08), fondaco: t('edifici', 1), banco: t('edifici', 0.85),
   porto: t('edifici', 2), cava: t('edifici', 1),
   // opere delle ere (foglio prompt19/prompt20): scriptorium 2×2; il ponte è lungo cinque tessere, ancorato alla testata sulla riva lontana
@@ -108,6 +115,21 @@ export class Assets {
       const img = new Image();
       img.onload = () => this.images.set(`atlante:${atlante}`, img);
       img.src = spriteUrl(`persone48/${atlante}`);
+    }
+    // la prova con gli omini di Age of Empires II (atlanti.ts, graficaAoe)
+    if (graficaAoe()) for (const nome of ATLANTI_AOE) {
+      const img = new Image();
+      img.onload = () => this.images.set(`aoe:${nome}`, img);
+      img.src = spriteUrl(`persone48-aoe/${nome}`);
+    }
+    // e i suoi edifici animati (edifici-aoe.ts): al loro arrivo lo strato statico si rifà senza quelli di prima
+    if (graficaAoe()) for (const nome of Object.keys(EDIFICI_AOE)) {
+      const img = new Image();
+      img.onload = () => {
+        this.images.set(`aoe-edificio:${nome}`, img);
+        onLoad();
+      };
+      img.src = spriteUrl(`edifici-aoe/${nome}`);
     }
     for (const name of people) {
       const img = new Image();

@@ -1,0 +1,201 @@
+/**
+ * Le unità di Age of Empires II (atlanti di tools/assalto/aoe.mjs, in public/battaglia/aoe): fanti, arcieri, villici armati, il
+ * trabucco al posto della catapulta e le unità delle fazioni, con le loro animazioni intere (cammina, colpisce, aspetta, muore).
+ * Si accendono per ogni battaglia con preparaGrafica: il colore del feudo assediato, quello di chi assale, il prato.
+ */
+import { BATTAGLIA } from './percorsi';
+import { rigaAtlante } from '../ui/citta/atlanti';
+import MANIFESTO from './aoe.json';
+import type { Unita } from './sim';
+
+export type Rgb = [number, number, number];
+export interface Tinte {
+  /** la grafica di AoE (altrimenti i disegni classici dell'assalto) */
+  aoe: boolean;
+  /** il feudo assediato (l'ordine di FEUDI): il colore dei difensori e il prato */
+  feudo: number;
+  /** il colore di chi assale, se è una fazione (le sue unità a cavallo e l'ariete si caricano solo allora) */
+  fazione?: Rgb;
+  /** per le prove: un altro colore del feudo, un altro prato, un'altra grana (tools/assalto.html: ?colore, ?terreno, ?grana) */
+  colore?: Rgb;
+  terreno?: string;
+  grana?: number;
+}
+export let AOE = false;
+/**
+ * Il colore del feudo assediato sui suoi soldati, sulle fasce delle mura e sugli stendardi (edifici-aoe.ts), dagli stemmi
+ * (src/ui/stemmi.ts), uno diverso per città dove gli smalti si ripetono; ?colore=r,g,b per provarne un altro.
+ */
+const COLORI_FEUDO: Rgb[] = [
+  [45, 90, 220], // Taurinum: azzurro
+  [190, 35, 30], // Mediolanum: la croce rossa
+  [205, 155, 35], // Verona: la croce d'oro
+  [25, 50, 125], // Ravenna: il mare
+  [130, 30, 90], // Roma: porpora
+  [220, 115, 30], // Beneventum: bandato d'oro e di rosso
+  [240, 210, 90], // Neapolis: l'oro del partito
+  [225, 222, 212], // Barium: argento
+  [45, 40, 36], // Panormus: l'aquila nera
+];
+export let COLORE_FEUDO: Rgb = COLORI_FEUDO[0];
+/** Il colore degli atlanti degli assalitori; diventano azzurri dove il feudo è rosso, porpora o arancio, per non confondersi. */
+const ROSSO: Rgb = [205, 45, 35], AZZURRO: Rgb = [45, 90, 220];
+const ROSSICCI = new Set([1, 4, 5]);
+export let COLORE_ASSALTO: Rgb = ROSSO;
+/** Il colore delle barre della vita: quello della squadra, schiarito se è troppo scuro per vedersi sul campo. */
+const barra = (c: Rgb) => {
+  const l = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) / 255, k = l < 0.3 ? 0.55 - l : 0;
+  return `rgb(${c.map(v => Math.round(v + (255 - v) * k)).join(',')})`;
+};
+export const BARRA = { att: '#e2482f', dif: barra(COLORE_FEUDO) };
+
+/** la luce in più che i generatori (aoe.mjs, mura-aoe.mjs) danno agli sprite (LUCE): le parti della squadra la prendono qui */
+const LUCE = 1.12;
+export const carica = (src: string) => new Promise<HTMLImageElement>((ok, no) => {
+  const i = new Image();
+  i.onload = () => ok(i);
+  i.onerror = no;
+  i.src = src;
+});
+/**
+ * L'atlante `base`.png con le parti della squadra, disegnate di colore `da` (nero se tolte), ritinte di `colore` con la
+ * maschera e la luce di `base`-squadra.png: si aggiunge (min(255, colore × luce) − min(255, da × luce)) × maschera × LUCE, come
+ * le avrebbe tinte tools/sld.mjs.
+ */
+export async function tingi(base: string, colore: Rgb, da: Rgb = [0, 0, 0]): Promise<HTMLCanvasElement | HTMLImageElement> {
+  const [img, sq] = await Promise.all([carica(`${base}.png`), carica(`${base}-squadra.png`)]);
+  if (colore.every((v, j) => v === da[j])) return img;
+  const tela = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight }), c = tela.getContext('2d', { willReadFrequently: true })!;
+  c.drawImage(sq, 0, 0);
+  const m = c.getImageData(0, 0, tela.width, tela.height).data;
+  c.clearRect(0, 0, tela.width, tela.height);
+  c.drawImage(img, 0, 0);
+  const d = c.getImageData(0, 0, tela.width, tela.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    if (!m[i] || !p[i + 3]) continue;
+    const k = (m[i] / 255) * LUCE, l = (m[i + 1] / 255) * 1.8;
+    for (let j = 0; j < 3; j++) p[i + j] = Math.max(0, Math.min(255, p[i + j] + (Math.min(255, colore[j] * l) - Math.min(255, da[j] * l)) * k));
+  }
+  c.putImageData(d, 0, 0);
+  return tela;
+}
+
+type Azione = 'va' | 'colpisce' | 'fermo' | 'muore';
+interface Cella { cols: number; cw: number; ch: number; ax: number; ay: number }
+const M = MANIFESTO as unknown as Record<string, { scala: number; azioni: Record<string, Cella> }>;
+
+/** Tipo della simulazione -> unità degli atlanti. */
+const NOME: Record<Unita['tipo'], string> = { fante: 'fante', arciere: 'arciere', milizia: 'milizia', catapulta: 'trabucco' };
+/**
+ * Tempi dell'animazione del colpo: `dura` secondi, e il colpo parte (la freccia, il fendente, il masso) a `parte` della sua durata;
+ * `ogni` come STAT in sim.ts. Il prima si vede mentre manca poco al colpo (cd), il dopo subito dopo (colpo).
+ */
+const TEMPI: Record<Unita['tipo'], { dura: number; parte: number; ogni: number }> = {
+  fante: { dura: 1, parte: 0.5, ogni: 1.2 },
+  arciere: { dura: 1.3, parte: 0.65, ogni: 2.6 },
+  milizia: { dura: 1, parte: 0.5, ogni: 1.3 },
+  catapulta: { dura: 4, parte: 0.4, ogni: 6 },
+};
+/** Tessere percorse in un giro della camminata; secondi della caduta. */
+const PASSO: Record<Unita['tipo'], number> = { fante: 0.75, arciere: 0.75, milizia: 0.75, catapulta: 1.6 };
+const CADUTA: Record<Unita['tipo'], number> = { fante: 1.2, arciere: 1.2, milizia: 1.2, catapulta: 2.4 };
+
+const fogli = new Map<string, HTMLCanvasElement | HTMLImageElement>();
+const foglio = (n: string) => fogli.get(n);
+/** quante volte si sono ricaricati gli atlanti: un atlante tinto per la battaglia di prima, arrivato tardi, non si tiene */
+let giro = 0;
+const metti = (n: string, p: Promise<HTMLCanvasElement | HTMLImageElement>) => {
+  const mio = giro;
+  void p.then(i => mio === giro && fogli.set(n, i)).catch(() => undefined);
+};
+const SPRITE = `${BATTAGLIA}aoe/`;
+// le unità delle fazioni (cavalieri, i loro fanti, l'ariete) sono solo di chi assale, e servono solo contro una fazione
+const DI_FAZIONE = /^(cav-|fante-|ariete)/;
+/** i colori con cui sono tinti gli atlanti caricati, per non ritingerli alla battaglia seguente se non cambiano */
+let tinti = '';
+let grana = 1;
+
+/**
+ * Prepara la grafica di una battaglia: colori, prato e atlanti. Gli assalitori sono disegnati rossi e i difensori con le parti
+ * della squadra nere: si tingono qui. Chi assale diventa azzurro dove il feudo è rosso, porpora o arancio; una fazione ha il suo.
+ */
+export function preparaGrafica(t: Tinte): void {
+  AOE = t.aoe;
+  COLORE_FEUDO = t.colore ?? COLORI_FEUDO[t.feudo] ?? COLORI_FEUDO[0];
+  COLORE_ASSALTO = t.fazione ?? (t.colore || !ROSSICCI.has(t.feudo) ? ROSSO : AZZURRO);
+  BARRA.att = t.fazione ? barra(t.fazione) : COLORE_ASSALTO === ROSSO ? '#e2482f' : '#4b86ee';
+  BARRA.dif = barra(COLORE_FEUDO);
+  const terreno = AOE ? t.terreno ?? PRATI[t.feudo] ?? 'g_gr6' : null;
+  if (terreno !== TERRENO || (t.grana ?? 1) !== grana) {
+    TERRENO = terreno;
+    grana = t.grana ?? 1;
+    trama = undefined;
+    prato = undefined;
+  }
+  if (!AOE) return;
+  const chiave = `${COLORE_FEUDO}/${COLORE_ASSALTO}/${!!t.fazione}`;
+  if (chiave === tinti) return;
+  tinti = chiave;
+  fogli.clear();
+  giro++;
+  for (const [nome, u] of Object.entries(M)) for (const az of Object.keys(u.azioni)) {
+    if (nome === 'masso') metti('masso', carica(`${SPRITE}masso.png`));
+    else if (DI_FAZIONE.test(nome) && !t.fazione) continue;
+    else {
+      metti(`${nome}-${az}-att`, tingi(`${SPRITE}${nome}-${az}-att`, COLORE_ASSALTO, ROSSO));
+      if (nome !== 'trabucco' && !DI_FAZIONE.test(nome)) metti(`${nome}-${az}-dif`, tingi(`${SPRITE}${nome}-${az}-dif`, COLORE_FEUDO));
+    }
+  }
+}
+
+/** Disegna l'unità col punto a terra in (x, y), all'istante `t` della battaglia; false se il suo atlante non è ancora pronto. */
+export function unitaAoe(ctx: CanvasRenderingContext2D, u: Unita, x: number, y: number, t: number): boolean {
+  // l'aspetto della fazione (Setup.aspetto); l'ariete batte ogni ARIETE.ogni secondi, i cavalli fanno passi più lunghi
+  const nome = u.aspetto && M[u.aspetto] ? u.aspetto : NOME[u.tipo], m = M[nome], { dura, parte, ogni } = u.ariete ? { dura: 1.6, parte: 0.5, ogni: 3 } : TEMPI[u.tipo];
+  const passo = u.ariete ? 1 : u.cavallo ? 1.5 : PASSO[u.tipo];
+  let az: Azione, k: number;
+  if (u.morto !== undefined) [az, k] = ['muore', Math.min(0.999, (t - u.morto) / CADUTA[u.tipo])];
+  else if (u.va) [az, k] = ['va', (((u.passo / passo + u.id * 0.37) % 1) + 1) % 1];
+  else if (u.colpo < (1 - parte) * dura) [az, k] = ['colpisce', parte + u.colpo / dura];
+  // la rincorsa del colpo dopo: solo per chi sta combattendo (ha colpito da poco)
+  else if (u.colpo < 2.5 * ogni && u.cd > 0 && u.cd < parte * dura) [az, k] = ['colpisce', parte - u.cd / dura];
+  else [az, k] = ['fermo', (t * 0.25 + u.id * 0.131) % 1];
+  const c = m.azioni[az], img = foglio(`${nome}-${az}-${u.parte}`);
+  if (!img) return false;
+  const col = Math.min(c.cols - 1, Math.floor(k * c.cols)), riga = rigaAtlante(u.fx, u.fy), s = m.scala;
+  ctx.drawImage(img, col * c.cw, riga * c.ch, c.cw, c.ch, x - c.ax * s, y - c.ay * s, c.cw * s, c.ch * s);
+  return true;
+}
+
+/** Il masso del trabucco in volo, che gira su sé stesso; false se non è pronto. */
+export function massoAoe(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): boolean {
+  const c = M.masso.azioni.vola, img = foglio('masso'), s = 0.6;
+  if (!img) return false;
+  const col = Math.floor(t * 15) % c.cols;
+  ctx.drawImage(img, col * c.cw, 0, c.cw, c.ch, x - c.ax * s, y - c.ay * s, c.cw * s, c.ch * s);
+  return true;
+}
+
+/**
+ * Il prato di AoE (tools/assalto/terreno-aoe.mjs) come trama di mondo, posata sulla griglia isometrica: il quadrato della texture
+ * diventa un rombo largo il doppio che alto. Il prato dipende dal feudo (?feudo=, l'ordine di FEUDO_POS: da Taurinum a Panormus),
+ * dal nord verde e pieno al sud arso; ?terreno=<nome> lo sceglie a mano (vuoto: il verde di prima); ?grana=<f>
+ * ne cambia la misura (1: un px della texture grande quanto un px degli sprite). Chiama `pronto` quando l'immagine è carica.
+ */
+const PRATI = ['g_gr6', 'g_gr6', 'g_gr6', 'g_gr8', 'g_gr9', 'g_grs', 'g_gr3', 'g_gr7', 'g_gr5'];
+export let TERRENO: string | null = null;
+let trama: CanvasPattern | undefined, prato: HTMLImageElement | undefined;
+export function pratoAoe(ctx: CanvasRenderingContext2D, pronto: () => void): CanvasPattern | undefined {
+  if (!TERRENO || trama) return trama;
+  const img = prato ??= Object.assign(new Image(), { src: `${SPRITE}terreno-${TERRENO}.png` });
+  if (!img.naturalWidth) {
+    img.addEventListener('load', pronto, { once: true });
+    return undefined;
+  }
+  trama = ctx.createPattern(img, 'repeat') ?? undefined;
+  // la texture di AoE è a doppia risoluzione (2048 px, qui ridotta a img.naturalWidth): a grana 1 il suo px vale quanto uno degli
+  // sprite x1, cioè ~0,55 px di mondo; il lato del quadrato è la diagonale del rombo diviso √2
+  const lato = (1024 * M.fante.scala * grana) / Math.SQRT2, k = lato / img.naturalWidth;
+  trama?.setTransform(new DOMMatrix().scale(1, 0.5).rotate(45).scale(k));
+  return trama;
+}

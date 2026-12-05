@@ -1,0 +1,443 @@
+{
+ "fante": {
+  "scala": 0.5641,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 60,
+    "ch": 48,
+    "ax": 30,
+    "ay": 40
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 91,
+    "ch": 81,
+    "ax": 46,
+    "ay": 62
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 36,
+    "ch": 58,
+    "ax": 18,
+    "ay": 49
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 147,
+    "ch": 91,
+    "ax": 74,
+    "ay": 53
+   }
+  }
+ },
+ "arciere": {
+  "scala": 0.55,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 58,
+    "ch": 53,
+    "ax": 29,
+    "ay": 45
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 63,
+    "ch": 70,
+    "ax": 32,
+    "ay": 62
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 61,
+    "ch": 53,
+    "ax": 31,
+    "ay": 46
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 110,
+    "ch": 96,
+    "ax": 55,
+    "ay": 67
+   }
+  }
+ },
+ "milizia": {
+  "scala": 0.5385,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 32,
+    "ch": 48,
+    "ax": 16,
+    "ay": 40
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 108,
+    "ch": 65,
+    "ax": 54,
+    "ay": 56
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 24,
+    "ch": 46,
+    "ax": 12,
+    "ay": 39
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 114,
+    "ch": 68,
+    "ax": 57,
+    "ay": 39
+   }
+  }
+ },
+ "trabucco": {
+  "scala": 0.4627,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 106,
+    "ch": 82,
+    "ax": 53,
+    "ay": 61
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 314,
+    "ch": 316,
+    "ax": 157,
+    "ay": 248
+   },
+   "fermo": {
+    "cols": 1,
+    "cw": 279,
+    "ch": 186,
+    "ax": 140,
+    "ay": 122
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 291,
+    "ch": 195,
+    "ax": 146,
+    "ay": 122
+   }
+  }
+ },
+ "masso": {
+  "scala": 1,
+  "azioni": {
+   "vola": {
+    "cols": 30,
+    "cw": 18,
+    "ch": 18,
+    "ax": 9,
+    "ay": 9
+   }
+  }
+ },
+ "cav-huszar": {
+  "scala": 0.3021,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 95,
+    "ch": 133,
+    "ax": 48,
+    "ay": 116
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 214,
+    "ch": 138,
+    "ax": 107,
+    "ay": 117
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 84,
+    "ch": 129,
+    "ax": 42,
+    "ay": 115
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 171,
+    "ch": 164,
+    "ax": 86,
+    "ay": 120
+   }
+  }
+ },
+ "cav-arciere": {
+  "scala": 0.4531,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 86,
+    "ch": 84,
+    "ax": 43,
+    "ay": 65
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 78,
+    "ch": 90,
+    "ax": 39,
+    "ay": 76
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 78,
+    "ch": 75,
+    "ax": 39,
+    "ay": 61
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 168,
+    "ch": 116,
+    "ax": 84,
+    "ay": 72
+   }
+  }
+ },
+ "cav-cavaliere": {
+  "scala": 0.4677,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 86,
+    "ch": 82,
+    "ax": 43,
+    "ay": 65
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 82,
+    "ch": 84,
+    "ax": 41,
+    "ay": 71
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 92,
+    "ch": 88,
+    "ax": 46,
+    "ay": 71
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 141,
+    "ch": 101,
+    "ax": 70,
+    "ay": 64
+   }
+  }
+ },
+ "cav-catafratto": {
+  "scala": 0.4394,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 82,
+    "ax": 44,
+    "ay": 65
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 92,
+    "ax": 44,
+    "ay": 78
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 86,
+    "ch": 77,
+    "ax": 43,
+    "ay": 63
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 173,
+    "ch": 114,
+    "ax": 87,
+    "ay": 70
+   }
+  }
+ },
+ "cav-cammello": {
+  "scala": 0.3924,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 108,
+    "ch": 102,
+    "ax": 54,
+    "ay": 83
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 110,
+    "ch": 104,
+    "ax": 55,
+    "ay": 89
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 106,
+    "ch": 96,
+    "ax": 53,
+    "ay": 81
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 174,
+    "ch": 129,
+    "ax": 87,
+    "ay": 84
+   }
+  }
+ },
+ "fante-huskarl": {
+  "scala": 0.5116,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 54,
+    "ch": 52,
+    "ax": 27,
+    "ay": 44
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 70,
+    "ch": 65,
+    "ax": 35,
+    "ay": 53
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 44,
+    "ch": 50,
+    "ax": 22,
+    "ay": 43
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 150,
+    "ch": 102,
+    "ax": 75,
+    "ay": 64
+   }
+  }
+ },
+ "fante-variago": {
+  "scala": 0.55,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 54,
+    "ch": 52,
+    "ax": 27,
+    "ay": 45
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 90,
+    "ch": 82,
+    "ax": 45,
+    "ay": 60
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 58,
+    "ch": 55,
+    "ax": 29,
+    "ay": 46
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 98,
+    "ch": 72,
+    "ax": 49,
+    "ay": 46
+   }
+  }
+ },
+ "fante-lanciere": {
+  "scala": 0.44,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 72,
+    "ch": 72,
+    "ax": 36,
+    "ay": 65
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 156,
+    "ch": 87,
+    "ax": 78,
+    "ay": 66
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 32,
+    "ch": 67,
+    "ax": 16,
+    "ay": 59
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 176,
+    "ch": 109,
+    "ax": 88,
+    "ay": 64
+   }
+  }
+ },
+ "ariete": {
+  "scala": 0.3896,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 87,
+    "ax": 50,
+    "ay": 64
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 122,
+    "ch": 89,
+    "ax": 61,
+    "ay": 65
+   },
+   "fermo": {
+    "cols": 1,
+    "cw": 98,
+    "ch": 87,
+    "ax": 49,
+    "ay": 64
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 133,
+    "ch": 98,
+    "ax": 67,
+    "ay": 64
+   }
+  }
+ }
+}
