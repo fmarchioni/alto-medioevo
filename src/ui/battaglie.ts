@@ -123,13 +123,19 @@ export async function giocaBattaglie(g: Game, scontri: Scontro[]): Promise<Esito
   return out;
 }
 
-/** L'opzione "Battaglie animate" della pagina d'avvio, ricordata da una partita all'altra (la prima volta è spenta). */
-const SCELTA = 'alto-medioevo/battaglie';
+/**
+ * L'opzione "Battaglie animate" della pagina d'avvio, ricordata da una partita all'altra: accesa, finché non la si spegne (dalla
+ * 1.20.1). Nei test parte spenta, così le partite dei test non si fermano sul campo di battaglia.
+ */
+// chiave nuova dalla 1.20.1: il "no" ricordato quando l'opzione partiva spenta non vale più
+const SCELTA = 'alto-medioevo/battaglie-animate';
 export function battaglieScelte(): boolean {
+  const prima = import.meta.env?.MODE !== 'test';
   try {
-    return localStorage.getItem(SCELTA) === 'si';
+    const v = localStorage.getItem(SCELTA);
+    return v === null ? prima : v === 'si';
   } catch {
-    return false;
+    return prima;
   }
 }
 export function ricordaBattaglie(on: boolean): void {
