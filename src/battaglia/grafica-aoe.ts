@@ -109,8 +109,8 @@ const metti = (n: string, p: Promise<HTMLCanvasElement | HTMLImageElement>) => {
   void p.then(i => mio === giro && fogli.set(n, i)).catch(() => undefined);
 };
 const SPRITE = `${BATTAGLIA}aoe/`;
-// le unità delle fazioni (cavalieri, i loro fanti, l'ariete) sono solo di chi assale, e servono solo contro una fazione
-const DI_FAZIONE = /^(cav-|fante-|ariete)/;
+// le unità delle fazioni (cavalieri, i loro fanti, l'ariete) e dei briganti sono solo di chi assale, e servono solo contro di loro
+const DI_FAZIONE = /^(cav-|fante-|ariete|brig-)/;
 /** i colori con cui sono tinti gli atlanti caricati, per non ritingerli alla battaglia seguente se non cambiano */
 let tinti = '';
 let grana = 1;

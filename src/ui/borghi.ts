@@ -158,7 +158,7 @@ export function renderBorghi(g: Game, say: string): string {
   return `${carta}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
     <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     <div class="borghi-piede"><p class="hint">Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando
-      (e poi torna un quarto in più). È grano che paga la macina. Chi vi è riconoscente vi sfama nelle carestie${usaEspansione(g.state, VIE_ID) ? ' e i suoi mercanti pagano di più' : ''}; chi muore di fame e per ${BORGHI.rifiuti} volte
+      (e poi torna il ${Math.round(BORGHI.interesse * 100)}% in più); ma un borgo non manda più di ${Math.round(BORGHI.genteMax.dona * 100)} anime su cento l'anno, e meno se vendete o prestate.${BORGHI.macina ? ' È grano che paga la macina.' : ''} Chi vi è riconoscente vi sfama nelle carestie${usaEspansione(g.state, VIE_ID) ? ' e i suoi mercanti pagano di più' : ''}; chi muore di fame e per ${BORGHI.rifiuti} volte
       in ${BORGHI.finestra} anni non ha niente diventa un covo di briganti.</p>
     <button data-act="tradeBack" class="ghost">Torna indietro</button></div>`;
 }

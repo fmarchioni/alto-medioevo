@@ -6,7 +6,7 @@
  * posizioni sono in "coordinate di centro": il centro della tessera (gx, gy)
  * è (gx + 0.5, gy + 0.5), e `toWorld` le porta sullo schermo.
  */
-import { C, hash, isRoad, isWater, N, RING_1, RING_2, ROAD_X, ROAD_Y, tileKey, type CityModel } from './layout';
+import { C, hash, isRoad, isWater, N, RING_1, RING_2, ROAD_X, ROAD_Y, tileKey, type CityModel, type CityObject } from './layout';
 
 export type Pt = [number, number];
 
@@ -47,6 +47,12 @@ export interface Walker {
   torch?: boolean;
   /** scostamento laterale fisso, per non camminare tutti sulla stessa riga */
   side: number;
+  /** tessere di dissolvenza all'inizio del percorso (chi esce da una porta: poche, compare sulla soglia); se manca 0,6 */
+  soglia?: number;
+  /** lo sprite di chi torna (dir < 0): il boscaiolo esce con l'ascia e rientra coi tronchi in spalla */
+  ritorno?: string;
+  /** chi fa la spola, nella sosta in fondo al cammino non sparisce: resta lì e lavora con questo sprite (il campo, l'albero) */
+  lavoro?: string;
 }
 
 // ---------------------------------------------------------------- percorsi
@@ -132,7 +138,7 @@ export function route(m: CityModel, blocked: Set<number>, from: Pt, to: Pt): Pt[
   return path.filter((p, i) => i === 0 || i === path.length - 1 || (p[0] - path[i - 1][0]) !== (path[i + 1][0] - p[0]) || (p[1] - path[i - 1][1]) !== (path[i + 1][1] - p[1]));
 }
 
-export function makeWalker(id: string, sprite: string, path: Pt[], o: Partial<Pick<Walker, 'speed' | 'mode' | 'wait' | 'pause' | 'torch' | 'side' | 'stop'>> = {}): Walker {
+export function makeWalker(id: string, sprite: string, path: Pt[], o: Partial<Pick<Walker, 'speed' | 'mode' | 'wait' | 'pause' | 'torch' | 'side' | 'stop' | 'soglia' | 'ritorno' | 'lavoro'>> = {}): Walker {
   const cum = [0];
   for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
   const len = cum[cum.length - 1], mode = o.mode ?? 'pendola';
@@ -141,6 +147,7 @@ export function makeWalker(id: string, sprite: string, path: Pt[], o: Partial<Pi
   return {
     id, sprite, path, cum, stop, mode, pos: still ? stop : 0, dir: mode === 'parte' ? -1 : 1, speed: o.speed ?? 1.1, wait: o.wait ?? 0,
     pause: o.pause ?? [4, 4], alpha: still ? 1 : 0, moving: false, done: false, side: o.side ?? 0, ...(o.torch ? { torch: true } : {}),
+    ...(o.soglia !== undefined ? { soglia: o.soglia } : {}), ...(o.ritorno ? { ritorno: o.ritorno } : {}), ...(o.lavoro ? { lavoro: o.lavoro } : {}),
   };
 }
 
@@ -152,7 +159,8 @@ export function advance(w: Walker, dt: number): void {
   if (w.wait > 0) {
     w.wait -= dt;
     // chi fa la spola sparisce "in casa" durante la sosta
-    if (w.mode === 'pendola' || w.mode === 'passa') w.alpha = Math.max(0, w.alpha - dt * 2);
+    if (alLavoro(w)) w.alpha = Math.min(1, w.alpha + dt * 2);
+    else if (w.mode === 'pendola' || w.mode === 'passa') w.alpha = Math.max(0, w.alpha - dt * 2);
     return;
   }
   if (w.mode === 'fermo' || (w.mode === 'arriva' && w.pos >= w.stop)) {
@@ -165,7 +173,9 @@ export function advance(w: Walker, dt: number): void {
   const left = Math.abs(end - w.pos), reached = w.dir > 0 ? w.pos >= end : w.pos <= end;
   // dissolvenza: si compare partendo e, se alla meta si sparisce, ci si dissolve arrivando
   const vanishing = w.mode === 'pendola' || w.mode === 'va' || w.mode === 'parte' || w.mode === 'passa';
-  const target = vanishing && left < 0.6 ? left / 0.6 : 1;
+  // tornando verso l'inizio, chi ha una porta sparisce sulla soglia
+  const sfuma = w.dir < 0 && w.soglia !== undefined ? w.soglia : 0.6;
+  const target = vanishing && left < sfuma && !(w.lavoro && w.dir > 0) ? left / sfuma : 1;
   w.alpha += Math.max(-dt * 3, Math.min(dt * 2, target - w.alpha));
   if (!reached) return;
   w.pos = end;
@@ -183,6 +193,9 @@ export function advance(w: Walker, dt: number): void {
     w.alpha = 0;
   }
 }
+
+/** Fermo in fondo al cammino, al lavoro (la sosta dopo l'andata: la direzione è già girata verso casa). */
+export const alLavoro = (w: Walker): boolean => !!w.lavoro && w.mode === 'pendola' && w.dir < 0 && w.wait > 0;
 
 /** Dove sta e da che parte va (dx, dy: direzione sulla griglia). */
 export function poseOf(w: Walker): { gx: number; gy: number; dx: number; dy: number } {
@@ -238,6 +251,8 @@ export interface Vita {
   mercato: boolean;
   /** peste in città: in strada quasi solo i portatori degli appestati */
   peste?: boolean;
+  /** la stagione del raccolto: i paesani che vanno ai campi ci lavorano */
+  raccolto?: boolean;
 }
 
 /** Quanto lontano dal centro si entra in scena, in tessere: appena fuori dall'inquadratura. */
@@ -252,6 +267,20 @@ export const tilesOf = (m: CityModel, test: (sprite: string) => boolean): Pt[] =
 /** Paesani in giro al più. */
 export const MAX_CROWD = 70;
 /** Numero di paesani in giro: cresce con i servi (circa 11 a mille servi, 31 a diecimila, 51 a trentamila), al più MAX_CROWD. */
+/**
+ * Chi va per le strade: il contadino e la contadina, e (solo con la grafica di AoE, che ha i loro atlanti; altrimenti si disegnano
+ * come il contadino e la contadina, SOSTITUTI) il servo a torso nudo, il boscaiolo coi tronchi e la contadina con la cesta.
+ */
+export const PAESANI = ['contadino', 'contadino', 'contadina', 'contadina', 'servo', 'servo', 'boscaiolo', 'portatrice'];
+export const SOSTITUTI: Readonly<Record<string, string>> = {
+  servo: 'contadino', boscaiolo: 'contadino', portatrice: 'contadina',
+  'boscaiolo-vuoto': 'contadino', 'boscaiolo-ascia': 'contadino', 'contadino-campo': 'contadino', 'contadina-campo': 'contadina',
+};
+/** al raccolto, al campo: gli uomini zappano, le donne raccolgono nella cesta */
+const AL_CAMPO: Readonly<Record<string, string>> = { contadino: 'contadino-campo', servo: 'contadino-campo', contadina: 'contadina-campo', portatrice: 'contadina-campo' };
+/** gli alberi fuori dalle mura, dove il boscaiolo taglia la legna */
+const ALBERO = /^(quercia|cipresso|ulivo)/;
+
 export const crowdOf = (servi: number): number => Math.max(3, Math.min(MAX_CROWD, Math.round(2 + Math.sqrt(Math.max(0, servi)) / 3.5)));
 
 /** Giro della piazza, attorno al palazzo. */
@@ -261,12 +290,27 @@ const SQUARE: Pt[] = [[C - 2, C - 2], [C + 2, C - 2], [C + 2, C + 2], [C - 2, C 
 export const PESTE_PAESANI = 2;
 export const portatoriOf = (case_: number): number => Math.max(10, Math.min(26, Math.round(8 + case_ / 2)));
 
+/**
+ * La porta di una casa: la tessera libera davanti, a destra (+x, dove le case di AoE hanno la porta) o, se è chiusa, a sinistra
+ * (+y: la casa si specchia). `soglia`: il punto appena dentro la faccia della casa, dove chi entra sparisce.
+ */
+export function portaCasa(blocked: Set<number>, o: Pick<CityObject, 'gx' | 'gy'>): { tile: Pt; lato: 'x' | 'y'; soglia: Pt } | null {
+  const libera = (gx: number, gy: number) => !isWater(gx) && !blocked.has(tileKey(gx, gy));
+  if (libera(o.gx + 1, o.gy)) return { tile: [o.gx + 1, o.gy], lato: 'x', soglia: [o.gx + 0.9, o.gy + 0.5] };
+  if (libera(o.gx, o.gy + 1)) return { tile: [o.gx, o.gy + 1], lato: 'y', soglia: [o.gx + 0.5, o.gy + 0.9] };
+  return null;
+}
+
 /** Gli omini della vita di tutti i giorni, in ordine stabile: l'omino `id` fa sempre lo stesso mestiere. */
 export function ambient(m: CityModel, v: Vita): Walker[] {
   const blocked = blockedOf(m), out: Walker[] = [];
   const r = (i: number, salt: number) => hash(m.seed, i, salt, 31);
   const houses = m.objects.filter(o => o.kind === 'casa').map(o => [o.gx, o.gy] as Pt);
+  const porte = new Map(m.objects.filter(o => o.kind === 'casa').map(o => [tileKey(o.gx, o.gy), portaCasa(blocked, o)]));
   const fields = tilesOf(m, s => s.startsWith('grano') || s === 'arato');
+  // al raccolto si va dove il grano è ancora in piedi
+  const maturi = v.raccolto ? tilesOf(m, s => s === 'grano-maturo') : [];
+  const alberi = m.objects.filter(o => o.kind === 'natura' && ALBERO.test(o.sprite) && Math.max(Math.abs(o.gx - C), Math.abs(o.gy - C)) > RING_2);
   const shops = m.objects.filter(o => o.kind === 'mercato' || o.kind === 'fondaco' || o.kind === 'chiesa' || o.kind === 'opificio' || o.kind === 'granaio').map(o => [o.gx, o.gy] as Pt);
   const D = edgeOf(m);
   const add = (id: string, sprite: string, from: Pt, to: Pt, o: Parameters<typeof makeWalker>[3], i: number) => {
@@ -277,12 +321,41 @@ export function ambient(m: CityModel, v: Vita): Walker[] {
   // paesani: da casa ai campi, o alle botteghe e alla piazza
   const n = !houses.length ? 0 : v.peste ? PESTE_PAESANI : Math.round(crowdOf(v.servi) * v.folla);
   for (let i = 0; i < n; i++) {
-    const toField = fields.length > 0 && r(i, 2) < 0.6;
-    const to: Pt = toField ? fields[Math.floor(r(i, 3) * fields.length)] : shops.length && r(i, 3) < 0.7 ? shops[Math.floor(r(i, 4) * shops.length)] : [C - 2 + Math.floor(r(i, 4) * 5), C + 2];
+    const chi = PAESANI[Math.floor(r(i, 5) * PAESANI.length)];
+    // il boscaiolo esce con l'ascia, taglia accanto a un albero fuori dalle mura e torna coi tronchi in spalla
+    const albero = chi === 'boscaiolo' && alberi.length ? alberi[Math.floor(r(i, 3) * alberi.length)] : null;
+    const campi = maturi.length ? maturi : fields;
+    const toField = !albero && campi.length > 0 && r(i, 2) < (maturi.length ? 0.8 : 0.6);
+    const lavoro = albero ? 'boscaiolo-ascia' : toField && maturi.length ? AL_CAMPO[chi] : undefined;
+    // davanti all'albero, a destra: lo si vede di spalle, rivolto al tronco
+    const to: Pt = albero ? [albero.gx + 1, albero.gy] : toField ? campi[Math.floor(r(i, 3) * campi.length)] : shops.length && r(i, 3) < 0.7 ? shops[Math.floor(r(i, 4) * shops.length)] : [C - 2 + Math.floor(r(i, 4) * 5), C + 2];
+    const o = {
+      speed: 0.9 + r(i, 6) * 0.5, wait: r(i, 7) * 14,
+      // chi lavora resta al campo o all'albero più a lungo
+      pause: [3 + r(i, 8) * 10, lavoro ? 12 + r(i, 10) * 14 : 2 + r(i, 10) * 6] as [number, number],
+      ...(albero ? { ritorno: 'boscaiolo', side: 0 } : {}), ...(lavoro ? { lavoro } : {}),
+    };
+    const sprite = albero ? 'boscaiolo-vuoto' : chi;
+    // l'ultimo passo verso il tronco, perché in fondo al cammino guardi l'albero
+    const alTronco = (via: Pt[]): Pt[] => {
+      const z = via[via.length - 1];
+      return albero && z[0] === albero.gx + 1.5 && z[1] === albero.gy + 0.5 ? [...via, [albero.gx + 1.2, albero.gy + 0.5]] : via;
+    };
     // le case chiuse fra le altre non hanno uscita: si prova con un'altra
     for (let k = 0; k < 6; k++) {
       const home = houses[Math.floor(r(i, 1 + k * 20) * houses.length)];
-      if (add(`paesano-${i}`, r(i, 5) < 0.55 ? 'contadino' : 'contadina', home, to, { speed: 0.9 + r(i, 6) * 0.5, wait: r(i, 7) * 14, pause: [3 + r(i, 8) * 10, 2 + r(i, 10) * 6] }, i)) break;
+      // si esce dalla porta: il percorso parte dalla soglia, e lì si torna a sparire
+      const porta = porte.get(tileKey(home[0], home[1]));
+      const via = porta && route(m, blocked, porta.tile, to);
+      if (porta && via && via.length > 1) {
+        out.push(makeWalker(`paesano-${i}`, sprite, [porta.soglia, ...alTronco(via)], { side: (r(i, 9) - 0.5) * 0.36, soglia: 0.25, ...o }));
+        break;
+      }
+      const via2 = route(m, blocked, home, to);
+      if (via2 && via2.length > 1) {
+        out.push(makeWalker(`paesano-${i}`, sprite, alTronco(via2), { side: (r(i, 9) - 0.5) * 0.36, ...o }));
+        break;
+      }
     }
   }
   // la peste: dalle case i portatori escono con i morti, chi a sud e chi a nord; niente mercanti, ronde o banditore

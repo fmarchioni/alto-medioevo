@@ -35,14 +35,14 @@
 .battaglia .b-fine td { padding: 4px 0; border-bottom: 1px solid #d6c6a4; }
 .battaglia .b-fine td:last-child { text-align: right; }
 .battaglia .b-fine button { margin-right: 8px; }
-/* la vignetta della fazione, solo nella pagina di prova tools/fazioni.html (nel gioco è l'imprevisto) */
-.battaglia .b-vignetta { position: absolute; top: 60px; left: calc(50% + 170px); transform: translateX(-50%); width: 720px; padding: 14px 16px; background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; }
-.battaglia .b-vignetta[hidden], .battaglia .b-vignetta:not([hidden]) ~ .b-basso { display: none; }
+/* la vignetta della fazione (e dei briganti), a destra del campo già schierato: nel gioco e nelle pagine di prova */
+.battaglia .b-vignetta { position: absolute; top: 60px; right: 12px; width: 440px; max-height: calc(100% - 80px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px; background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; }
+.battaglia .b-vignetta[hidden], .battaglia .b-vignetta:not([hidden]) ~ .b-basso, .battaglia:has(.b-vignetta:not([hidden])) .b-avviso { display: none; }
 .battaglia .b-vignetta .testa { display: flex; gap: 12px; align-items: center; }
 .battaglia .b-vignetta h1 { margin: 0; font-size: 22px; font-weight: normal; color: #f5d04e; }
 .battaglia .b-vignetta .testa p { margin: 2px 0 0; }
 .battaglia .b-vignetta figure { position: relative; margin: 10px 0; }
-.battaglia .b-vignetta figure img { display: block; width: 100%; max-height: 300px; object-fit: cover; border: 2px solid #a8801f; }
+.battaglia .b-vignetta figure img { display: block; width: 100%; max-height: 240px; object-fit: cover; border: 2px solid #a8801f; }
 .battaglia .b-vignetta figcaption { position: absolute; left: 8px; top: 8px; max-width: 70%; padding: 6px 10px; background: #f3ead6; color: #2b2118; border: 2px solid #2b2118; font-size: 13px; }
 .battaglia .b-vignetta .battuta { position: absolute; right: 12px; bottom: 12px; padding: 6px 12px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 14px; }
 .battaglia .b-vignetta .forze { margin: 0 0 10px; }
@@ -50,3 +50,6 @@
 .battaglia .b-vignetta .scelte { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
 .battaglia .b-vignetta .scelte button { white-space: normal; }
 .battaglia .b-vignetta .scelte b { font-weight: normal; }
+/* i briganti, senza soldati: quanti servi armare */
+.battaglia .b-vignetta .scelte .servi { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.battaglia .b-vignetta .scelte .servi input { width: 90px; font: inherit; }

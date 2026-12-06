@@ -439,5 +439,104 @@
     "ay": 64
    }
   }
+ },
+ "brig-fante": {
+  "scala": 0.5641,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 54,
+    "ch": 48,
+    "ax": 27,
+    "ay": 40
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 72,
+    "ch": 61,
+    "ax": 36,
+    "ay": 53
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 38,
+    "ch": 49,
+    "ax": 19,
+    "ay": 41
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 104,
+    "ch": 66,
+    "ax": 52,
+    "ay": 39
+   }
+  }
+ },
+ "brig-mazza": {
+  "scala": 0.5366,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 66,
+    "ch": 49,
+    "ax": 33,
+    "ay": 42
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 66,
+    "ax": 44,
+    "ay": 58
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 62,
+    "ch": 51,
+    "ax": 31,
+    "ay": 44
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 99,
+    "ch": 71,
+    "ax": 50,
+    "ay": 45
+   }
+  }
+ },
+ "brig-arciere": {
+  "scala": 0.5641,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 48,
+    "ch": 48,
+    "ax": 24,
+    "ay": 40
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 64,
+    "ch": 64,
+    "ax": 32,
+    "ay": 56
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 56,
+    "ch": 48,
+    "ax": 28,
+    "ay": 40
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 106,
+    "ch": 108,
+    "ax": 53,
+    "ay": 80
+   }
+  }
  }
 }

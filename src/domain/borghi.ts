@@ -27,10 +27,17 @@ export const BORGHI = {
   stessaAnnata: 0.4,
   /** gente che arriva per misura, in multipli dei nati per misura distribuita: vendendo e donando */
   gente: { vendi: 1, dona: 1.5, presta: 0.4 },
+  /**
+   * gente che un borgo può mandare in un anno, al più, in quote dei suoi abitanti (0: nessun tetto): un borgo piccolo
+   * non svuota sé stesso. Senza tetto la gente cresceva con i servi del feudo, e sfamare i borghi era una scelta obbligata.
+   */
+  genteMax: { vendi: 0.03, dona: 0.1, presta: 0.03 },
+  /** quota del grano dato ai borghi che paga la macina (0: il borgo macina ai suoi mulini; con 1 la macina dei borghi raddoppiava le rendite e rendeva obbligato sfamarli) */
+  macina: 0,
   /** gratitudine per misura data */
   grazie: { vendi: 0.1, dona: 1, presta: 0.3 },
   /** quota del prestito in più che torna */
-  interesse: 0.25,
+  interesse: 0.15,
   /** quota della gratitudine che resta l'anno seguente */
   memoria: 0.8,
   /** tetto della gratitudine, in misure per abitante */
@@ -45,9 +52,9 @@ export const BORGHI = {
   /** gratitudine per abitante oltre la quale il borgo è riconoscente (e un covo torna un borgo onesto) */
   riconoscente: 0.75,
   /** peso che ogni covo aggiunge all'imprevisto dei briganti (da solo pesa 1: il 3,3% l'anno) */
-  briganti: 3,
+  briganti: 1.5,
   /** grano che un covo ruba all'inizio di ogni anno: quota del granaio e del raccolto in vendita, e al più misure per abitante del borgo */
-  furto: { quota: 0.05, tetto: 3 },
+  furto: { quota: 0.02, tetto: 1.5 },
   /**
    * l'assalto a un covo: briganti per abitante del borgo, e scontenti del feudo che vi si uniscono (quota dei servi); quota dei servi che marcia con la milizia; quanti nemici vale un
    * soldato (come contro le orde); se la vittoria non è piena, probabilità che la banda almeno si disperda per un anno
@@ -64,6 +71,12 @@ export const BORGHI = {
   mercanti: { riconoscente: { extra: 1, compra: 0.2, porta: 10 }, devoto: { extra: 2, compra: 0.4, porta: 20 } },
   /** i volontari dei borghi amici (carta Mercenari): peso che ogni borgo aggiunge alla carta, e sconto sulla paga a testa */
   volontari: { riconoscente: { peso: 0.5, sconto: 1 }, devoto: { peso: 1, sconto: 2 } },
+  /**
+   * le reclute dei borghi amici (Spade e Castelli, nel pannello dell'esercito): quota degli abitanti che ogni anno
+   * accetta le armi, secondo l'animo del borgo; scudi d'ingaggio a testa (oltre alle armi); gratitudine che ogni recluta
+   * consuma, in misure (mandare i figli in guerra pesa al borgo). Non tolgono servi alla città.
+   */
+  reclute: { riconoscente: 0.03, devoto: 0.06, ingaggio: 3, grazie: 2 },
   /** peso che ogni covo aggiunge alle decime dell'abate: i complici sono i suoi briganti */
   decime: 2,
   /**
@@ -106,6 +119,8 @@ export interface Borgo {
   peste?: number;
   /** merce che i suoi mercanti hanno già comprato nell'anno q */
   comprato?: { q: number; merci: Record<string, number> };
+  /** reclute già partite dal borgo nell'anno q */
+  reclute?: { q: number; n: number };
 }
 
 /** Il covo è finito: il borgo torna onesto, e i vecchi rifiuti sono dimenticati. */
@@ -125,6 +140,8 @@ export interface RichiestaBorgo {
   prezzo: number;
   /** misure già date quest'anno */
   dato: number;
+  /** gente già venuta quest'anno */
+  gente?: number;
 }
 
 const NOMI = [
@@ -250,6 +267,12 @@ export function richiesteBorghi(p: Player, q: number, delFeudo: AnnataKind): Ric
 /** Gente che arriva dal borgo per `qty` misure date nel modo scelto. */
 export const genteDalBorgo = (p: Player, qty: number, scelta: SceltaBorgo) => Math.max(0, Math.floor(qty * natiMediPerMisura(Math.max(0, p.servi)) * BORGHI.gente[scelta]));
 
+/** Gente che arriva dal borgo quest'anno per `qty` misure, entro il tetto degli abitanti del borgo. */
+export function genteConTetto(p: Player, r: RichiestaBorgo, qty: number, scelta: SceltaBorgo): number {
+  const g = genteDalBorgo(p, qty, scelta), max = BORGHI.genteMax[scelta];
+  return max > 0 ? Math.max(0, Math.min(g, Math.floor(r.abitanti * max) - (r.gente ?? 0))) : g;
+}
+
 /** Gratitudine con il tetto del borgo. */
 const conTetto = (v: number, abitanti: number) => Math.max(0, Math.min(v, abitanti * BORGHI.tetto));
 
@@ -262,11 +285,12 @@ export function daiAlBorgo(p: Player, b: Borgo, r: RichiestaBorgo, scelta: Scelt
   if (qty > r.misure - r.dato) return { ok: false, reason: `${b.nome} non chiede tanto grano` };
   if (qty > p.grano) return { ok: false, reason: 'non possedete tanto grano' };
   if (scelta === 'presta' && b.prestito) return { ok: false, reason: `${b.nome} deve ancora rendervi il grano dell'ultimo prestito` };
-  const scudi = scelta === 'vendi' ? (qty * r.prezzo) / 1000 : 0, gente = genteDalBorgo(p, qty, scelta);
+  const scudi = scelta === 'vendi' ? (qty * r.prezzo) / 1000 : 0, gente = genteConTetto(p, r, qty, scelta);
   p.grano -= qty;
   p.scudi += scudi;
   p.servi += gente;
   r.dato += qty;
+  r.gente = (r.gente ?? 0) + gente;
   b.grazie = conTetto(b.grazie + qty * BORGHI.grazie[scelta], r.abitanti);
   if (scelta === 'presta') b.prestito = { qty: Math.round(qty * (1 + BORGHI.interesse)), q };
   if (b.covo === undefined || b.grazie < r.abitanti * BORGHI.riconoscente) return { ok: true, scudi, gente };
@@ -408,6 +432,44 @@ export function animoBorgo(b: Borgo, abitanti: number): 'covo' | 'freddo' | 'ric
   if (b.covo !== undefined) return 'covo';
   const x = abitanti > 0 ? b.grazie / abitanti : 0;
   return x >= 3 ? 'devoto' : x >= BORGHI.riconoscente ? 'riconoscente' : 'freddo';
+}
+
+// ---------------------------------------------------------------- le reclute dei borghi
+
+/** Le reclute che ciascun borgo amico può ancora mandare quest'anno, dal più grato. Nessuna da un borgo appestato, né con la peste in città. */
+export function recluteBorghi(p: Player, q: number): { i: number; nome: string; animo: 'riconoscente' | 'devoto'; resta: number }[] {
+  if (p.caduto !== undefined || pesteCitta(p, q)) return [];
+  return (p.borghi ?? []).flatMap((b, i) => {
+    const abitanti = abitantiBorgo(i, q), animo = animoBorgo(b, abitanti);
+    if ((animo !== 'riconoscente' && animo !== 'devoto') || borgoMalato(p, i, q)) return [];
+    const gia = b.reclute?.q === q ? b.reclute.n : 0;
+    // ogni recluta consuma gratitudine: non se ne prendono più di quante ne lascino il borgo almeno riconoscente
+    const perGrazie = Math.floor((b.grazie - abitanti * BORGHI.riconoscente) / BORGHI.reclute.grazie);
+    const resta = Math.max(0, Math.min(Math.floor(abitanti * BORGHI.reclute[animo]) - gia, perGrazie));
+    return resta > 0 ? [{ i, nome: b.nome, animo, resta }] : [];
+  }).sort((a, b) => (p.borghi![b.i].grazie / abitantiBorgo(b.i, q)) - (p.borghi![a.i].grazie / abitantiBorgo(a.i, q)));
+}
+
+/** Reclute che i borghi amici mandano ancora quest'anno, in tutto. */
+export const recluteDisponibili = (p: Player, q: number) => recluteBorghi(p, q).reduce((a, r) => a + r.resta, 0);
+
+/** Scudi a testa per una recluta dei borghi, con le armi che costano `armi`. */
+export const costoReclutaBorgo = (armi: number) => armi + BORGHI.reclute.ingaggio;
+
+/** Prende `n` reclute dai borghi amici, dal più grato: consuma la loro gratitudine. Ritorna quante da ciascun borgo (non tocca scudi né soldati). */
+export function arruolaDaiBorghi(p: Player, q: number, n: number): { nome: string; n: number }[] {
+  const out: { nome: string; n: number }[] = [];
+  let manca = n;
+  for (const r of recluteBorghi(p, q)) {
+    const k = Math.min(manca, r.resta);
+    if (k <= 0) break;
+    const b = p.borghi![r.i];
+    b.reclute = { q, n: (b.reclute?.q === q ? b.reclute.n : 0) + k };
+    b.grazie = Math.max(0, b.grazie - k * BORGHI.reclute.grazie);
+    out.push({ nome: b.nome, n: k });
+    manca -= k;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- i mercanti dei borghi

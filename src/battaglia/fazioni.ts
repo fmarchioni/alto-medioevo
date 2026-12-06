@@ -14,11 +14,14 @@
 import { BATTLE_OPTIONS, FACTION_OPTIONS, FACTION_STRENGTH, FACTIONS, type FactionId, type FactionOption } from '../domain/fazioni';
 import type { Player } from '../domain/types';
 import { illustrationUrl } from '../ui/citta/assets';
-import { crest, INFO, optionText } from '../ui/fazioni';
+import { crest, INFO, optionText, testoResa } from '../ui/fazioni';
+export { breveResa, testoResa } from '../ui/fazioni';
 import { C, RING_2 } from '../ui/citta/layout';
 import { apri, portaVicina, type Assalto, type Setup, type Struttura } from './sim';
 
 type Rgb = [number, number, number];
+/** i numeri della vignetta, all'italiana */
+const cifra = (v: number) => Math.round(v).toLocaleString('it-IT');
 type Piano = 'scorreria' | 'sbarco' | 'ariete' | 'urto' | 'breccia';
 
 export interface Fazione {
@@ -72,6 +75,8 @@ export const FAZIONI: Record<FactionId, Fazione> = {
 export interface Api {
   /** comincia la battaglia */
   via: () => void;
+  /** chiude il campo senza battaglia (nel gioco: si è scelta un'altra via, ModoFazioni.scelta) */
+  chiudi: () => void;
   /** la fine senza battaglia: titolo e testo */
   esito: (titolo: string, testo: string) => void;
 }
@@ -85,8 +90,27 @@ export interface ModoFazioni {
   comanda(a: Assalto): void;
   pannello(): string;
   esito(a: Assalto): [string, string];
-  /** la vignetta della pagina di prova, a ogni battaglia nuova, nel riquadro `box` */
+  /** le condizioni della resa, se le sa chi apre la battaglia (nel gioco: src/ui/battaglie.ts); nella pagina di prova no */
+  condizioni?: (a: Assalto) => import('../domain/fazioni').Resa;
+  /** la vignetta, a ogni battaglia nuova, nel riquadro `box`: nella pagina di prova, o nel gioco con `gioco` */
   avvia(a: Assalto, box: HTMLElement, api: Api): void;
+  /** nel gioco: le scelte vere dell'imprevisto, coi testi del gioco (src/ui/app.ts) */
+  gioco?: VignettaGioco;
+  /** nel gioco: la scelta fatta nella vignetta */
+  scelta?: FactionOption;
+}
+
+/** Una scelta dell'imprevisto, come la mostra il gioco: `ok` false se non si può (e `sub` dice perché). */
+export interface SceltaVignetta { id: FactionOption; ok: boolean; label: string; emblem: string; sub: string }
+
+/** La vignetta del gioco sul campo: le scelte, e i testi dell'arrivo (titolo, sottotitolo e didascalia). */
+export interface VignettaGioco {
+  scelte: SceltaVignetta[];
+  titolo: string;
+  sottotitolo: string;
+  didascalia: string;
+  /** i soldati del fortino di chi difende */
+  soldati: number;
 }
 
 /** La fazione che assale nel gioco: `totale` se si è fatto lo sgarro pesante (per ora mai). */
@@ -126,7 +150,7 @@ export function modo(q: URLSearchParams): ModoFazioni {
     a.ritirata();
   };
 
-  return {
+  const m: ModoFazioni = {
     fazione, totale, colore: F.colore,
 
     setup(q) {
@@ -186,7 +210,7 @@ export function modo(q: URLSearchParams): ModoFazioni {
         case 'rotta': return [`${N} sono in rotta!`, 'Gli assalitori fuggono: la città è salva.'];
         case 'tramonto': return ['È calato il sole', `La città ha resistito fino a sera: ${info.the} tornano al loro campo.`];
         case 'conquista': return ['La città è caduta!', `Gli ultimi difensori hanno ceduto: ${info.the} non volevano bottino, ma vendetta.`];
-        case 'resa': return ['Ti sei arreso', `${N} accettano la resa: le loro condizioni arriveranno con un dialogo, come quello della peste (da scrivere).`];
+        case 'resa': return ['Ti sei arreso', `${N} accettano la resa. ${m.condizioni ? testoResa(m.condizioni(a), info.the) : 'Le condizioni le dettano nel gioco.'}`];
         default: return ['', ''];
       }
     },
@@ -194,35 +218,39 @@ export function modo(q: URLSearchParams): ModoFazioni {
     avvia(a, box, api) {
       motivo = '';
       rit = null;
-      const s = a.setup, servi = s.servi;
-      // il signore finto della vignetta: quel che serve ai testi delle scelte (tributi, doti, grano)
+      const s = a.setup, servi = s.servi, G = m.gioco;
+      // il signore finto della vignetta di prova: quel che serve ai testi delle scelte (tributi, doti, grano)
       const p = { scudi: s.scudi ?? 3000, grano: s.grano ?? 8000, servi, feudo: s.feudo ?? 0, credito: 0, palazzo: 4 } as unknown as Player;
-      const opzioni = FACTION_OPTIONS[fazione] as readonly FactionOption[];
-      const cavalli = a.unita.filter(u => u.parte === 'att' && u.cavallo).length * a.per, macchine = s.arieti ? `${s.arieti} ${s.arieti > 1 ? 'arieti' : 'ariete'}` : s.catapulte ? `${s.catapulte} trabucchi` : 'nessuna macchina';
-      // l'esito dipende da come difendi: la battaglia dice solo quanti sono
-      const forze = `sono <b>${s.soldati}</b> uomini${cavalli ? `, ${cavalli} a cavallo` : ''}, con ${macchine}.`;
-      const carte = opzioni.map(o => {
-        const t = optionText(p, fazione, o), guerra = BATTLE_OPTIONS.includes(o);
+      // l'esito dipende da come difendi: niente percentuali, solo quanti sono da una parte e dall'altra
+      const forze = `Nemici <b>${cifra(s.soldati)}</b> · tuoi soldati <b>${cifra(G?.soldati ?? s.difensori)}</b> · tuoi servi <b>${cifra(servi ?? 0)}</b>`;
+      const scelte: SceltaVignetta[] = G?.scelte ?? (FACTION_OPTIONS[fazione] as readonly FactionOption[]).map(o => {
+        const t = optionText(p, fazione, o), no = totale && !BATTLE_OPTIONS.includes(o);
         // la vendetta non si compra: con la distruzione totale resta solo la battaglia
-        const no = totale && !guerra;
-        return `<button data-opt="${o}" class="${guerra ? 'via' : ''}" ${no ? 'disabled' : ''}><b>${t.emblem} ${t.label}</b><small>${no ? 'non vogliono oro: vogliono vendetta' : guerra ? forze : t.sub}</small></button>`;
+        return { id: o, ok: !no, label: t.label, emblem: t.emblem, sub: no ? 'non vogliono oro: vogliono vendetta' : t.sub };
+      });
+      const carte = scelte.map(c => {
+        const guerra = BATTLE_OPTIONS.includes(c.id);
+        return `<button data-opt="${c.id}" class="${guerra ? 'via' : ''}" ${c.ok ? '' : 'disabled'}><b>${c.emblem} ${c.label}</b><small>${guerra && c.ok ? 'si combatte qui, sul campo: difendi tu' : c.sub}</small></button>`;
       }).join('');
-      const didascalia = totale ? `Non vengono per il bottino, ${'mio signore'}: è la vendetta per lo sgarro che avete fatto ${info.the.replace(/^(i|gli) /, 'ai ')}. Bruceranno tutto.` : info.captions('mio signore')[Math.floor(Math.random() * 2)];
-      box.innerHTML = `<div class="testa">${crest(fazione, 48)}<div><h1>${info.name}</h1><p>${info.headline} Prendono di mira: ${info.target}.</p></div></div>
+      const didascalia = G?.didascalia ?? (totale ? `Non vengono per il bottino, mio signore: è la vendetta per lo sgarro che avete fatto ${info.the.replace(/^(i|gli) /, 'ai ')}. Bruceranno tutto.` : info.captions('mio signore')[Math.floor(Math.random() * 2)]);
+      box.innerHTML = `<div class="testa">${crest(fazione, 48)}<div><h1>${G?.titolo ?? info.name}</h1><p>${G?.sottotitolo ?? `${info.headline} Prendono di mira: ${info.target}.`}</p></div></div>
         <figure><img src="${illustrationUrl(fazione)}" alt="${info.name}"><figcaption>${didascalia}</figcaption><div class="battuta">${info.lines[Math.floor(Math.random() * info.lines.length)]}</div></figure>
-        <p class="forze">${info.name}: <b>${s.soldati}</b> uomini${cavalli ? `, ${cavalli} a cavallo` : ''}, ${macchine}. I tuoi: <b>${s.difensori}</b> soldati e ${s.mura ? `${s.mura} ${s.mura > 1 ? 'cerchie' : 'cerchia'} di mura` : 'nessuna mura'}.</p>
+        <p class="forze">${forze}</p>
         <div class="scelte">${carte}</div>`;
       box.hidden = false;
       box.onclick = e => {
         const b = (e.target as HTMLElement).closest('button');
-        if (!b?.dataset.opt) return;
-        const o = b.dataset.opt as FactionOption, t = optionText(p, fazione, o);
+        if (!b?.dataset.opt || b.disabled) return;
+        const o = b.dataset.opt as FactionOption, c = scelte.find(x => x.id === o)!;
         box.hidden = true;
+        m.scelta = o;
         if (BATTLE_OPTIONS.includes(o)) api.via();
-        else api.esito(t.label, `${t.sub} Nessuna battaglia: ${info.the} se ne vanno.`);
+        else if (G) api.chiudi();
+        else api.esito(c.label, `${c.sub} Nessuna battaglia: ${info.the} se ne vanno.`);
       };
     },
   };
+  return m;
 }
 
 /**

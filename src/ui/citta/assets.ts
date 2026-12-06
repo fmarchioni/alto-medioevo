@@ -7,6 +7,8 @@
 import { ATLANTI, graficaAoe } from './atlanti';
 import { ATLANTI_AOE } from './atlanti-aoe';
 import { EDIFICI_AOE } from './edifici-aoe';
+import { CASE_AOE } from './case-aoe';
+import { TW } from './iso';
 
 export interface SpriteSpec {
   dir: string;
@@ -57,6 +59,15 @@ export const SPRITES: Record<string, SpriteSpec> = {
   ...(CASERME_DISEGNATE ? { 'caserma-1': t('edifici', 1), 'caserma-2': t('edifici', 1), 'caserma-3': t('edifici', 1) } : {}),
   accampamento: t('difese', 1.6), assedio: t('difese', 1.2),
 };
+
+/**
+ * Le case di Age of Empires II (case-aoe.ts), con la grafica ?grafica=aoe: al posto di quelle dipinte (index.ts, casaAoe), col
+ * punto a terra al centro della tessera. SCALA_CASA: px di mondo per px di AoE (gli omini sono a 0,69: la casa vera di AoE, 2×2,
+ * su una tessera sola sta un po' più piccola, ma resta più alta di chi ci entra).
+ */
+export const SCALA_CASA = 0.45;
+export const casaAoe = (i: number): string => `aoe-${CASE_AOE[i % CASE_AOE.length].nome}`;
+if (graficaAoe()) for (const c of CASE_AOE) SPRITES[`aoe-${c.nome}`] = t('edifici-aoe', (c.w * SCALA_CASA) / TW, [c.hx / c.w, c.hy / c.h], c.nome);
 
 const BASE: string = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 

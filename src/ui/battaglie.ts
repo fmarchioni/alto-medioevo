@@ -6,7 +6,8 @@ import type { Config } from '../battaglia/campo';
 import { graficaAoe } from './citta/atlanti';
 import { cityExtra } from './citta/stato';
 import type { Assalto, Fine } from '../battaglia/sim';
-import type { Combattuta, FactionId } from '../domain/fazioni';
+import type { VignettaGioco } from '../battaglia/fazioni';
+import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
 import type { Game } from '../domain/turn';
 import type { EsitoScontro, Scontro } from '../domain/types';
 
@@ -37,15 +38,24 @@ function rovine(a: Assalto): { mercati: number; opifici: number; restauro: numbe
 }
 
 /**
- * La fazione assale il signore di turno: si combatte sul campo, chi gioca difende. Torna l'esito per Game.chooseFaction.
+ * La fazione arriva alle porte del signore di turno: il campo si apre già schierato, con la vignetta dell'imprevisto a destra
+ * (`vignetta`, le scelte vere del gioco). Si sceglie lì: la battaglia si combatte sul campo (chi gioca difende) e torna
+ * l'esito per Game.chooseFaction; le altre scelte chiudono il campo e tornano senza esito.
  */
-export async function battagliaFazione(g: Game, f: FactionId, nemici: number): Promise<Combattuta> {
+export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vignetta: Omit<VignettaGioco, 'soldati'>): Promise<{ opt: FactionOption; esito?: Combattuta }> {
   const p = g.player, i = g.state.current;
   const extra = { ...cityExtra(g.state, i, 'estate'), breccia: false, accampamento: false };
   const soldati = Math.max(0, extra.soldati ?? 0), mura = Math.max(0, extra.mura ?? 0);
   const q = new URLSearchParams({ fazione: f, soldati: String(Math.max(20, Math.round(nemici))), acri: String(Math.max(0, p.acri)) });
   const { modo } = await import('../battaglia/fazioni');
   const FAZ = modo(q);
+  FAZ.gioco = { ...vignetta, soldati };
+  // le condizioni della resa, a battaglia in corso: sul signore di prima della battaglia e su quel che hanno già caricato
+  const sc = g.state.scalars, prezzo = sc.prezzoBase ?? sc.prezzo, giogo = g.state.phase.kind === 'evento' && (!!g.state.phase.cigno || !!g.state.phase.chiamata);
+  FAZ.condizioni = x => {
+    const b = x.bottino();
+    return condizioniResa(p, f, { scudi: b.scudi, grano: b.grano }, x.conti().caduti, prezzo, giogo);
+  };
   const a = await apriBattaglia({
     setup: {
       difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo,
@@ -54,19 +64,22 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number): P
       citta: { signore: p, extra },
       ...FAZ.setup(q),
     },
-    ruolo: 'difesa', fazione: FAZ, subito: true,
+    ruolo: 'difesa', fazione: FAZ,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
     titolo: `${p.name}: l'assalto`,
   });
+  const opt = FAZ.scelta ?? vignetta.scelte.find(x => BATTLE_OPTIONS.includes(x.id))!.id;
+  if (!BATTLE_OPTIONS.includes(opt)) return { opt };
   const win = vinceDifesa(a.fine), preso = a.preso(), morti = caduti(a, soldati), r = rovine(a);
-  return {
+  return { opt, esito: {
     win,
     scudi: win ? 0 : Math.round(preso.scudi),
     grano: win ? 0 : Math.round(preso.grano),
     servi: morti.servi, soldati: morti.soldati,
     mercati: r.mercati, opifici: r.opifici,
     restauro: r.restauro, campi: a.campiBruciati,
-  };
+    ...(a.fine === 'resa' ? { resa: true, caduti: a.conti().caduti } : {}),
+  } };
 }
 
 /**
@@ -87,6 +100,8 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
       ...(s.goal === 'distruzione' ? { incendio: true } : {}),
     },
     ruolo, subito: true,
+    // "All'attacco": chi gioca e assale decide sul campo se dar fuoco alla città
+    ...(s.fuoco && ruolo === 'attacco' ? { fuoco: true } : {}),
     tinte: { aoe: graficaAoe(), feudo: d.feudo },
     titolo: `${att.name} ${s.round > 1 ? `assedia ${d.name}: ${s.round}° assalto` : `assale ${d.name}`}`,
   });
@@ -97,6 +112,7 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
     attackerLost: c.caduti, defenderLost: morti.soldati, serviLost: morti.servi, catLost: Math.max(0, c.catapulte),
     scudi: Math.round(preso.scudi), grano: Math.round(preso.grano), brecce: c.brecce,
     ...r, campi: a.campiBruciati,
+    ...(s.fuoco && a.setup.incendio ? { distruzione: true } : {}),
   };
 }
 

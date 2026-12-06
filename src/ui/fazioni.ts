@@ -7,7 +7,7 @@
  */
 import {
   ACCORDI_MARKET_BONUS, CLAUSOLE_QUOTA, bribeCost, CIGNO_LOOT, LEVA_ANNI, LEVA_SOLDATI, DEVASTATION_HARVEST_LOSS, GIOGO_ANNI, GIOGO_QUOTA, FACTION_EVENT, factionOfEvent, marriageCost, PROTETTORATO_TRADE_BONUS,
-  PACT_YEARS, PROTETTORATO_TRIBUTE, tributeCost, VASSALLO_HARVEST_TAX, type Defense, type FactionId, type FactionOption, type Pact, type PactKind,
+  PACT_YEARS, PROTETTORATO_TRIBUTE, tributeCost, VASSALLO_HARVEST_TAX, type Defense, type FactionId, type FactionOption, type Pact, type PactKind, type Resa,
 } from '../domain/fazioni';
 import type { ChronicleFact, EventOutcome, Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -277,6 +277,7 @@ export function outcomeCaption(o: EventOutcome, p: Player): string {
   const giogo = ch ? ` E ${the} vogliono il giogo: ${n(ch.giogo)} scudi in tre rate annue, un terzo a ${ch.nome}.` : (o.pacts ?? []).some(x => x.kind === 'giogo') ? ` E per ${GIOGO_ANNI} anni metà delle vostre rendite andrà ${aThe(f)}.` : '';
   if (ch && o.option === 'sottomettersi') return `Piegate il capo, ${h}: nessuno muore, ma ${the} chiamati da ${ch.nome} vogliono il giogo, ${n(ch.giogo)} scudi in tre rate annue. Un terzo andrà a chi li ha chiamati.`;
   if (o.win === true) return pick([`Vittoria, ${h}! ${cap(the)} fuggono e lasciano un bottino di ${n(o.scudi)} scudi.`, `${cap(the)} sono respinti! Il bottino vale ${n(o.scudi)} scudi.`]) + (o.servi ? ` Sono caduti ${n(o.servi)} dei vostri.` : '') + trono + odds;
+  if (o.resa) return `Vi siete arresi, ${h}. ${testoResa(o.resa, the)} In tutto avete perduto ${losses}.${giogo}`;
   if (o.win === false) return `La battaglia è perduta, ${h}. ${f === 'saraceni' ? `I Saraceni portano via ${n(o.servi)} servi come schiavi` : `Perdite: ${losses}`}.${giogo}${odds}`;
   switch (o.option) {
     case 'tributo': return `Il tributo è pagato: ${n(o.scudi)} scudi. ${cap(the)} se ne vanno soddisfatti, e se ne ricorderanno.`;
@@ -295,6 +296,23 @@ export function outcomeCaption(o: EventOutcome, p: Player): string {
     case 'sottomettersi': return `Piegate il capo davanti al grande esercito, ${h}: nessuno muore, ma per ${GIOGO_ANNI} anni metà delle vostre rendite andrà ${aThe(f)}.`;
     default: return losses;
   }
+}
+
+/** Le condizioni della resa, dette per intero: quel che volevano, quel che hanno preso, quel che resta da dare. */
+export function testoResa(r: Resa, the: string): string {
+  const servi = r.servi ? `${n(r.servi)} servi, uno per ogni loro caduto` : '';
+  if (r.giogo) return servi ? `Oltre al giogo, a risarcimento vogliono ${servi}.` : "Vogliono il giogo, e nient'altro.";
+  const cosa = (v: number) => (r.in === 'grano' ? `${n(v)} misure di grano` : `${n(v)} scudi`);
+  const paga = [r.grano ? `${n(r.grano)} misure di grano` : '', r.scudi ? `${n(r.scudi)} scudi` : ''].filter(Boolean).join(' e ');
+  const conto = `Chiedevano ${cosa(r.richiesta)}: ora ne vogliono ${cosa(r.dovuto)}, e sui carri ne hanno già ${cosa(r.preso)}.`;
+  const saldo = paga ? `Per saldare il conto vanno dati ancora ${paga}` : 'Il saccheggio salda il conto';
+  return `${conto} ${saldo}${servi ? `; a risarcimento vogliono ${servi}` : `, e ${the} se ne vanno`}.`;
+}
+
+/** In breve, per il pulsante della resa. */
+export function breveResa(r: Resa): string {
+  const v = [r.grano ? `${n(r.grano)} grano` : '', r.scudi ? `${n(r.scudi)} scudi` : '', r.servi ? `${n(r.servi)} servi` : ''].filter(Boolean);
+  return v.length ? `costa ${v.join(', ')}` : 'non costa altro';
 }
 
 function lossText(o: EventOutcome): string {
@@ -510,6 +528,7 @@ export function factionSentence(f: EventFact): string | undefined {
   if (f.option === 'sottomettersi') return `${head} Non volle rischiare il trono in battaglia e si sottomise: per ${GIOGO_ANNI} anni metà delle sue rendite andò ${aThe(fac)}.`;
   const horde = f.nemici ? ` contro ${n(f.nemici)} nemici` : '';
   if (f.win === true) return `${head} Scese in campo${horde} e li vinse: il bottino fu di ${n(f.scudi)} scudi.`;
+  if (f.resa) return `${head} Accettò la battaglia${horde}, ma si arrese: ${[f.resa.grano ? `${n(f.resa.grano)} misure di grano` : '', f.resa.scudi ? `${n(f.resa.scudi)} scudi` : '', f.resa.servi ? `${n(f.resa.servi)} servi` : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' e $1') || 'il saccheggio'} fu il prezzo della pace.`;
   if (f.win === false) return `${head} Accettò la battaglia${horde}, ma fu sconfitto${fac === 'saraceni' ? `: i Saraceni portarono via ${n(f.servi)} servi come schiavi` : ''}.`;
   switch (f.option) {
     case 'tributo': return `${head} Preferì pagare un tributo di ${n(f.scudi)} scudi.`;

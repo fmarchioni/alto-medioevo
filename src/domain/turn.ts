@@ -197,11 +197,12 @@ export class Game {
   }
 
   /** Riporta l'esito della sorte entro il limite dell'inizio mite, correggendo il tesoro. */
-  private tame(o: { scudi: number }): void {
-    const c = capLuck(o.scudi, this.luckCap());
-    if (c === o.scudi) return;
-    this.player.scudi += c - o.scudi;
-    o.scudi = c;
+  private tame(o: { scudi: number }, scelti = 0): void {
+    // scelti: scudi già dentro l'esito spesi per scelta (le condizioni della resa), che il limite non tocca
+    const sorte = o.scudi + scelti, c = capLuck(sorte, this.luckCap());
+    if (c === sorte) return;
+    this.player.scudi += c - sorte;
+    o.scudi = c - scelti;
   }
 
   private expect(kind: GameState['phase']['kind']): void {
@@ -1005,8 +1006,8 @@ export class Game {
       }
       // la scalare s alimenta la macina (riga 990): un'espansione può limitarne la parte che conta
       this.closeBorghi();
-      // il grano dato ai borghi si macina ai mulini del feudo: paga la macina come quello del popolo
-      this.state.scalars.s = this.macinaBase(utile + (this.state.scalars.borghi ?? []).reduce((a, r) => a + r.dato, 0));
+      // il grano dato ai borghi paga la macina per la quota BORGHI.macina (0: si macina ai mulini dei borghi)
+      this.state.scalars.s = this.macinaBase(utile + INT((this.state.scalars.borghi ?? []).reduce((a, r) => a + r.dato, 0) * BORGHI.macina));
       if (utile < qty) this.state.scalars.sprecato = qty - utile;
       else delete this.state.scalars.sprecato;
       this.log(`distribuisce ${qty} grano: ${r.natiMorti! >= 0 ? 'nati' : 'morti'} ${Math.abs(r.natiMorti!)} servi`);
@@ -1182,6 +1183,8 @@ export class Game {
     if (!opt) return { ok: false, reason: 'scelta non prevista per questa fazione' };
     if (!opt.ok) return { ok: false, reason: 'scelta non possibile ora' };
     const difesa = this.factionDefense().total, nemici = ph.nemici ?? hordeSize(ph.faction, this.state.q, 0.5);
+    // la resa pesa scudi e grano al prezzo dell'anno
+    if (combattuta?.resa) combattuta = { ...combattuta, prezzo: this.state.scalars.prezzoBase ?? this.state.scalars.prezzo };
     const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno, !!ph.chiamata, combattuta);
     if (combattuta?.soldati && outcome.win !== undefined) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), combattuta.soldati));
     if (ph.chiamata) outcome.chiamata = { ...ph.chiamata, nome: this.state.players[ph.chiamata.da]?.name ?? '' };
@@ -1203,13 +1206,15 @@ export class Game {
     this.sync();
     this.rules?.onEvent?.(this, ph.eventId, outcome);
     // dote e corruzione sono spese scelte, con i loro vantaggi: restano intere
-    if (option !== 'matrimonio' && option !== 'corrompere' && !ph.cigno) this.tame(outcome);
+    // e così la resa: si limita solo il saccheggio, non le condizioni accettate
+    if (option !== 'matrimonio' && option !== 'corrompere' && !ph.cigno) this.tame(outcome, outcome.resa?.scudi ?? 0);
     this.log(`fazione ${ph.faction}: ${option}${outcome.win === undefined ? '' : outcome.win ? ' (vittoria)' : ' (sconfitta)'}`);
     const { faction, win, mercati, opifici, palazzo, grano } = outcome;
     this.record({
       t: 'event', id: ph.eventId, scudi: outcome.scudi, servi: outcome.servi, faction, option,
       ...(win === undefined ? {} : { win, nemici: outcome.nemici, difesa: outcome.difesa }), ...(grano ? { grano } : {}), ...(mercati ? { mercati } : {}), ...(opifici ? { opifici } : {}), ...(palazzo ? { palazzo } : {}), ...(ph.cigno ? { cigno: true } : {}), ...(ph.leva ? { leva: outcome.leva ?? 0 } : {}),
       ...(ph.chiamata ? { chiamata: ph.chiamata.da, giogo: ph.chiamata.giogo } : {}),
+      ...(outcome.resa ? { resa: outcome.resa } : {}),
     });
     this.state.phase = { ...ph, awaitingChoice: false, outcome };
     return { ok: true };

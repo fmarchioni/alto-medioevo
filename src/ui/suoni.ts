@@ -16,7 +16,9 @@ const KEY_MUSICA = 'alto-medioevo/volume-musica';
 export type Suono =
   | 'click' | 'errore' | 'pergamena' | 'pergamenaChiudi' | 'mappa' | 'pagina'
   | 'fuoco' | 'pioggia' | 'alluvione' | 'mosche' | 'tosse' | 'mulino' | 'folla' | 'porta' | 'colpi'
-  | 'crollo' | 'corno' | 'cavalli' | 'onde' | 'spade' | 'metallo' | 'campane';
+  | 'crollo' | 'corno' | 'cavalli' | 'onde' | 'spade' | 'metallo' | 'campane'
+  /** l'ambiente della città (citta/ambiente.ts): la campana della chiesa, il galoppo delle bestie, i passi della gente */
+  | 'campana' | 'galoppo' | 'passi';
 
 export interface Effetto {
   file: string;
@@ -60,6 +62,9 @@ export const CONFIG_SUONI_DEFAULT: ConfigSuoni = {
     spade: e('spade.mp3', 0.6, 3.5),
     metallo: e('metallo.mp3', 0.5),
     campane: e('campane.mp3', 0.5, 5),
+    campana: e('campana.mp3', 0.9),
+    galoppo: e('galoppo.mp3', 0.6),
+    passi: e('passi.mp3', 0.45),
   },
 };
 export const SUONI = Object.keys(CONFIG_SUONI_DEFAULT.effetti) as Suono[];
@@ -158,6 +163,13 @@ export function suonaEffetto(s: Suono, chiave?: string): void {
       stop();
     }
   });
+}
+
+/** File e volume di un effetto (quello della configurazione per quello generale, senza la scelta del giocatore). */
+export async function datiSuono(s: Suono): Promise<{ url: string; volume: number }> {
+  await caricaConfig();
+  const ef = config.effetti[s];
+  return { url: CARTELLA + ef.file, volume: Math.min(1, config.volume * ef.volume) };
 }
 
 /** Al primo clic legge la configurazione (poi suona senza attese). */

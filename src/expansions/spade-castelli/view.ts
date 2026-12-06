@@ -6,6 +6,7 @@
 import { FEUDI, titleName, wealthIndex } from '../../domain/rank';
 import { cronacaBattaglia } from './cronaca-battaglia';
 import { vietato } from '../../domain/vocazioni';
+import { BORGHI, recluteBorghi } from '../../domain/borghi';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
 import { helmet, person, shield, spear } from '../../ui/comics';
@@ -22,10 +23,11 @@ import {
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
   awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, driveBrigands,
   costoMura, LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
+  RECLUTA_BORGO_COST, recruitBorghi, recluteBorghiRoom,
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
   answerTreaty, feud, proposeTreaty, reparation, RIPARAZIONE_MIN, TRATTATO_MAX, TRATTATO_MIN, treatiesOf, treatyBlock, treatyOf, treatyOfferBetween, treatyOffersBy, treatyOffersTo, hasSpy, hireSpy, knownSoldiers, spyUntil, ss, WALL_EVENT_SHIELD, WAR_MIN, type Dispatch, type SpadeState, type WarGoal, type WarResult,
 } from './rules';
-import { armyShare, hireMercs, invokeTruce, mercCost, playTraitor, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
+import { armyShare, CAPITANO_FORZA, hireMercs, invokeTruce, mercCost, playTraitor, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
 import { RIOT_EVENT } from '../../domain/gabelle';
 import {
   aidBlock, aidFor, chiesteAnno, aidRequestBy, aidRequestsTo, aidRoom, AIUTO_SCUDI, allianceBlock, allianceOf, allianceOfferBetween, allianceOffersTo, allyOf,
@@ -506,6 +508,26 @@ function aidSection(g: Game, st: SpadeState): string {
     </ul>${ask}`;
 }
 
+/** Le reclute dei borghi amici: solo con i borghi in gioco. */
+function recluteSection(g: Game): string {
+  const p = g.player;
+  if (!p.borghi?.length) return '';
+  const da = recluteBorghi(p, g.state.q), room = recluteBorghiRoom(g);
+  const canPay = Math.max(0, Math.min(room, Math.floor((p.scudi + p.credito) / RECLUTA_BORGO_COST)));
+  const elenco = da.length
+    ? `<li>Quest'anno vi mandano reclute ${da.map(r => `<b>${r.nome}</b> (${r.animo === 'devoto' ? 'devoto' : 'riconoscente'}: fino a ${n(r.resta)})`).join(', ')}.</li>`
+    : `<li class="warn">Nessun borgo vi manda reclute: vengono solo dai borghi <b>riconoscenti</b> o <b>devoti</b>, e non con la peste.</li>`;
+  return `<h3>Reclute dai borghi</h3>
+    <ul class="ext-ledger">${elenco}
+      <li>Non sono braccia tolte alla città: i servi restano ai campi e alle botteghe. Ma costano ${RECLUTA_BORGO_COST} scudi a testa (${RECRUIT_COST} di armi e ${BORGHI.reclute.ingaggio} d'ingaggio), più il soldo.</li>
+      <li>Ogni figlio mandato in guerra pesa al borgo: la sua gratitudine cala, e chi ne chiede troppi lo raffredda. Un borgo riconoscente ne manda fino a ${Math.round(BORGHI.reclute.riconoscente * 100)} ogni cento anime l'anno, uno devoto fino a ${Math.round(BORGHI.reclute.devoto * 100)}.</li>
+    </ul>
+    <div class="ext-form">
+      <label>Chiamare <input type="number" name="borghi-n" min="1" max="${room}" value="${canPay}" inputmode="numeric"></label>
+      <button data-act="ext" data-op="recruitBorghi" ${room <= 0 ? 'disabled' : ''}>Chiama dai borghi</button>
+    </div>`;
+}
+
 function eserPanel(g: Game, st: SpadeState): string {
   const me = g.state.current, p = g.player, s = st.soldati[me], away = awayOf(st, me), max = maxArmy(p, s + away);
   const cat = catapultsOf(st, me), catAway = catAwayOf(st, me), catRoom = CATAPULT_MAX - cat - catAway;
@@ -531,7 +553,7 @@ function eserPanel(g: Game, st: SpadeState): string {
       <button data-act="ext" data-op="recruit" ${room <= 0 ? 'disabled' : ''}>Arruola</button>
       <label>Congedare <input type="number" name="disband-n" min="1" max="${s}" value="${s}" inputmode="numeric"></label>
       <button data-act="ext" data-op="disband" ${s === 0 ? 'disabled' : ''}>Congeda</button>
-    </div>${repressSection(g, st)}${aidSection(g, st)}${senzaCatapulte ? '' : `
+    </div>${recluteSection(g)}${repressSection(g, st)}${aidSection(g, st)}${senzaCatapulte ? '' : `
     <h3>Catapulte</h3>
     <div class="ext-stat"><b>${n(cat)}</b> catapulte nel fortino${catAway ? `, <b>${n(catAway)}</b> lontane` : ''}</div>
     <ul class="ext-ledger">
@@ -581,7 +603,6 @@ function guerraPanel(g: Game, st: SpadeState): string {
   const mine = siegesBy(st, me);
   // nei primi anni solo guerre per le risorse: c'è tempo per fortificarsi
   const early = g.state.q < DESTROY_FROM_Q;
-  const destroyOff = early ? `disabled title="solo dall'anno ${900 + DESTROY_FROM_Q}"` : s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : '';
   const rows = targets.map(i => {
     const d = ps[i];
     const anni = travelYears(g, me, i);
@@ -601,8 +622,7 @@ function guerraPanel(g: Game, st: SpadeState): string {
       ? `<small>assediato da ${n(siege.n)} vostri soldati (${siege.wins} di ${siegeNeed(g, i)} vittorie)</small><br>
         ${done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="distruzione" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>Mandate rinforzi</button>`}
         <button data-act="ext" data-op="lift" data-target="${i}">Togliete l'assedio</button>`
-      : done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="bottino" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>Per le risorse</button>
-        <button data-act="ext" data-op="war" data-target="${i}" data-goal="distruzione" ${destroyOff}>Per la distruzione</button>`;
+      : done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="campo" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>All'attacco</button>`;
     return `<tr>
       <th scope="row" data-label="Feudo">${feudoCell(d)}</th>
       <td data-label="Distanza">${anni === 1 ? 'confinante' : 'lontano'}<br><small>ritorno: ${anni === 1 ? '1 anno' : '2 anni'}</small></td>
@@ -620,8 +640,8 @@ function guerraPanel(g: Game, st: SpadeState): string {
       ${merc ? `<p class="hint">I mercenari combattono la prima battaglia e poi se ne vanno; quelli che non partono restano a difendere il fortino.</p>` : ''}`;
   const formRest = done ? '' : `
       <ul class="ext-ledger">
-        <li><b>Per le risorse</b>: chi vince porta via fino a ${LOOT_SCUDI} scudi e ${LOOT_GRANO} misure di grano per soldato rimasto in piedi; poi l'esercito torna a casa.</li>
-        <li><b>Per la distruzione</b>: se vincete, l'esercito resta ad assediare e torna all'assalto all'inizio di ogni vostro anno. Ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con almeno ${CATAPULTS_PER_RING} catapulte, abbatte una cerchia. Il feudo cade dopo ${needRule}, o quando gli restano meno di ${FALL_SERVI} servi: prendete terre, tesoro e metà dei servi, e il suo signore esce dalla partita. Potete togliere l'assedio quando volete; l'assediato può proporvi la pace a ${PEACE_PER_SOLDIER} scudi per soldato assediante, e siete voi a decidere se accettarla.${early ? ` <b>Non prima dell'anno ${900 + DESTROY_FROM_Q}</b>: nei primi ${DESTROY_FROM_Q} anni ogni signore ha tempo per fortificarsi.` : ''}</li>
+        <li><b>Il bottino</b>: chi vince porta via fino a ${LOOT_SCUDI} scudi e ${LOOT_GRANO} misure di grano per soldato rimasto in piedi; poi l'esercito torna a casa.</li>
+        <li><b>La distruzione</b> si decide sotto le mura. ${g.state.options.battaglieAnimate ? 'Sul campo di battaglia la decidete voi: date fuoco alla città, e la guerra è per distruggerla' : `Senza le battaglie animate la decide il capitano: se il vostro esercito vale almeno ${String(CAPITANO_FORZA).replace('.', ',')} volte la difesa che trova, mette a ferro e fuoco il feudo; se no prende il bottino e torna`}. Se vincete, l'esercito resta ad assediare e torna all'assalto all'inizio di ogni vostro anno. Ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con almeno ${CATAPULTS_PER_RING} catapulte, abbatte una cerchia. Il feudo cade dopo ${needRule}, o quando gli restano meno di ${FALL_SERVI} servi: prendete terre, tesoro e metà dei servi, e il suo signore esce dalla partita. Potete togliere l'assedio quando volete; l'assediato può proporvi la pace a ${PEACE_PER_SOLDIER} scudi per soldato assediante, e siete voi a decidere se accettarla.${early ? ` <b>Non prima dell'anno ${900 + DESTROY_FROM_Q}</b>: nei primi ${DESTROY_FROM_Q} anni ogni signore ha tempo per fortificarsi.` : ''}</li>
       </ul>
       <p class="hint"><b>Le battaglie si combattono alla chiusura dell'anno</b>, quando tutti i signori hanno giocato: l'esercito parte a fine turno, e contro un confinante combatte alla fine dell'anno prossimo, contro un feudo lontano alla fine di quello dopo. Fino ad allora il nemico può arruolare e alzare mura, e se ha torri di guardia vi vedrà arrivare.</p>
       <p class="hint">Avete ${n(s)} soldati e ${plural(cat, 'catapulta', 'catapulte')}${s + merc < WAR_MIN ? ` (servono almeno ${WAR_MIN} soldati: arruolateli nell'esercito)` : ''}. La campagna costa ${CAMPAIGN_COST} scudo a soldato. Al ritorno i soldati restano in marcia e non difendono il feudo: un anno da un confinante, due da un feudo lontano, e la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno di viaggio. In battaglia la forza dei due campi varia del 30% in più o in meno: per stare tranquilli mandate una volta e mezza la difesa nemica.</p>`;
@@ -836,6 +856,7 @@ export const view: ExpansionView = {
       case 'wall': return costoMura(g.player);
       case 'tower': return torriOf(st, me) < TORRI_MAX ? TORRE_COST[torriOf(st, me)] : 0;
       case 'recruit': return k('recruit-n') * RECRUIT_COST;
+      case 'recruitBorghi': return k('borghi-n') * RECLUTA_BORGO_COST;
       case 'catapults': return k('catapult-n') * CATAPULT_COST;
       case 'spy': return SPY_COST;
       case 'mercHire': return mercCost(g);
@@ -1029,6 +1050,15 @@ export const view: ExpansionView = {
           say: reaction(r, `${n(k)} uomini lasciano i campi e prendono le armi.`, p),
           suono: r.ok ? 'metallo' : undefined,
           notice: r.ok ? { title: 'Bando di arruolamento', body: `${plural(k, 'servo lascia', 'servi lasciano')} i campi e ${k === 1 ? 'prende' : 'prendono'} le armi, per ${n(k * RECRUIT_COST)} scudi di armi. Nel fortino ci sono ora <b>${n(st.soldati[me])} soldati</b>. ${treasury(p)}` } : undefined,
+        };
+      }
+      case 'recruitBorghi': {
+        const k = field('borghi-n');
+        const r = recruitBorghi(g, k);
+        return {
+          say: reaction(r, `${n(k)} giovani dei borghi vicini vengono a servirvi in armi.`, p),
+          suono: r.ok ? 'metallo' : undefined,
+          notice: r.ok ? { title: 'Reclute dai borghi', body: `${plural(k, 'giovane dei borghi amici scende', 'giovani dei borghi amici scendono')} al fortino, per ${n(k * RECLUTA_BORGO_COST)} scudi di armi e d'ingaggio. Le madri piangono, e i borghi vi sono un po' meno grati. Nel fortino ci sono ora <b>${n(st.soldati[me])} soldati</b>. ${treasury(p)}` } : undefined,
         };
       }
       case 'repress': {
@@ -1237,6 +1267,7 @@ export const view: ExpansionView = {
     switch (f.kind) {
       // gli eserciti sono segreti (si scoprono con le spie): la cronaca non ne dice il numero
       case 'recruit': return 'Arruolò nuovi soldati fra i suoi servi.';
+      case 'recruitBorghi': return 'Chiamò alle armi i giovani dei borghi amici.';
       case 'tower': return d.level === 1 ? 'Fece costruire una torre di guardia sui confini.' : `Alzò le torri di guardia al ${d.level}° livello.`;
       case 'wall': return d.level === 1 ? 'Cinse il feudo di una prima cerchia di mura.' : `Innalzò la ${d.level}ª cerchia di mura.`;
       case 'war': {

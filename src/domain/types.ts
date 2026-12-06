@@ -328,6 +328,8 @@ export interface Scontro {
   goal: 'bottino' | 'distruzione';
   /** l'alleato dell'attacco comune, se c'è */
   alleato?: number;
+  /** chi assale ha detto solo "All'attacco": decide sul campo se dar fuoco alla città (la distruzione) */
+  fuoco?: boolean;
   /** soldati di chi assale (con mercenari e alleato) e catapulte */
   n: number;
   cat: number;
@@ -359,6 +361,8 @@ export interface EsitoScontro {
   opifici: number;
   restauro: number;
   campi: number;
+  /** chi assale ha dato fuoco alla città (Scontro.fuoco): è guerra di distruzione, e vincendo resta all'assedio */
+  distruzione?: boolean;
 }
 
 export interface RenditePreview {
@@ -395,6 +399,8 @@ export interface EventOutcome {
   choice?: 'pugna' | 'riscatto';
   /** la peste ha trovato il lazzaretto pronto */
   lazzaretto?: true;
+  /** la resa sul campo (battaglie animate) e le condizioni pagate */
+  resa?: import('./fazioni').Resa;
 }
 
 export interface GameState {
@@ -454,6 +460,8 @@ export type ChronicleFact =
       chiamata?: number; giogo?: number;
       /** il borgo da cui venivano i briganti */
       covo?: string;
+      /** la resa sul campo e le condizioni pagate */
+      resa?: import('./fazioni').Resa;
     }
   /** tributo annuo pagato per un patto (protettorato bizantino) */
   | { t: 'pactTribute'; faction: FactionId; amount: number; /** il giogo del cigno nero (altrimenti il protettorato bizantino) */ giogo?: boolean; /** le clausole nascoste negli accordi saraceni */ clausole?: boolean }

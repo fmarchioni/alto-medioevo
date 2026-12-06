@@ -331,6 +331,8 @@ const share = (scudi: number, pct: number, min: number) => Math.max(min, INT(Mat
 export const marriageCost = (p: Player) => share(p.scudi, 0.2, 5000);
 export const tributeCost = (p: Player, f: FactionId) => share(p.scudi, f === 'franchi' ? 0.12 : 0.1, f === 'longobardi' ? 300 : 400);
 export const bribeCost = (p: Player) => share(p.scudi, 0.25, 1500);
+/** Il passaggio degli Ungari: la parte del grano che si prendono. */
+export const PASSAGGIO_GRANO = 0.25;
 
 /** Una scelta può essere preclusa (la dote si paga in contanti). */
 export function optionAvailable(p: Player, opt: FactionOption): boolean {
@@ -367,9 +369,66 @@ export interface Combattuta {
   opifici: number;
   restauro: number;
   campi: number;
+  /** il signore s'è arreso, e la fazione ha accettato: si pagano le condizioni (condizioniResa) */
+  resa?: boolean;
+  /** i soldati caduti della fazione: tanti servi ne chiede a risarcimento, con la resa */
+  caduti?: number;
+  /** il prezzo del grano dell'anno, per pesare scudi e grano nella resa (lo mette Game.chooseFaction) */
+  prezzo?: number;
 }
 /** il grano perduto per ogni zolla di campo bruciata (sul grano del signore), fino a CAMPI_MAX */
 export const CAMPO_BRUCIATO = 0.03, CAMPI_MAX = 0.3;
+
+// ---------------------------------------------------------------- resa
+
+/**
+ * La resa sul campo (battaglie animate). La fazione vuole quel che aveva chiesto prima della battaglia (`richiestaResa`: il
+ * tributo, la corruzione dei Bizantini, il grano del passaggio degli Ungari) più RESA_SOVRAPPIU; quel che ha già caricato sui
+ * carri, scudi e grano al prezzo dell'anno, ne va in conto, e si paga solo la differenza (mai meno di zero). In più, a
+ * risarcimento, un servo per ogni soldato caduto della fazione. Si paga come ogni spesa: gli scudi anche a credito, e chi non
+ * regge il debito ne risponde a fine anno (usurai, pignoramenti, bancarotta). Al grande esercito (e alla visita chiamata) si
+ * deve il giogo, che la sconfitta porta già: con la resa si aggiungono solo i servi.
+ */
+export const RESA_SOVRAPPIU = 0.2;
+
+/** Quel che la fazione aveva chiesto prima della battaglia: in grano gli Ungari, in scudi le altre. */
+export function richiestaResa(p: Player, f: FactionId): { in: 'scudi' | 'grano'; qty: number } {
+  if (f === 'ungari') return { in: 'grano', qty: INT(Math.max(0, p.grano) * PASSAGGIO_GRANO) };
+  return { in: 'scudi', qty: f === 'bizantini' ? bribeCost(p) : tributeCost(p, f) };
+}
+
+export interface Resa {
+  /** in che cosa chiedevano */
+  in: 'scudi' | 'grano';
+  /** la richiesta di prima della battaglia, e quella della resa (col sovrappiù) */
+  richiesta: number;
+  dovuto: number;
+  /** il saccheggio già sui carri, nella moneta della richiesta */
+  preso: number;
+  /** quel che si paga ancora: scudi e grano (agli Ungari il grano, e se non basta il resto in scudi) */
+  scudi: number;
+  grano: number;
+  /** i servi del risarcimento, uno per ogni loro caduto */
+  servi: number;
+  /** si deve il giogo (grande esercito, visita chiamata): niente richiesta in denaro */
+  giogo?: true;
+}
+
+/**
+ * Le condizioni della resa. `p`: il signore prima della battaglia; `presi`: scudi e grano già portati via; `caduti`: i soldati
+ * persi dalla fazione; `prezzo`: il prezzo del grano dell'anno.
+ */
+export function condizioniResa(p: Player, f: FactionId, presi: { scudi: number; grano: number }, caduti: number, prezzo: number, giogo = false): Resa {
+  const servi = Math.max(0, Math.round(caduti));
+  if (giogo) return { in: 'scudi', richiesta: 0, dovuto: 0, preso: 0, scudi: 0, grano: 0, servi, giogo: true };
+  const r = richiestaResa(p, f), pr = Math.max(1, prezzo);
+  const dovuto = Math.round(r.qty * (1 + RESA_SOVRAPPIU));
+  const preso = Math.round(r.in === 'scudi' ? presi.scudi + presi.grano * pr : presi.grano + presi.scudi / pr);
+  const manca = Math.max(0, dovuto - preso);
+  if (r.in === 'scudi') return { in: 'scudi', richiesta: r.qty, dovuto, preso, scudi: manca, grano: 0, servi };
+  const grano = Math.min(manca, Math.max(0, INT(p.grano - presi.grano)));
+  return { in: 'grano', richiesta: r.qty, dovuto, preso, scudi: Math.ceil((manca - grano) * pr), grano, servi };
+}
 
 interface Conti {
   scudi(v: number): void;
@@ -381,8 +440,11 @@ interface Conti {
  * L'esito della battaglia combattuta. Respinti, il bottino della vittoria è quello di sempre (con `m`, il secondo RND); i danni
  * vengono dal campo, vinta o persa: i caduti, le botteghe bruciate, il restauro, i campi; persa, anche quel che hanno portato via.
  */
-function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, c: Combattuta, cigno: boolean, k: Conti): FactionOutcome {
+function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, c: Combattuta, cigno: boolean, chiamata: boolean, k: Conti): FactionOutcome {
   out.win = c.win;
+  // la resa si conta sul signore di prima della battaglia, con quel che il nemico ha davvero portato via
+  const presi = { scudi: Math.min(Math.max(0, p.scudi), c.scudi), grano: Math.min(Math.max(0, p.grano), c.grano) };
+  const resa = c.resa && !c.win ? condizioniResa(p, f, presi, c.caduti ?? 0, c.prezzo ?? 1, cigno || chiamata) : undefined;
   if (c.win) {
     const loot = { franchi: [400, 1200], ungari: [600, 1500], longobardi: [300, 1000], bizantini: [500, 1200], saraceni: [400, 1200] }[f];
     k.scudi((loot[0] + (loot[1] - loot[0]) * m) * (cigno ? CIGNO_LOOT : 1));
@@ -400,6 +462,24 @@ function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, 
   out.servi -= servi;
   if (c.restauro > 0) k.scudi(-c.restauro);
   if (c.campi > 0) k.grano(Math.min(CAMPI_MAX, c.campi * CAMPO_BRUCIATO));
+  if (resa) {
+    // le condizioni: la differenza (gli scudi anche a credito) e i servi che restano, fino a quanti ne chiedono
+    // il grano che i campi bruciati si sono portati via manca anche alla resa: si paga in scudi
+    const manca = resa.grano - Math.min(resa.grano, Math.max(0, p.grano));
+    if (manca) {
+      resa.grano -= manca;
+      resa.scudi += Math.ceil(manca * Math.max(1, c.prezzo ?? 1));
+    }
+    p.grano -= resa.grano;
+    if (resa.grano) out.grano = (out.grano ?? 0) - resa.grano;
+    if (resa.scudi) k.scudi(-resa.scudi);
+    resa.servi = Math.min(resa.servi, Math.max(0, p.servi));
+    p.servi -= resa.servi;
+    out.servi -= resa.servi;
+    // chi si è arreso una volta pagherà ancora: tornano più spesso, come dopo un tributo
+    if (!resa.giogo) k.pact('tributari');
+    out.resa = resa;
+  }
   return out;
 }
 
@@ -435,7 +515,7 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
     out.choice = 'pugna';
     out.win = rng.next() < chance;
     const m = rng.next();
-    if (combattuta) return combattutaSul(p, f, out, m, combattuta, cigno, { scudi, grano, lose, pact });
+    if (combattuta) return combattutaSul(p, f, out, m, combattuta, cigno, chiamata, { scudi, grano, lose, pact });
     if (out.win) {
       const loot = { franchi: [400, 1200], ungari: [600, 1500], longobardi: [300, 1000], bizantini: [500, 1200], saraceni: [400, 1200] }[f];
       scudi((loot[0] + (loot[1] - loot[0]) * m) * (cigno ? CIGNO_LOOT : 1));
@@ -486,7 +566,7 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
       pact('devastati');
       break;
     case 'passaggio':
-      grano(0.25);
+      grano(PASSAGGIO_GRANO);
       pact('tributari');
       break;
     case 'vassallo':

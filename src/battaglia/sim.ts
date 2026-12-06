@@ -29,7 +29,7 @@ export interface Setup {
   /**
    * Le fazioni (tools/fazioni.html). `cavalli`: quanti fanti e quanti arcieri vanno a cavallo (da 0 a 1); `arieti`: macchine che
    * battono le porte da sotto, al posto delle catapulte (stanno nello stesso gruppo: un esercito ha le une o gli altri);
-   * `aspetto`: l'atlante di AoE di ciascun tipo, a piedi e a cavallo (solo per il disegno); `incendio`: chi è entrato dà fuoco
+   * `aspetto`: l'atlante di AoE di ciascun tipo, a piedi e a cavallo (solo per il disegno; più atlanti separati da virgole si alternano); `incendio`: chi è entrato dà fuoco
    * alle case (la distruzione totale).
    */
   cavalli?: { fanti?: number; arcieri?: number };
@@ -40,6 +40,12 @@ export interface Setup {
   rango?: { att?: number; dif?: number };
   /** nel gioco: la città vera del signore assalito (il suo feudo e cityExtra); se manca, una città di prova coi mercati e gli opifici pieni */
   citta?: { signore: Player; extra: CityExtra };
+  /**
+   * La battaglia in campo aperto (i briganti, tools/briganti.html): chi difende esce dalle mura e si schiera davanti alla porta coi
+   * suoi `difensori` (una parte arcieri, `arcieri`) e `milizia` servi armati alla meglio; chi assale gli viene incontro dal bosco.
+   * Niente saccheggio né resa: vince chi resta in campo.
+   */
+  campale?: { milizia: number; arcieri?: number };
 }
 
 export interface Unita {
@@ -82,6 +88,8 @@ export interface Unita {
   /** fuori dalla battaglia: tornato al campo, o chiuso nel palazzo */
   via?: boolean;
   slot?: [number, number];
+  /** in campo aperto: il suo posto nella schiera di chi difende */
+  linea?: [number, number];
   /** arrivato al posto: ci resta anche se lo spingono un poco */
   fermo?: boolean;
   /** direzione e andatura da disegnare, senza i sussulti della calca */
@@ -128,7 +136,7 @@ export interface Ordine {
   versione: number;
 }
 
-export type Fine = 'bottino' | 'conquista' | 'rotta' | 'tramonto' | 'ritirata' | 'resa';
+export type Fine = 'bottino' | 'conquista' | 'rotta' | 'tramonto' | 'ritirata' | 'resa' | 'sbaragliati';
 export type Evento = { tipo: 'crollo' | 'colpo' | 'scheggia' | 'incendio' | 'olio' | 'ariete' | 'campo' | 'rotta' | 'sacco' | 'ondata' | 'vita' | 'schermaglia' | 'incursione'; gx: number; gy: number; s?: Struttura; chi?: Gruppo | 'difensori'; z?: number };
 
 export const DURATA = 300;
@@ -231,6 +239,8 @@ const TENACIA = 1.15;
  */
 export const CAVALLO = { vel: 1.8, hp: { fante: 1.6, arciere: 1.3 } as Record<string, number>, danno: 1.25, carica: 2.2 };
 export const ARIETE = { hp: 160, vel: 0.5, danno: 70, ogni: 3, frecce: 0.15, olio: 0.5, contatto: 0.35 };
+/** di quante tessere gli arcieri mandati coi fanti verso lo stesso punto si fermano dietro di loro (Assalto.dietro) */
+export const DIETRO = 2.5;
 /** le tessere di campo che bruciano */
 const CAMPO = new Set(['grano-verde', 'grano-maturo', 'arato', 'maggese', 'legumi']);
 /** la distruzione totale: chi è entrato dà fuoco a una casa vicina ogni `ogni` secondi */
@@ -258,6 +268,14 @@ export const RACCOLTO = 80;
 const NEL_LOTTO: Record<string, number> = { 'mercato-bott-2': 1, 'mercato-bott-3': 2, 'mercato-bott-4': 3, 'mercato-1': 4, 'mercato-2': 5, 'opificio-1': 1, 'opificio-2': 5 };
 
 /** Il campo davanti alla città, sgombro dal bosco. */
+/**
+ * Il campo aperto: la schiera di chi difende sta a `fronte` tessere fuori dalle mura (la porta a sud), gli arcieri `dietro` più
+ * indietro, i servi in `servi`, al più `fila` per fila; in linea si muove contro chi arriva a `addosso` tessere. Se arcieri non è dato, `arcieri` su cento.
+ * Chi assale parte dalla riga `bosco`, al margine del bosco.
+ */
+export const CAMPALE = { fronte: 2, dietro: 1.4, servi: 0.8, addosso: 4, arcieri: 0.3, largo: 14, fila: 10, bosco: 28.6 };
+export type Postura = 'linea' | 'carica';
+
 export const sgombro = (gx: number, gy: number) => gx >= -1 && gx <= 21 && gy >= 20 && gy <= 31;
 
 export class Assalto {
@@ -279,6 +297,10 @@ export class Assalto {
   /** il carattere di chi assale, quando lo guida il computer (COMANDANTI.nemico): 0 timoroso, 1 ardito */
   ardire = 0.5;
   fine: Fine | null = null;
+  /** in campo aperto (Setup.campale): chi difende tiene la linea o carica */
+  postura: Postura = 'linea';
+  /** in campo aperto: da quanti secondi nessuno di chi difende combatte più */
+  private sgominati = 0;
   /** la resa chiesta, in attesa della risposta: la battaglia è ferma */
   resa: { t: number } | null = null;
   /** quando è stata rifiutata l'ultima volta, e quante volte */
@@ -327,14 +349,15 @@ export class Assalto {
       for (let a = 0; a < o.size; a++) for (let b = 0; b < o.size; b++) this.tiles.set(tileKey(o.gx + a, o.gy + b), s);
     }
     // i popolani prendono le armi solo se il feudo non ha soldati (il mercante senza milizia): altrimenti intralciano
-    const milizia = setup.difensori > 0 ? 0 : Math.floor(setup.servi * 0.1);
+    const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : setup.difensori > 0 ? 0 : Math.floor(setup.servi * 0.1);
     this.difesa = setup.difensori || milizia;
     this.per = Math.max(5, Math.ceil(Math.max(setup.soldati, setup.difensori + milizia) / 36));
     const n = (k: number) => Math.max(k > 0 ? 1 : 0, Math.round(k / this.per));
     this.inizio = { att: n(setup.soldati), dif: n(this.difesa) };
     this.schiera(this.inizio.att, setup.catapulte);
     this.fazione();
-    this.guarnigione(n(setup.difensori), n(milizia));
+    if (setup.campale) this.schieraCampo(n(setup.difensori), n(milizia));
+    else this.guarnigione(n(setup.difensori), n(milizia));
     this.aggiorna();
     this.coraggio = 0.8 + 0.4 * hash(this.seme, 7, 7);
     this.ardire = hash(this.seme, 9, 9);
@@ -386,8 +409,10 @@ export class Assalto {
         this.nuova('att', tipo, 11 + ((i % largo) - (inFila - 1) / 2) * passo, y + r * 0.7);
       }
     };
-    fila('fante', fan, 26, 10, 0.6);
-    fila('arciere', arc, 27.6, 10, 0.6);
+    // in campo aperto si parte dal bordo del bosco: fuori tiro dalla schiera di chi difende
+    const y = this.setup.campale ? CAMPALE.bosco : 26;
+    fila('fante', fan, y, 10, 0.6);
+    fila('arciere', arc, y + 1.6, 10, 0.6);
     fila('catapulta', cat, 29.4, 6, 1.5);
   }
 
@@ -403,7 +428,8 @@ export class Assalto {
           u.hp = u.max = u.max * CAVALLO.hp[tipo];
         }
         const a = u.cavallo ? aspetto?.[tipo === 'fante' ? 'cavaliere' : 'arciereACavallo'] : aspetto?.[tipo];
-        if (a) u.aspetto = a;
+        // più atlanti separati da virgole: si alternano, uno a testa
+        if (a) u.aspetto = a.split(',')[i % a.split(',').length];
       });
     }
     for (let i = 0; i < arieti; i++) {
@@ -439,6 +465,34 @@ export class Assalto {
     };
     for (let i = mura; i < n; i++) aTerra('fante');
     for (let i = 0; i < milizia; i++) aTerra('milizia');
+  }
+
+  /** In campo aperto: i soldati in prima fila davanti alla porta, i servi armati dietro e ai lati, gli arcieri in fondo. */
+  private schieraCampo(n: number, milizia: number): void {
+    const q = this.setup.campale?.arcieri ?? CAMPALE.arcieri, arc = n <= 1 ? 0 : Math.round(n * Math.min(1, Math.max(0, q))), fan = n - arc;
+    const y0 = C + RING_2 + CAMPALE.fronte, porta = portaVicina(this)?.o.gx ?? C, cx = Math.max(CAMPALE.largo / 2 - 1, Math.min(21 - CAMPALE.largo / 2, porta + 0.5));
+    // le file vanno indietro, verso le mura: ogni schiera comincia dietro l'ultima fila di quella davanti
+    let y = y0 + 0.6;
+    const fila = (tipo: Tipo, k: number, passo: number, stacco: number) => {
+      if (!k) return;
+      const largo = Math.max(1, Math.min(CAMPALE.fila, Math.floor(CAMPALE.largo / passo)));
+      for (let i = 0; i < k; i++) {
+        const r = Math.floor(i / largo), inFila = Math.min(largo, k - r * largo);
+        const x = cx + ((i % largo) - (inFila - 1) / 2) * passo, yy = Math.max(C + RING_2 + 1.2, y - r * 0.6);
+        const u = this.nuova('dif', tipo, x, yy);
+        u.linea = [x, yy];
+        u.dy = u.fy = 1;
+      }
+      y -= Math.ceil(k / largo) * 0.6 + stacco;
+    };
+    fila('fante', fan, 0.6, CAMPALE.servi - 0.6);
+    fila('milizia', milizia, 0.5, CAMPALE.dietro - 0.6);
+    fila('arciere', arc, 0.6, 0);
+  }
+
+  /** In campo aperto chi difende tiene la linea (aspetta, e gli arcieri tirano) o carica. */
+  posta(p: Postura): void {
+    if (this.setup.campale && !this.fine) this.postura = p;
   }
 
   // ------------------------------------------------------------ terreno e percorsi
@@ -496,7 +550,7 @@ export class Assalto {
   private aggiorna(): void {
     const vivi = this.vivi();
     const inCitta = (u: Unita) => Math.max(Math.abs(u.x - C - 0.5), Math.abs(u.y - C - 0.5)) <= RING_2 + 1.3;
-    const a = vivi.filter(u => u.parte === 'att' && (inCitta(u) || !this.cerchia.length || this.vita > 0));
+    const a = vivi.filter(u => u.parte === 'att' && (inCitta(u) || !this.cerchia.length || this.vita > 0 || !!this.setup.campale));
     this.campo(a.map(u => cella(u.x, u.y)), false, this.campoAtt);
     this.campo(vivi.filter(u => u.parte === 'dif' && u.posto === undefined).map(u => cella(u.x, u.y)), false, this.campoDif);
     // il raduno: dietro il tratto di cerchia già colpito o più vicino ai fanti nemici
@@ -580,6 +634,17 @@ export class Assalto {
       u.slot = [p.x + (aCella === 1 ? 0.5 : 0.25 + k * (0.5 / (aCella - 1))), p.y + (aCella === 1 ? 0.5 : 0.35 + (k % 2) * 0.3)];
     });
     o.campo = this.campo(scelti.map(p => cella(p.x, p.y)), !macchine, undefined, macchine && margine);
+  }
+
+  /**
+   * Il punto DIETRO di qualche tessera rispetto a (gx, gy), dalla parte opposta alla città: dove si fermano gli arcieri mandati
+   * insieme ai fanti, che così stanno davanti a fare da scudo. null se cade fuori dal campo o nell'acqua.
+   */
+  dietro(gx: number, gy: number): [number, number] | null {
+    const dx = gx + 0.5 - (C + 0.5), dy = gy + 0.5 - (C + 0.5), d = Math.hypot(dx, dy);
+    if (d < 0.5) return null;
+    const x = Math.round(gx + (dx / d) * DIETRO), y = Math.round(gy + (dy / d) * DIETRO);
+    return dentro(x, y) && !isWater(x) ? [x, y] : null;
   }
 
   /** Al via, chi non ha ordini non resta a guardare: i fanti vanno al palazzo (sfondando la porta), gli altri battono la porta. */
@@ -713,7 +778,7 @@ export class Assalto {
 
   /** Si può chiedere la resa: a battaglia cominciata, non già chiesta, e non appena rifiutata. */
   get resaPossibile(): boolean {
-    return !this.fine && !this.resa && this.t > 0 && this.t - this.rifiutata >= RESA.ancora;
+    return !this.setup.campale && !this.fine && !this.resa && this.t > 0 && this.t - this.rifiutata >= RESA.ancora;
   }
 
   /** Chi difende chiede la resa: la battaglia si ferma. */
@@ -1001,6 +1066,7 @@ export class Assalto {
       this.ferisci(addosso, COLTELLO * this.forza(u.parte, u.tipo));
       return;
     }
+    if (this.setup.campale && (u.parte === 'dif' || !this.ordini.arcieri)) return this.arciereInCampo(u, vivi);
     if (u.parte === 'att') {
       const { arrivato, porta } = this.obbedisci(u, 'arcieri');
       if (porta && u.cd <= 0 && !vivi.some(v => v.parte === 'dif' && !v.rotta)) {
@@ -1061,6 +1127,31 @@ export class Assalto {
     u.posto = meta;
   }
 
+  /**
+   * L'arciere in campo aperto: tira a chi è a tiro; se no chi assale avanza verso la schiera, chi difende torna al suo posto (in
+   * linea) o va incontro al nemico (alla carica).
+   */
+  private arciereInCampo(u: Unita, vivi: Unita[]): void {
+    const b = this.vicino(u, vivi, STAT.arciere.gittata);
+    if (b) {
+      if (u.cd <= 0) this.scocca(u, b);
+      else this.verso(u, b.x, b.y);
+      return;
+    }
+    if (u.parte === 'att') this.segui(u, this.campoDif);
+    else if (this.postura === 'carica') this.segui(u, this.campoAtt);
+    else this.inLinea(u);
+  }
+
+  /** Torna al suo posto nella schiera (in campo aperto). */
+  private inLinea(u: Unita): void {
+    if (!u.linea) return;
+    const d = Math.hypot(u.linea[0] - u.x, u.linea[1] - u.y);
+    u.fermo = d < (u.fermo ? 0.5 : 0.15);
+    if (!u.fermo) this.cammina(u, u.linea[0], u.linea[1]);
+    else [u.dx, u.dy] = [0, 1];
+  }
+
   /** La porta chiusa, a pochi passi, che i fanti devono sfondare: per ordine o perché la strada ci passa. */
   private portaDavanti(u: Unita): Struttura | undefined {
     const o = this.ordini.fanti;
@@ -1100,6 +1191,12 @@ export class Assalto {
         return;
       }
     }
+    if (u.parte === 'dif' && this.setup.campale) {
+      // in linea si va solo contro chi arriva addosso; alla carica contro tutti
+      if (this.postura === 'carica' || this.campoAtt[i] < CAMPALE.addosso) this.segui(u, this.campoAtt);
+      else this.inLinea(u);
+      return;
+    }
     if (u.parte === 'dif') {
       // gli assalitori entrati si affrontano; altrimenti si sta dietro il punto minacciato
       if (this.campoAtt[i] < (this.vita ? LONTANO : 22)) this.segui(u, this.campoAtt);
@@ -1125,7 +1222,7 @@ export class Assalto {
       const d = Math.hypot(s.o.gx + 0.5 - u.x, s.o.gy + 0.5 - u.y) || 1;
       this.eventi.push({ tipo: 'scheggia', gx: u.x + ((s.o.gx + 0.5 - u.x) / d) * 0.4, gy: u.y + ((s.o.gy + 0.5 - u.y) / d) * 0.4, s });
     };
-    if (this.campoDif[i] < (o ? 2.5 : 4)) {
+    if (this.campoDif[i] < (this.setup.campale && !o ? LONTANO : o ? 2.5 : 4)) {
       this.segui(u, this.campoDif);
       return;
     }
@@ -1292,7 +1389,11 @@ export class Assalto {
     const inPiazza = (u: Unita) => Math.max(Math.abs(u.x - C - 0.5), Math.abs(u.y - C - 0.5)) <= 3.2 && u.posto === undefined;
     const mia = att.filter(inPiazza).length, sua = vivi.filter(u => u.parte === 'dif' && inPiazza(u)).length;
     const tiene = mia >= 2 && mia > sua * 1.5;
-    if (this.vita) {
+    if (this.setup.campale) {
+      // in campo aperto non si saccheggia: chi difende è sbaragliato quando nessuno dei suoi resta a combattere
+      this.sgominati = vivi.some(u => u.parte === 'dif') ? 0 : this.sgominati + DT;
+      if (this.sgominati > 2) this.fine = 'sbaragliati';
+    } else if (this.vita) {
       const restano = vivi.filter(u => u.parte === 'dif').length;
       if (restano <= this.vita * (1 - CEDONO)) this.fine = 'conquista';
     } else if (this.sacco) this.saccheggia(tiene);

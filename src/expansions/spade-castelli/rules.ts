@@ -59,7 +59,7 @@
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
  */
-import { FORTINO_CHIUSO, pesteCitta, volontariBorghi } from '../../domain/borghi';
+import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, pesteCitta, recluteDisponibili, volontariBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
@@ -324,6 +324,11 @@ export interface Campaign {
   scortata?: boolean;
   /** la ritorsione: l'esercito del protettore marcia per conto del mercante `per` */
   per?: number;
+  /**
+   * chi gioca non sceglie l'obiettivo alla partenza ("All'attacco"): si decide sotto le mura. Con le battaglie animate lo
+   * decide lui sul campo (dar fuoco alla città è la distruzione); coi dadi il capitano (capitanoDistrugge).
+   */
+  campo?: boolean;
 }
 
 /** Un esercito che assedia un feudo. */
@@ -705,6 +710,38 @@ export function recruit(g: Game, n: number): ActionResult {
   return { ok: true };
 }
 
+/** Reclute che i borghi amici possono ancora mandare quest'anno, entro il tetto dell'esercito. */
+export function recluteBorghiRoom(g: Game, i = g.state.current): number {
+  const st = ss(g), p = g.state.players[i], army = st.soldati[i] + awayOf(st, i);
+  return Math.max(0, Math.min(recluteDisponibili(p, g.state.q), maxArmy(p, army) - army));
+}
+
+/** Scudi a testa per una recluta dei borghi: le armi e l'ingaggio. */
+export const RECLUTA_BORGO_COST = costoReclutaBorgo(RECRUIT_COST);
+
+/**
+ * Arruola reclute dai borghi amici: costano più dei servi (armi e ingaggio), consumano la gratitudine dei borghi, ma non
+ * tolgono braccia alla città. Con la guerra in vista sono leve inesperte, come le altre.
+ */
+export function recruitBorghi(g: Game, n: number): ActionResult {
+  const no = phaseIs(g, 'investimenti');
+  if (no) return no;
+  const st = ss(g), me = g.state.current, p = g.player;
+  if (!isCount(n)) return { ok: false, reason: 'numero non valido' };
+  const army = st.soldati[me] + awayOf(st, me);
+  if (army + n > maxArmy(p, army)) return { ok: false, reason: `l'esercito non può superare ${maxArmy(p, army)} uomini, compresi quelli lontani` };
+  const disp = recluteDisponibili(p, g.state.q);
+  if (n > disp) return { ok: false, reason: disp > 0 ? `quest'anno i borghi amici mandano solo ${disp} reclute` : 'quest\'anno nessun borgo amico manda reclute' };
+  if (!canSpend(p, n * RECLUTA_BORGO_COST)) return { ok: false, reason: 'tesoro e credito insufficienti per armi e ingaggio' };
+  const da = arruolaDaiBorghi(p, g.state.q, n);
+  p.scudi -= n * RECLUTA_BORGO_COST;
+  st.soldati[me] += n;
+  const l = levyOf(g, me);
+  if (warLooms(g, me)) (st.leve ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: l.n, leve: l.leve + n };
+  note(g, me, 'recruitBorghi', { n, borghi: da.length });
+  return { ok: true };
+}
+
 /** Ordine ai soldati del fortino: reprimere le rivolte o lasciar fare. Si dà in qualunque fase. */
 export function setRepress(g: Game, on: boolean): ActionResult {
   const st = ss(g), me = g.state.current;
@@ -861,7 +898,24 @@ function goHome(g: Game, st: SpadeState, owner: number, n: number, cat: number, 
 /** l'anteprima delle battaglie animate: ogni scontro che si combatte, mentre si gioca la chiusura dell'anno su una copia */
 let spia: ((s: Scontro) => void) | null = null;
 
-function fight(g: Game, attacker: number, target: number, n1: number, cat1: number, goal: WarGoal, round: number, merc1 = 0, ally?: Alleato): WarResult {
+/** L'esito combattuto sul campo di uno scontro, se c'è (battaglie animate). */
+const esitoAnimato = (st: SpadeState, attacker: number, target: number, round: number) => st.esitiAnimati?.find(x => x.attacker === attacker && x.target === target && x.round === round);
+
+/** quante volte la difesa che vede deve avere il capitano, per restare all'assedio senza ordini (come il medio, bot) */
+export const CAPITANO_FORZA = 1.6;
+
+/**
+ * Coi dadi, "All'attacco" lo decide il capitano: se l'esercito (con mercenari e alleato) vale almeno CAPITANO_FORZA volte la
+ * difesa, mette a ferro e fuoco e resta all'assedio; se no prende il bottino e torna. L'assedio si può sempre togliere.
+ */
+function capitanoDistrugge(g: Game, c: Campaign, p?: Campaign): boolean {
+  const st = ss(g), d = g.state.players[c.target], cat = c.cat + (p?.cat ?? 0);
+  const forza = c.n + (c.merc ?? 0) + (p ? p.n + (p.merc ?? 0) : 0);
+  return forza >= CAPITANO_FORZA * defenseOf(d, fieldSoldiers(g, c.target) + mercsOf(g, st, c.target) + aidAtOf(st, c.target, g.state.q), st.mura[c.target], cat);
+}
+
+/** `fuoco`: con le battaglie animate chi assale decide sul campo se dar fuoco alla città (Scontro.fuoco) */
+function fight(g: Game, attacker: number, target: number, n1: number, cat1: number, goal: WarGoal, round: number, merc1 = 0, ally?: Alleato, fuoco = false): WarResult {
   const st = ss(g), ps = g.state.players, p = ps[attacker], d = ps[target];
   const rnd = roll(st);
   // attacco comune: le forze dei due alleati si sommano in una sola battaglia
@@ -875,9 +929,9 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   // i soldati mandati in difesa da un alleato combattono con la guarnigione
   const aidN = aidAtOf(st, target, g.state.q);
   const destroy = goal === 'distruzione';
-  spia?.({ attacker, target, round, goal, n: n + merc, cat, difensori: fieldSoldiers(g, target) + mercDef + aidN, servi: Math.max(0, d.servi), mura, scudi: Math.max(0, d.scudi), grano: Math.max(0, d.grano), ...(ally ? { alleato: ally.owner } : {}) });
+  spia?.({ attacker, target, round, goal, n: n + merc, cat, difensori: fieldSoldiers(g, target) + mercDef + aidN, servi: Math.max(0, d.servi), mura, scudi: Math.max(0, d.scudi), grano: Math.max(0, d.grano), ...(ally ? { alleato: ally.owner } : {}), ...(fuoco ? { fuoco: true } : {}) });
   // battaglie animate: lo scontro combattuto sul campo decide al posto dei dadi
-  const e = st.esitiAnimati?.find(x => x.attacker === attacker && x.target === target && x.round === round);
+  const e = esitoAnimato(st, attacker, target, round);
   const attack = (n + merc) * (0.7 + 0.6 * rnd());
   const defense = defenseOf(d, fieldSoldiers(g, target) + mercDef + aidN, mura, cat) * (0.7 + 0.6 * rnd());
   const win = e ? e.win : attack > defense;
@@ -1059,7 +1113,11 @@ export function siegeNeed(g: Game, target: number): number {
 const falls = (g: Game, target: number, wins: number) => wins >= siegeNeed(g, target) || g.state.players[target].servi < FALL_SERVI;
 
 /** merc: mercenari del fortino che partono con l'esercito (anche da soli) */
-export function declareWar(g: Game, target: number, sent: number, goal: WarGoal, cat = 0, merc = 0): ActionResult & { campaign?: Campaign; joined?: boolean } {
+export function declareWar(g: Game, target: number, sent: number, scelta: WarGoal | 'campo', cat = 0, merc = 0): ActionResult & { campaign?: Campaign; joined?: boolean } {
+  // "All'attacco": l'obiettivo si decide sotto le mura (Campaign.campo); intanto si marcia come per le risorse
+  const campo = scelta === 'campo' && !siegesBy(ss(g), g.state.current).some(s => s.target === target);
+  // contro un feudo già assediato "All'attacco" vuol dire rinforzi
+  const goal: WarGoal = scelta === 'campo' ? (campo ? 'bottino' : 'distruzione') : scelta;
   const no = phaseIs(g, 'investimenti');
   if (no) return no;
   // Dinastia a vocazioni: la milizia del mercante non lascia il feudo
@@ -1098,7 +1156,7 @@ export function declareWar(g: Game, target: number, sent: number, goal: WarGoal,
   }
   // l'esercito parte a fine turno: contro un confinante combatte alla chiusura dell'anno seguente, contro un feudo lontano di quello dopo
   const arrive = g.state.q + travelYears(g, me, target);
-  const c: Campaign = { owner: me, target, n: sent, cat, goal, q: g.state.q, arrive, ...(merc ? { merc } : {}) };
+  const c: Campaign = { owner: me, target, n: sent, cat, goal, q: g.state.q, arrive, ...(merc ? { merc } : {}), ...(campo ? { campo: true } : {}) };
   (st.campagne ??= []).push(c);
   note(g, me, siege ? 'reinforce' : 'march', { target, n: sent, cat, goal: goal === 'distruzione' ? 1 : 0, arrive: 900 + arrive, merc });
   // il re che muove guerra a un grande del regno perde legittimità (non per i rinforzi a un assedio)
@@ -1129,10 +1187,13 @@ function openBattle(g: Game, c: Campaign, p?: Campaign): void {
   // attacco comune: l'esercito dell'alleato `p`, arrivato nello stesso anno, combatte con quello di `c`
   const ally = p ? { owner: p.owner, n: p.n, cat: p.cat, merc: p.merc ?? 0 } : undefined;
   // i mercenari combattono questa battaglia e se ne vanno: l'assedio lo tengono solo i soldati
-  const w = fight(g, c.owner, c.target, c.n, c.cat, c.goal, 1, c.merc ?? 0, ally);
+  // "All'attacco": la distruzione si decide sotto le mura (sul campo, o coi dadi dal capitano), e non prima di DESTROY_FROM_Q
+  const libero = !!c.campo && g.state.q >= DESTROY_FROM_Q, e = esitoAnimato(st, c.owner, c.target, 1);
+  const goal: WarGoal = !c.campo ? c.goal : !libero ? 'bottino' : e ? (e.distruzione ? 'distruzione' : 'bottino') : spia ? 'bottino' : capitanoDistrugge(g, c, p) ? 'distruzione' : 'bottino';
+  const w = fight(g, c.owner, c.target, c.n, c.cat, goal, 1, c.merc ?? 0, ally, libero && !e);
   const left = c.n - w.attackerLost, catLeft = c.cat - (w.catLost ?? 0);
   const left2 = p ? p.n - w.alleato!.lost : 0, catLeft2 = p ? p.cat - w.alleato!.catLost : 0;
-  if (c.goal === 'distruzione' && w.win && (left + left2 >= WAR_MIN || falls(g, c.target, 1))) {
+  if (goal === 'distruzione' && w.win && (left + left2 >= WAR_MIN || falls(g, c.target, 1))) {
     if (falls(g, c.target, 1)) {
       conquer(g, c.owner, c.target, w, p ? { owner: p.owner, quota: left2 / Math.max(1, left + left2) } : undefined);
       goHome(g, st, c.owner, left, catLeft, c.target);
@@ -2360,7 +2421,16 @@ function botDefend(c: BotCtx): void {
     const def = defenseOf(p, st.soldati[me], st.mura[me]);
     const k = Math.min(recruitRoom(g), Math.ceil((foe * 1.1 - def) / (1 + WALL_BONUS * st.mura[me])), Math.floor(Math.max(0, p.scudi - 200) / RECRUIT_COST));
     if (k > 0 && recruit(g, k).ok) log.push(`le torri avvistano un esercito: arruola ${k} soldati`);
+    botRecluteBorghi(c, Math.ceil((foe * 1.1 - defenseOf(p, st.soldati[me], st.mura[me])) / (1 + WALL_BONUS * st.mura[me])), 200);
   }
+}
+
+/** Con il nemico alle porte e i volontari finiti: le reclute dei borghi amici, se il tesoro le paga (il facile non ci pensa). */
+function botRecluteBorghi(c: BotCtx, manca: number, riserva: number): void {
+  const { g, level, log } = c;
+  if (level === 'facile' || manca <= 0 || g.state.phase.kind !== 'investimenti') return;
+  const k = Math.min(manca, recluteBorghiRoom(g), Math.floor(Math.max(0, g.player.scudi - riserva) / RECLUTA_BORGO_COST));
+  if (k > 0 && recruitBorghi(g, k).ok) log.push(`chiama ${k} reclute dai borghi amici`);
 }
 
 /** Sotto assedio: si arruola per reggere l'assalto, o si compra la pace se non basta. */
@@ -2376,6 +2446,7 @@ function botUnderSiege(c: BotCtx): void {
       // soldati che servono, al netto della moltiplicazione delle mura in piedi
       const k = Math.min(room, recruitRoom(g), Math.ceil((need - def()) / (1 + WALL_BONUS * standingWalls(st.mura[me], s.cat))) + 1, Math.floor(Math.max(0, p.scudi) / RECRUIT_COST));
       if (k > 0 && recruit(g, k).ok) log.push(`arruola ${k} soldati contro l'assedio di ${g.state.players[s.owner].name}`);
+      botRecluteBorghi(c, Math.ceil((need - def()) / (1 + WALL_BONUS * standingWalls(st.mura[me], s.cat))) + 1, 0);
     }
     const hopeless = winChance(s.n, def(), rnd) > 0.5;
     const pay = level === 'difficile' ? hopeless : level === 'medio' ? hopeless && rnd() < 0.7 : rnd() < 0.3;

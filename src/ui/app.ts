@@ -263,6 +263,27 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   /** Un dialogo a scelta è aperto: la Delibera, con i suoi dispacci, viene dopo. */
   const inDialogo = (g: Game) => g.state.phase.kind === 'commercio' && (!!ui.trade.replica || !!g.dialogo());
 
+  /**
+   * La fazione alle porte, con le battaglie animate: il campo già schierato e, a destra, la vignetta con le scelte vere
+   * dell'imprevisto. La battaglia si combatte lì; le altre scelte chiudono il campo e valgono come sempre.
+   */
+  const apriFazione = (g: Game) => {
+    const ph = g.state.phase;
+    if (ui.inBattaglia || ph.kind !== 'evento' || !ph.faction) return;
+    ui.inBattaglia = true;
+    const f = ph.faction, p = g.player, nomeChiama = ph.chiamata ? g.state.players[ph.chiamata.da]?.name ?? '' : '';
+    const info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : FACTION_INFO[f];
+    const scelte = g.factionOptions().map(o => {
+      const t = optionText(p, f, o.id, g.factionWinChance(), g.luckCap(), g.levaSoldati(), ph.chiamata ? { nome: nomeChiama, giogo: ph.chiamata.giogo } : undefined);
+      return { id: o.id, ok: o.ok, label: t.label, emblem: t.emblem, sub: o.ok ? t.sub : o.id === 'concedere' ? 'fra soldati e servi non arrivate a mille uomini: è guerra' : 'non avete abbastanza scudi in contanti' };
+    });
+    const nemici = ph.nemici ?? hordeSize(f, g.state.q, 0.5);
+    void battagliaFazione(g, f, nemici, { scelte, titolo: info.name, sottotitolo: `${info.headline} Prendono di mira: ${info.target}.`, didascalia: ui.comic.event?.caption ?? '' }).then(({ opt, esito }) => {
+      ui.inBattaglia = false;
+      act(() => g.chooseFaction(opt, esito));
+    });
+  };
+
   const render = () => {
     const g = ui.game;
     const exp = g ? findExpansion(g.state.expansion) : null;
@@ -288,6 +309,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       // attacco di una fazione: dopo la scelta la vignetta racconta l'esito, non più l'arrivo
       if (ph.faction && ph.outcome && !ph.awaitingChoice && !ui.comic.outcome) ui.comic.outcome = factionOutcomeText(ph.outcome, g.player);
     }
+    // battaglie animate: una fazione alle porte apre subito il campo, con la sua vignetta a destra
+    if (g && ph?.kind === 'evento' && ph.faction && ph.awaitingChoice && g.state.options.battaglieAnimate && !g.player.bot
+      && !ui.realmReview && !ui.interlude && ui.chronicleYear === null && !ui.scenes && g.factionOptions().some(o => BATTLE_OPTIONS.includes(o.id))) apriFazione(g);
     // all'inizio del turno di un giocatore, il bot esperto gioca lo stesso anno su una copia: a fine anno si confrontano le mosse
     if (g && ph && !g.player.bot && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
       ui.ombra = avviaOmbra(g, turnKey(g));
@@ -939,16 +963,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'faction': {
         const opt = btn.dataset.opt as FactionOption, ph = g!.state.phase;
         // battaglie animate: chi gioca difende sul campo, e l'esito vale al posto del dado
-        if (g!.state.options.battaglieAnimate && BATTLE_OPTIONS.includes(opt) && ph.kind === 'evento' && ph.faction && !g!.player.bot) {
-          if (ui.inBattaglia) return;
-          ui.inBattaglia = true;
-          const nemici = ph.nemici ?? hordeSize(ph.faction, g!.state.q, 0.5);
-          void battagliaFazione(g!, ph.faction, nemici).then(esito => {
-            ui.inBattaglia = false;
-            act(() => g!.chooseFaction(opt, esito));
-          });
-          return;
-        }
+        if (g!.state.options.battaglieAnimate && BATTLE_OPTIONS.includes(opt) && ph.kind === 'evento' && ph.faction && !g!.player.bot) return apriFazione(g!);
         return act(() => { g!.chooseFaction(opt); });
       }
       case 'pugna': return act(() => g!.chooseEvent('pugna'));
@@ -1440,7 +1455,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       break;
     case 'battaglie': {
       const ps = st.players, nome = (i: number) => esc(ps[i]?.name ?? '');
-      const righe = ph.scontri.map(s => `<li><b>${nome(s.attacker)}</b>${s.alleato !== undefined ? ` con ${nome(s.alleato)}` : ''} ${s.round > 1 ? `dà il ${s.round}° assalto a` : 'assale'} <b>${nome(s.target)}</b>: ${fmt(s.n)} soldati${s.cat ? ` e ${fmt(s.cat)} catapulte` : ''} contro ${fmt(s.difensori)} soldati${s.mura ? ` e ${s.mura} ${s.mura === 1 ? 'cerchia' : 'cerchie'} di mura` : ''}${s.goal === 'distruzione' ? ', per distruggere' : ', per il bottino'}.</li>`).join('');
+      const righe = ph.scontri.map(s => `<li><b>${nome(s.attacker)}</b>${s.alleato !== undefined ? ` con ${nome(s.alleato)}` : ''} ${s.round > 1 ? `dà il ${s.round}° assalto a` : 'assale'} <b>${nome(s.target)}</b>: ${fmt(s.n)} soldati${s.cat ? ` e ${fmt(s.cat)} catapulte` : ''} contro ${fmt(s.difensori)} soldati${s.mura ? ` e ${s.mura} ${s.mura === 1 ? 'cerchia' : 'cerchie'} di mura` : ''}${s.goal === 'distruzione' ? ', per distruggere' : s.fuoco ? ": sul campo decidi tu se dar fuoco alla città" : ', per il bottino'}.</li>`).join('');
       body = `<h2>Le battaglie dell'anno</h2>
         <p class="big">Tutti i signori hanno giocato: gli eserciti arrivano sotto le mura. Queste battaglie si combattono sul campo, una dopo l'altra; le altre si decidono come sempre.</p>
         <ul class="battaglie-anno">${righe}</ul>

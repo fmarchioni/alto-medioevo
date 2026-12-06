@@ -12,6 +12,7 @@ import type { EventOutcome, GameState } from '../../domain/types';
 import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/rules';
 import { ID as VIE, type MercantiState } from '../../expansions/vie-mercanti/rules';
 import { BANK_X, C, RING_1, RING_2, ROAD_X, ROAD_Y, type CityModel } from './layout';
+import { stagioneOf } from './stato';
 import { edgeOf, tilesOf, type Mode, type Pt, type Vita } from './walkers';
 import { subExt } from '../../domain/vocazioni';
 
@@ -207,7 +208,7 @@ const somma = (a: Copione, b: Copione): Copione => ({
 export function sceneOf(st: GameState, i: number, quiet = false): Scena {
   const p = st.players[i], ph = st.phase;
   const soldati = subExt<SpadeState>(st, SPADE)?.soldati?.[i] ?? 0;
-  const vita: Vita = { servi: p?.servi ?? 0, mercati: (p?.mercato ?? 1) - 1, soldati, piani: p?.palazzo ?? 0, folla: 1, mercato: false };
+  const vita: Vita = { servi: p?.servi ?? 0, mercati: (p?.mercato ?? 1) - 1, soldati, piani: p?.palazzo ?? 0, folla: 1, mercato: false, raccolto: stagioneOf(ph.kind) === 'raccolto' };
   if (strascichiQ !== st.q) {
     strascichiQ = st.q;
     strascichi.clear();

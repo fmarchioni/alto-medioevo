@@ -8,17 +8,19 @@
  * gioco. Il ciclo si ferma se il canvas non è nel documento o la scheda è
  * nascosta; con "riduci movimento" resta la veduta ferma.
  */
+import { Ambiente, BESTIA } from './ambiente';
 import { staParlando } from '../speaker';
-import { Assets } from './assets';
+import { Assets, casaAoe } from './assets';
+import { CASE_AOE } from './case-aoe';
 import { ATLANTE_AOE_BASE, ATLANTE_AOE_SCALA } from './atlanti-aoe';
 import { EDIFICI_AOE } from './edifici-aoe';
-import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
+import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, graficaAoe, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
 import { Effects } from './effects';
 import { depthOf, TH, toWorld, TW } from './iso';
 import { added, addedFields, BANK_X, C, hash, RIVER_W, type CityModel, type CityObject } from './layout';
 import { drawFrame, drawStatic, frameFor, K, makeLayer, PEOPLE, place, VENTO, ventoMercato, ZOOM_MAX, type Camera, type Figure, type Placed } from './render';
 import { placeOf, type Scena } from './scene';
-import { advance, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, poseOf, route, stepOf, type Walker } from './walkers';
+import { advance, alLavoro, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, portaCasa, poseOf, route, SOSTITUTI, stepOf, type Walker } from './walkers';
 
 export { cityModel } from './layout';
 export { sceneOf } from './scene';
@@ -52,6 +54,8 @@ const center = (gx: number, gy: number) => toWorld(gx + 0.5, gy + 0.5);
 
 /** Quanto inquadrare: l'abitato con un po' di campagna attorno (i campi più lontani si vedono allontanando con la rotellina). */
 const frameExtent = (m: CityModel): number => Math.min(m.extent, m.core + 1);
+/** i fotogrammi al secondo di chi lavora (zappa, raccoglie, taglia): l'atlante ne ha sei per giro */
+const LAVORO_FPS = 6;
 
 const ZOOM_KEY = 'alto-medioevo/zoom';
 function loadZoom(): number {
@@ -83,6 +87,9 @@ function createCity(): City {
   }
   const assets = new Assets();
   const effects = new Effects();
+  const ambiente = new Ambiente();
+  /** la grafica di AoE è accesa (si legge una volta: cambia solo ricaricando la pagina) */
+  const aoeAcceso = graficaAoe();
   let layer: HTMLCanvasElement | null = null;
   let statics: Placed[] = [];
   let model: CityModel | null = null;
@@ -107,8 +114,9 @@ function createCity(): City {
   /** La vita di tutti i giorni: chi c'era e fa ancora la stessa strada continua da dov'è. */
   const populate = () => {
     if (!model || !scene) return;
-    const old = new Map(folk.map(w => [w.id + '|' + w.path.join(';'), w]));
-    folk = ambient(model, scene.vita).map(w => old.get(w.id + '|' + w.path.join(';')) ?? w);
+    const chiave = (w: Walker) => `${w.id}|${w.path.join(';')}|${w.lavoro ?? ''}`;
+    const old = new Map(folk.map(w => [chiave(w), w]));
+    folk = ambient(model, scene.vita).map(w => old.get(chiave(w)) ?? w);
     effects.clear('vita');
     if (scene.vita.folla < 0.3) return;
     // fumo dai camini: qualche casa, gli opifici, l'accampamento
@@ -189,22 +197,25 @@ function createCity(): City {
   // ------------------------------------------------------------ figure del fotogramma
 
   /** Chi ha l'atlante a 8 direzioni (atlanti.ts): la riga secondo la direzione, la colonna secondo il passo; niente specchio né saltello. */
-  const atlasFigure = (w: Walker, img: HTMLImageElement, scala = 1, linea = ATLANTE_BASE): Figure | null => {
+  const atlasFigure = (w: Walker & { lavora?: boolean }, img: HTMLImageElement, scala = 1, linea = ATLANTE_BASE): Figure | null => {
     if (w.alpha <= 0.02) return null;
     const pose = poseOf(w), p = toWorld(pose.gx, pose.gy);
     // fermo, l'omino guarda dove andava; la prima colonna è il passo a gambe quasi unite
     const riga = rigaAtlante(pose.dx, pose.dy);
-    const col = w.moving ? passoAtlante(w.pos, PASSO_LUNGO.has(w.sprite) ? PASSO_BESTIA : PASSO_PERSONA, w.cum.length * 0.37 + w.side * 9) : 0;
+    // al lavoro i fotogrammi vanno col tempo (un colpo al secondo), sfasati fra un omino e l'altro
+    const col = w.lavora ? Math.floor(clock * LAVORO_FPS + w.cum.length * 1.7) % ATLANTE_COLONNE : w.moving ? passoAtlante(w.pos, PASSO_LUNGO.has(w.sprite) ? PASSO_BESTIA : PASSO_PERSONA, w.cum.length * 0.37 + w.side * 9) : 0;
     const cw = img.naturalWidth / ATLANTE_COLONNE, ch = img.naturalHeight / ATLANTE_RIGHE;
     const wd = cw * K * PEOPLE * scala, ht = ch * K * PEOPLE * scala, base = linea * K * PEOPLE * scala;
     const x = p.x - wd / 2, y = p.y - ht + base + 3, alpha = w.alpha;
+    // chi lavora ha la cella larga (la zappa, l'ascia): l'ombra resta quella di una persona
+    const ombra = w.lavora ? 7 : Math.max(6, wd * 0.3);
     return {
       x: x - 2, y, w: wd + 4, h: ht + 4, depth: pose.gx + pose.gy,
       paint(c) {
         c.globalAlpha = alpha;
         c.fillStyle = 'rgba(20, 30, 10, .3)';
         c.beginPath();
-        c.ellipse(p.x, p.y + 2, Math.max(6, wd * 0.3), Math.max(2.5, wd * 0.11), 0, 0, Math.PI * 2);
+        c.ellipse(p.x, p.y + 2, ombra, ombra * 0.37, 0, 0, Math.PI * 2);
         c.fill();
         c.drawImage(img, col * cw, riga * ch, cw, ch, x, y, wd, ht);
         c.globalAlpha = 1;
@@ -212,10 +223,18 @@ function createCity(): City {
     };
   };
 
-  const walkerFigure = (w: Walker, dt: number): Figure | null => {
+  const walkerFigure = (w: Walker & { lavora?: boolean }, dt: number): Figure | null => {
+    // fermo al lavoro (il campo, l'albero) o di ritorno con un altro carico: lo sprite di quel momento.
+    // Al lavoro guarda dove andava (la direzione è già girata verso casa) e i fotogrammi vanno col tempo
+    if (alLavoro(w)) return walkerFigure({ ...w, sprite: w.lavoro!, lavoro: undefined, ritorno: undefined, dir: 1, lavora: true }, dt);
+    if (w.ritorno && w.dir < 0) return walkerFigure({ ...w, sprite: w.ritorno, ritorno: undefined, lavoro: undefined }, dt);
     // la prova con gli omini di Age of Empires II (atlanti.ts, graficaAoe): c'è l'atlante solo se è acceso
     const aoe = w.torch ? undefined : assets.get(`aoe:${w.sprite}`);
     if (aoe) return atlasFigure(w, aoe, ATLANTE_AOE_SCALA[w.sprite], ATLANTE_AOE_BASE[w.sprite]);
+    // i paesani che solo AoE disegna: senza, si mostrano come il contadino o la contadina
+    if (SOSTITUTI[w.sprite]) return walkerFigure({ ...w, sprite: SOSTITUTI[w.sprite], lavora: false }, dt);
+    // il banditore dipinto stona fra gli omini di AoE, che non ne hanno uno: con quella grafica non c'è
+    if (w.sprite === 'banditore' && aoeAcceso) return null;
     const atlante = ATLANTI[w.sprite] ? assets.get(`atlante:${ATLANTI[w.sprite]}`) : undefined;
     if (atlante && !w.torch) return atlasFigure(w, atlante, ATLANTE_SCALA[ATLANTI[w.sprite]] ?? 1);
     const pose = poseOf(w), f = facing(w.sprite, pose.dx, pose.dy);
@@ -415,6 +434,21 @@ function createCity(): City {
   };
 
   /**
+   * Le case di Age of Empires II al posto di quelle dipinte (quando il disegno è arrivato): una delle varianti a caso, girata con la
+   * porta verso la tessera libera da cui escono i paesani (portaCasa).
+   */
+  const casePerAoe = (m: CityModel, objs: CityObject[]): CityObject[] => {
+    const blocked = blockedOf(m);
+    return objs.map(o => {
+      if (o.kind !== 'casa') return o;
+      const sprite = casaAoe(Math.floor(hash(m.seed, o.gx, o.gy, 7) * CASE_AOE.length));
+      if (!assets.get(sprite)) return o;
+      const porta = portaCasa(blocked, o);
+      return { ...o, sprite, flip: porta ? porta.lato === 'y' : o.flip };
+    });
+  };
+
+  /**
    * Gli edifici animati di Age of Empires II (edifici-aoe.ts, la prova ?grafica=aoe): non stanno nello strato statico ma si
    * disegnano a ogni fotogramma, col punto a terra al centro dell'impronta e la scala degli omini di AoE.
    */
@@ -454,12 +488,14 @@ function createCity(): City {
     raf = 0;
     if (!ctx || !model || !canvas.isConnected || document.hidden) {
       last = 0;
+      ambiente.ferma();
       return;
     }
     const px = Math.min(2, window.devicePixelRatio || 1);
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (cw < 2 || ch < 2) {
       last = 0;
+      ambiente.ferma();
       return;
     }
     if (canvas.width !== Math.round(cw * px) || canvas.height !== Math.round(ch * px)) {
@@ -468,9 +504,9 @@ function createCity(): City {
     }
     if (staticDirty) {
       layer ??= makeLayer();
-      // senza gli edifici che si disegnano animati (aoeFigures)
-      const fermi = model.objects.filter(o => !aoeEdificio(o));
-      statics = drawStatic(layer, fermi.length < model.objects.length ? { ...model, objects: fermi } : model, assets);
+      // senza gli edifici che si disegnano animati (aoeFigures); con la grafica di AoE, le sue case
+      const fermi = model.objects.filter(o => !aoeEdificio(o)), conAoe = graficaAoe() ? casePerAoe(model, fermi) : fermi;
+      statics = drawStatic(layer, conAoe.length < model.objects.length || conAoe !== fermi ? { ...model, objects: conAoe } : model, assets);
       staticDirty = false;
     }
     const still = reduced();
@@ -486,6 +522,7 @@ function createCity(): City {
       cam = next;
     }
     if (still) {
+      ambiente.ferma();
       const fermi: Figure[] = [];
       aoeFigures(model, fermi);
       drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, fermi);
@@ -501,6 +538,18 @@ function createCity(): City {
       }
     }
     cast = cast.filter(w => !w.done);
+    // i suoni (zitti sotto la battaglia animata, che ha i suoi): la campana se c'è la chiesa, il galoppo se si vede camminare una bestia, i passi secondo la gente in giro
+    const vista = cam;
+    const siVede = (w: Walker) => {
+      const pose = poseOf(w), p = toWorld(pose.gx, pose.gy);
+      return Math.abs(p.x - vista.x) * vista.z < cw / 2 + 20 && Math.abs(p.y - vista.y) * vista.z < ch / 2 + 20;
+    };
+    if (document.querySelector('.battaglia')) ambiente.ferma();
+    else ambiente.aggiorna(dt, {
+      chiesa: model.objects.some(o => o.kind === 'chiesa'),
+      bestie: [...folk, ...cast].some(w => w.moving && w.alpha > 0.5 && BESTIA.test(w.sprite) && siVede(w)),
+      folla: scene?.vita.folla ?? 0.5,
+    });
     for (const w of [...folk, ...cast]) {
       const f = walkerFigure(w, dt);
       if (f) figures.push(f);

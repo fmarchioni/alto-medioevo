@@ -26,15 +26,15 @@ export const ATLANTE_SCALA: Readonly<Record<string, number>> = { carretto: 1.27,
 const GRAFICA_KEY = 'alto-medioevo/grafica';
 
 /**
- * Prova degli omini di Age of Empires II (atlanti-aoe.ts, 2026-12-05): con ?grafica=aoe nell'indirizzo la città li usa, e la scelta
- * resta; ?grafica=classica torna agli atlanti di prima.
+ * La grafica di Age of Empires II (atlanti-aoe.ts): è quella di sempre (dalla 1.20.0). Con ?grafica=classica nell'indirizzo la
+ * città torna agli atlanti di prima, e la scelta resta; ?grafica=aoe la riaccende.
  */
 export function graficaAoe(): boolean {
   if (typeof localStorage === 'undefined' || typeof location === 'undefined') return false;
   const q = new URLSearchParams(location.search).get('grafica');
-  if (q === 'aoe') localStorage.setItem(GRAFICA_KEY, 'aoe');
-  else if (q === 'classica') localStorage.removeItem(GRAFICA_KEY);
-  return localStorage.getItem(GRAFICA_KEY) === 'aoe';
+  if (q === 'classica') localStorage.setItem(GRAFICA_KEY, 'classica');
+  else if (q === 'aoe') localStorage.removeItem(GRAFICA_KEY);
+  return localStorage.getItem(GRAFICA_KEY) !== 'classica';
 }
 
 /** Distanza fra la linea di terra dell'atlante e il fondo della cella (tools/ritaglia-48.mjs). */

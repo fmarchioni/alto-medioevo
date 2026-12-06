@@ -23,6 +23,9 @@
     "onde": { "file": "onde.mp3", "volume": 0.5, "durata": 4 },
     "spade": { "file": "spade.mp3", "volume": 0.6, "durata": 3.5 },
     "metallo": { "file": "metallo.mp3", "volume": 0.5 },
-    "campane": { "file": "campane.mp3", "volume": 0.5, "durata": 5 }
+    "campane": { "file": "campane.mp3", "volume": 0.5, "durata": 5 },
+    "campana": { "file": "campana.mp3", "volume": 0.9 },
+    "galoppo": { "file": "galoppo.mp3", "volume": 0.6 },
+    "passi": { "file": "passi.mp3", "volume": 0.45 }
   }
 }
