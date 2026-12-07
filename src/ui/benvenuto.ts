@@ -59,10 +59,10 @@ const MOTTO: Record<Ruolo, string> = {
 const PUOI: Record<Vocazione, { si: string[]; no: string[] }> = {
   mercante: {
     si: ['la fiera e i contratti con i forestieri', 'le imprese mercantili', 'una milizia e le mura, per difendervi'],
-    no: ['marciare e assediare', 'le catapulte', 'le condotte per le potenze forestiere'],
+    no: ['marciare e assediare', 'i trabucchi', 'le condotte per le potenze forestiere'],
   },
   guerriero: {
-    si: ['un esercito che marcia, assedia e saccheggia', 'le catapulte', 'le condotte per le potenze forestiere'],
+    si: ['un esercito che marcia, assedia e saccheggia', 'i trabucchi', 'le condotte per le potenze forestiere'],
     no: ['la fiera dei forestieri', 'le imprese mercantili'],
   },
 };

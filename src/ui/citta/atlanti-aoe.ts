@@ -1,6 +1,6 @@
 // Generato da tools/estrai-aoe.mjs: non modificare a mano.
 /** Omini con l'atlante preso da Age of Empires II (public/sprites/persone48-aoe/<sprite>.png). */
-export const ATLANTI_AOE: ReadonlySet<string> = new Set(["contadino","contadina","servo","boscaiolo","boscaiolo-vuoto","boscaiolo-ascia","contadino-campo","contadina-campo","portatrice","soldato","mercante-asino","carretto","carretto-vuoto","brigante","monaco","signore","dama","cavaliere","cavaliere-pesante","franco","longobardo","bizantino","saraceno","ungaro"]);
+export const ATLANTI_AOE: ReadonlySet<string> = new Set(["contadino","contadina","servo","boscaiolo","boscaiolo-vuoto","boscaiolo-ascia","contadino-campo","contadina-campo","portatrice","soldato","mercante-asino","carretto","carretto-vuoto","brigante","monaco","signore","dama","cavaliere","cavaliere-pesante","franco","longobardo","bizantino","saraceno","ungaro","fante","arciere","trabucco-carro"]);
 /** Ingrandimento al disegno: per le persone lo stesso del villico di AoE, alto quanto il villico di prima; cavalli e carretti a parte. */
 export const ATLANTE_AOE_SCALA: Readonly<Record<string, number>> = {
   contadino: 3.487,
@@ -27,6 +27,9 @@ export const ATLANTE_AOE_SCALA: Readonly<Record<string, number>> = {
   bizantino: 3.487,
   saraceno: 3.487,
   ungaro: 1.927,
+  fante: 3.487,
+  arciere: 3.487,
+  'trabucco-carro': 3.487,
 };
 /** Distanza fra il punto a terra e il fondo della cella, in px dell'atlante. */
 export const ATLANTE_AOE_BASE: Readonly<Record<string, number>> = {
@@ -54,4 +57,7 @@ export const ATLANTE_AOE_BASE: Readonly<Record<string, number>> = {
   bizantino: 9,
   saraceno: 6,
   ungaro: 17,
+  fante: 7,
+  arciere: 6,
+  'trabucco-carro': 21,
 };

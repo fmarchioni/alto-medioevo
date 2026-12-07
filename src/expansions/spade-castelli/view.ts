@@ -73,14 +73,16 @@ const svg = (body: string, label: string, cls = 'card-art') => `<svg viewBox="0 
 /** Illustrazioni del pannello dell'esercito, accanto ad arruolare e costruire. */
 const soldiersArt = `<svg viewBox="0 -14 64 62" class="ext-art" aria-hidden="true" data-label="soldati"><path d="M0 47 h64" stroke="#6b4a2c" stroke-width="2"/>
   ${person(12, 34, '#8b2a1e', helmet + spear)}${person(26, 35, '#2e5fa3', helmet + spear + shield('#e3bb4f'))}${person(40, 34, '#8b2a1e', helmet + spear + shield('#a39a88'))}${person(54, 35, '#2e5fa3', helmet + spear)}</svg>`;
-const catapultArt = svg(`<path d="M2 46 h60" stroke="#6b4a2c" stroke-width="2"/>
-  <path d="M22 33 L31 14 L40 33" stroke="#6b4a2c" stroke-width="3" fill="none" stroke-linejoin="round"/>
-  <path d="M12 31 L54 9" stroke="#8b5e34" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M49 5 q3 9 11 2" fill="#6b4a2c" stroke="#3e2617" stroke-width="1"/><circle cx="55" cy="4" r="3.2" fill="#8a8a8a" stroke="#5f584c"/>
-  <path d="M31 16 L16 32" stroke="#c9b48a" stroke-width="1.2"/>
-  <rect x="6" y="31" width="50" height="6" rx="1" fill="#8b5e34" stroke="#4a3424"/>
-  <circle cx="15" cy="40" r="5.5" fill="#4a3424" stroke="#2b1d12" stroke-width="1.5"/><circle cx="15" cy="40" r="1.5" fill="#c9b48a"/>
-  <circle cx="47" cy="40" r="5.5" fill="#4a3424" stroke="#2b1d12" stroke-width="1.5"/><circle cx="47" cy="40" r="1.5" fill="#c9b48a"/>`, 'catapulta', 'ext-art');
+/** il trabucco a contrappeso: telaio ad A, la cassa del contrappeso in alto, il braccio lungo armato verso terra con la fionda e la pietra */
+const trebuchetArt = svg(`<path d="M2 46 h60" stroke="#6b4a2c" stroke-width="2"/>
+  <rect x="6" y="41" width="44" height="4" rx="1" fill="#8b5e34" stroke="#4a3424"/>
+  <path d="M12 42 L26 13 L40 42 M17 32 h18" stroke="#6b4a2c" stroke-width="3" fill="none" stroke-linejoin="round"/>
+  <path d="M17 5 L56 36" stroke="#8b5e34" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M10 9 h14 l-2 11 h-10z" fill="#5b4636" stroke="#2b1d12" stroke-width="1.2"/><path d="M11 13 h12 M11.6 16.5 h10.8" stroke="#8a7a62" stroke-width="0.8"/>
+  <path d="M17 5 v4" stroke="#2b1d12" stroke-width="1.5"/>
+  <circle cx="26" cy="13" r="2.6" fill="#4a3424" stroke="#2b1d12"/><circle cx="26" cy="13" r="0.9" fill="#c9b48a"/>
+  <path d="M56 36 q2 5 -3 6.5" stroke="#c9b48a" stroke-width="1.1" fill="none"/>
+  <circle cx="51" cy="42" r="3" fill="#8a8a8a" stroke="#5f584c"/>`, 'trabucco', 'ext-art');
 
 /** Icone della seconda riga della barra delle risorse (stesso formato di quelle del gioco base). */
 const barIcon = (body: string, label: string) => `<svg viewBox="0 0 32 32" class="ico" role="img" aria-label="${label}">${body}</svg>`;
@@ -99,10 +101,11 @@ const barIcons = {
      <path d="M7 11 V5 h3 v3 h4.5 V5 h3 v3 h4.5 V5 h3 V11 z" fill="#b5a387" stroke="#5b4a36"/>
      <path d="M13.5 29 v-6 a2.5 2.5 0 0 1 5 0 v6z" fill="#4a3424"/><rect x="14.5" y="13" width="3" height="5" fill="#2b1d12"/>`, 'torri'),
   catapulte: barIcon(
-    `<path d="M2 28 h28" stroke="#6b4a2c" stroke-width="2"/>
-     <path d="M5 22 h21 l-3-5 h-15z" fill="#8b5e34" stroke="#4a3424"/>
-     <path d="M12 19 L26 5" stroke="#6b4a2c" stroke-width="2.5" stroke-linecap="round"/><circle cx="26" cy="5" r="2.8" fill="#8a8a8a" stroke="#3a3a3a"/>
-     <circle cx="9" cy="25" r="3.2" fill="#4a3424"/><circle cx="22" cy="25" r="3.2" fill="#4a3424"/>`, 'catapulte'),
+    `<path d="M2 29 h28" stroke="#6b4a2c" stroke-width="2"/>
+     <path d="M7 28 L15 9 L23 28" stroke="#6b4a2c" stroke-width="2.2" fill="none" stroke-linejoin="round"/>
+     <path d="M9 4 L29 22" stroke="#8b5e34" stroke-width="2.4" stroke-linecap="round"/>
+     <path d="M4 6 h9 l-1.5 7 h-6z" fill="#5b4636" stroke="#2b1d12"/>
+     <circle cx="15" cy="9.5" r="1.8" fill="#4a3424"/><circle cx="26" cy="26" r="2.6" fill="#8a8a8a" stroke="#3a3a3a"/>`, 'trabucchi'),
 };
 
 const art = {
@@ -238,9 +241,9 @@ const homeword = (w: WarResult) => {
 /** Catapulte in campo, perdute e mura abbattute. */
 const siegeworks = (w: WarResult, mine: boolean) => {
   const out: string[] = [];
-  if (w.cat) out.push(`${mine ? 'Le vostre' : 'Le sue'} ${n(w.cat)} catapulte ${w.catLost ? `hanno battuto le mura (${plural(w.catLost, 'è andata distrutta', 'sono andate distrutte')})` : 'hanno battuto le mura'}.`);
+  if (w.cat) out.push(`${mine ? 'I vostri' : 'I suoi'} ${n(w.cat)} trabucchi ${w.catLost ? `hanno battuto le mura (${plural(w.catLost, 'è andato distrutto', 'sono andati distrutti')})` : 'hanno battuto le mura'}.`);
   if (w.rings) out.push(`Una cerchia di mura è crollata.`);
-  if (w.bombard) out.push(`Le catapulte, più forti delle mura, hanno colpito le case: ${plural(w.bombard, 'servo è morto', 'servi sono morti')} sotto il loro tiro.`);
+  if (w.bombard) out.push(`I trabucchi, più forti delle mura, hanno colpito le case: ${plural(w.bombard, 'servo è morto', 'servi sono morti')} sotto il loro tiro.`);
   return out.length ? ` ${out.join(' ')}` : '';
 };
 
@@ -303,8 +306,8 @@ function battleTale(w: WarResult, ps: Player[]): string {
   const round = (w.round ?? 1) > 1 ? `Al ${w.round}° assalto dell'assedio, ` : '';
   const x = w.alleato;
   const head = x
-    ? `${round}${A} e il suo alleato ${who(ps[x.owner])} hanno assalito insieme il feudo di ${D} ${w.goal === 'distruzione' ? 'per distruggerlo' : 'per le risorse'} con ${n(w.sent + x.sent)} soldati${(w.cat ?? 0) + x.cat ? ` e ${plural((w.cat ?? 0) + x.cat, 'catapulta', 'catapulte')}` : ''}.`
-    : `${round}${A} ha assalito il feudo di ${D} ${w.goal === 'distruzione' ? 'per distruggerlo' : 'per le risorse'} con ${n(w.sent)} soldati${w.cat ? ` e ${plural(w.cat, 'catapulta', 'catapulte')}` : ''}.`;
+    ? `${round}${A} e il suo alleato ${who(ps[x.owner])} hanno assalito insieme il feudo di ${D} ${w.goal === 'distruzione' ? 'per distruggerlo' : 'per le risorse'} con ${n(w.sent + x.sent)} soldati${(w.cat ?? 0) + x.cat ? ` e ${plural((w.cat ?? 0) + x.cat, 'trabucco', 'trabucchi')}` : ''}.`
+    : `${round}${A} ha assalito il feudo di ${D} ${w.goal === 'distruzione' ? 'per distruggerlo' : 'per le risorse'} con ${n(w.sent)} soldati${w.cat ? ` e ${plural(w.cat, 'trabucco', 'trabucchi')}` : ''}.`;
   if (w.fell) return `${head} <b>Il feudo è caduto</b>: ${D} esce dalla partita.`;
   const tale = battleTaleBody(w, head, spoils);
   // il doppio gioco si racconta a tutti; i mercenari e il traditore dell'assalitore no (restano segreti)
@@ -337,7 +340,7 @@ export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
       <div><b>${titleName(p.title)} ${esc(p.name)}</b><small>${ruolo} · ${FEUDI[p.feudo]}</small><small>${forze}</small></div>
       <span class="bt-timbro">${vince ? (p === A && w.fell ? 'conquista' : 'vince') : 'perde'}</span>
     </div>`;
-  const forzeA = `${plural(w.sent + (w.alleato?.sent ?? 0), 'soldato', 'soldati')}${(w.cat ?? 0) + (w.alleato?.cat ?? 0) ? `, ${plural((w.cat ?? 0) + (w.alleato?.cat ?? 0), 'catapulta', 'catapulte')}` : ''}${w.alleato ? ` con ${esc(ps[w.alleato.owner].name)}` : ''}`;
+  const forzeA = `${plural(w.sent + (w.alleato?.sent ?? 0), 'soldato', 'soldati')}${(w.cat ?? 0) + (w.alleato?.cat ?? 0) ? `, ${plural((w.cat ?? 0) + (w.alleato?.cat ?? 0), 'trabucco', 'trabucchi')}` : ''}${w.alleato ? ` con ${esc(ps[w.alleato.owner].name)}` : ''}`;
   const forzeD = w.aiuto ? `con ${plural(w.aiuto.n, 'soldato', 'soldati')} alleati` : 'le mura e la guarnigione';
   const bottino = [w.scudi ? `${n(w.scudi)} scudi` : '', w.grano ? `${n(w.grano)} grano` : '', w.acri ? `${n(w.acri)} acri` : ''].filter(Boolean).join(', ');
   const conti = [
@@ -363,7 +366,7 @@ export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
 }
 
 function battleTaleBody(w: WarResult, head: string, spoils: string): string {
-  const shots = w.bombard ? ` Il tiro delle catapulte ha ucciso ${plural(w.bombard, 'servo', 'servi')}.` : '';
+  const shots = w.bombard ? ` Il tiro dei trabucchi ha ucciso ${plural(w.bombard, 'servo', 'servi')}.` : '';
   if (!w.win) return `${head} <b>Le difese hanno retto</b>: l'assalitore lascia sul campo ${plural(w.attackerLost, 'soldato', 'soldati')}.${shots}`;
   return `${head} <b>Le difese sono crollate</b>${spoils ? `: bottino di ${spoils}` : ''}${w.rings ? ', e una cerchia di mura è crollata' : ''}.${shots}${w.siege ? " L'esercito resta sotto le mura: l'assedio continua." : ''}`;
 }
@@ -384,7 +387,7 @@ function dispatchItem(d: Dispatch, st: GameState): ScrollItem {
     from: 'dalla strada',
     body: d.franchi
       ? `Dalla guerra dei Franchi contro gli Ungari <b>${plural(d.n, 'soldato è tornato', 'soldati sono tornati')}</b> al fortino: gli altri sono rimasti sui campi di battaglia. Di nuovo difendono il feudo e si possono mandare in guerra o congedare.`
-      : `Dopo ${d.anni === 1 ? 'un anno' : 'due anni'} di marcia dal feudo di ${who(st.players[d.from])}, <b>${plural(d.n, 'soldato è tornato', 'soldati sono tornati')}</b> al fortino${d.cat ? ` con ${plural(d.cat, 'catapulta', 'catapulte')}` : ''}${d.lost ? `; ${plural(d.lost, 'è morto', 'sono morti')} di malattia per via` : ', tutti sani'}. Di nuovo difendono il feudo e si possono mandare in guerra o congedare.`,
+      : `Dopo ${d.anni === 1 ? 'un anno' : 'due anni'} di marcia dal feudo di ${who(st.players[d.from])}, <b>${plural(d.n, 'soldato è tornato', 'soldati sono tornati')}</b> al fortino${d.cat ? ` con ${plural(d.cat, 'trabucco', 'trabucchi')}` : ''}${d.lost ? `; ${plural(d.lost, 'è morto', 'sono morti')} di malattia per via` : ', tutti sani'}. Di nuovo difendono il feudo e si possono mandare in guerra o congedare.`,
   };
   if (d.k === 'peaceAnswer') return d.ok
     ? { title: 'Pace accettata', from: "dal campo dell'assedio", body: `${who(st.players[d.by])} ha accettato la vostra proposta: pagati <b>${n(d.scudi)} scudi</b>, il suo esercito toglie l'assedio e torna a casa.` }
@@ -451,7 +454,7 @@ function muraPanel(g: Game, st: SpadeState): string {
     <ul class="ext-ledger">
       <li>Una cerchia nuova si costruisce in un anno: è pronta <b>alla chiusura dell'anno, dopo le battaglie</b>. Non difende dall'assalto di quest'anno.</li>
       <li>Difesa del feudo in guerra: <b>${n(defenseOf(g.player, st.soldati[me], m))}</b> (soldati, milizia dei servi e mura)${m < MURA_MAX ? `; con un'altra cerchia: ${n(defenseOf(g.player, st.soldati[me], m + 1))}` : ''}.</li>
-      <li>Ogni cerchia vale ${WALL_MEN} difensori e moltiplica la difesa: +${Math.round(WALL_BONUS * 100)}% per cerchia. Solo le catapulte del nemico la annullano: ne servono ${CATAPULTS_PER_RING} per cerchia.</li>
+      <li>Ogni cerchia vale ${WALL_MEN} difensori e moltiplica la difesa: +${Math.round(WALL_BONUS * 100)}% per cerchia. Solo i trabucchi del nemico la annullano: ne servono ${CATAPULTS_PER_RING} per cerchia.</li>
       <li>Contro Longobardi e briganti le perdite di pugna e riscatto calano del ${Math.round(Math.min(1, WALL_EVENT_SHIELD * m) * 100)}%${m < MURA_MAX ? ` (${Math.round(Math.min(1, WALL_EVENT_SHIELD * (m + 1)) * 100)}% con un'altra cerchia)` : ''}.</li>
       <li>Le mura <b>non contano</b> per il rango: sono denaro speso per difendersi.</li>
     </ul>
@@ -499,14 +502,17 @@ function aidSection(g: Game, st: SpadeState): string {
         <button data-act="ext" data-op="aidAsk">Chiedete aiuto</button>
       </div>`;
   return `<h3>Aiuto dell'alleato</h3>
-    <ul class="ext-ledger">${incoming}${sent}
+    ${incoming || sent ? `<ul class="ext-ledger">${incoming}${sent}</ul>` : ''}${ask}
+    ${informazioni(`
       <li>${scudi
         ? `${A} è un signore mercante: la sua milizia non lascia il feudo, ma può mandarvi ${AIUTO_SCUDI} scudi per ogni soldato chiesto: quest'anno fino a <b>${n(room.scudi)} scudi</b>.`
         : `${A} può arruolare per voi quest'anno fino a <b>${plural(max, 'soldato', 'soldati')}</b>, i suoi volontari, armati a sue spese. Il soldo, ${SOLDO} scudo a testa, lo pagate voi. Arrivano ${travelYears(g, ally, me) === 1 ? 'in tempo per la battaglia di fine anno' : "alla fine dell'anno prossimo, dal suo feudo lontano"}, difendono il feudo per quella battaglia e poi tornano a casa.`}</li>
       <li>L'aiuto in difesa fa parte dell'alleanza: l'alleato lo manda senza bisogno di chiedergli il permesso.</li>
-      <li>Si chiede a turno, a conti pari: chi l'ha ricevuto non può chiederlo di nuovo finché non ha reso il favore.</li>
-    </ul>${ask}`;
+      <li>Si chiede a turno, a conti pari: chi l'ha ricevuto non può chiederlo di nuovo finché non ha reso il favore.</li>`)}`;
 }
+
+/** Le spiegazioni di un'azione del pannello Esercito, chiuse finché non si aprono. */
+const informazioni = (righe: string) => `<details class="ext-info"><summary>Informazioni</summary><ul class="ext-ledger">${righe}</ul></details>`;
 
 /** Le reclute dei borghi amici: solo con i borghi in gioco. */
 function recluteSection(g: Game): string {
@@ -518,14 +524,13 @@ function recluteSection(g: Game): string {
     ? `<li>Quest'anno vi mandano reclute ${da.map(r => `<b>${r.nome}</b> (${r.animo === 'devoto' ? 'devoto' : 'riconoscente'}: fino a ${n(r.resta)})`).join(', ')}.</li>`
     : `<li class="warn">Nessun borgo vi manda reclute: vengono solo dai borghi <b>riconoscenti</b> o <b>devoti</b>, e non con la peste.</li>`;
   return `<h3>Reclute dai borghi</h3>
-    <ul class="ext-ledger">${elenco}
-      <li>Non sono braccia tolte alla città: i servi restano ai campi e alle botteghe. Ma costano ${RECLUTA_BORGO_COST} scudi a testa (${RECRUIT_COST} di armi e ${BORGHI.reclute.ingaggio} d'ingaggio), più il soldo.</li>
-      <li>Ogni figlio mandato in guerra pesa al borgo: la sua gratitudine cala, e chi ne chiede troppi lo raffredda. Un borgo riconoscente ne manda fino a ${Math.round(BORGHI.reclute.riconoscente * 100)} ogni cento anime l'anno, uno devoto fino a ${Math.round(BORGHI.reclute.devoto * 100)}.</li>
-    </ul>
     <div class="ext-form">
       <label>Chiamare <input type="number" name="borghi-n" min="1" max="${room}" value="${canPay}" inputmode="numeric"></label>
       <button data-act="ext" data-op="recruitBorghi" ${room <= 0 ? 'disabled' : ''}>Chiama dai borghi</button>
-    </div>`;
+    </div>
+    ${informazioni(`${elenco}
+      <li>Non sono braccia tolte alla città: i servi restano ai campi e alle botteghe. Ma costano ${RECLUTA_BORGO_COST} scudi a testa (${RECRUIT_COST} di armi e ${BORGHI.reclute.ingaggio} d'ingaggio), più il soldo.</li>
+      <li>Ogni figlio mandato in guerra pesa al borgo: la sua gratitudine cala, e chi ne chiede troppi lo raffredda. Un borgo riconoscente ne manda fino a ${Math.round(BORGHI.reclute.riconoscente * 100)} ogni cento anime l'anno, uno devoto fino a ${Math.round(BORGHI.reclute.devoto * 100)}.</li>`)}`;
 }
 
 function eserPanel(g: Game, st: SpadeState): string {
@@ -536,51 +541,51 @@ function eserPanel(g: Game, st: SpadeState): string {
   const milizia = !!vietato(p, 'marcia'), senzaCatapulte = !!vietato(p, 'catapulte');
   // proposta: quanti se ne possono arruolare davvero, anche con le armi da pagare (tesoro più credito)
   const canArm = Math.max(0, Math.min(room, Math.floor((p.scudi + p.credito) / RECRUIT_COST)));
-  const marching = (st.marcia ?? []).filter(m => m.owner === me).map(m => `<li>${n(m.n)} soldati${m.cat ? ` e ${plural(m.cat, 'catapulta', 'catapulte')}` : ''} di ritorno dal feudo di ${who(g.state.players[m.from])}: a casa all'inizio del ${900 + m.back}.</li>`).join('');
-  const going = campaignsBy(st, me).map(c => `<li>${n(c.n)} soldati${c.cat ? ` e ${plural(c.cat, 'catapulta', 'catapulte')}` : ''} marciano contro ${who(g.state.players[c.target])}: battaglia alla fine del ${900 + c.arrive}.</li>`).join('');
-  const sieging = siegesBy(st, me).map(x => `<li>${n(x.n)} soldati${x.cat ? ` e ${plural(x.cat, 'catapulta', 'catapulte')}` : ''} assediano ${who(g.state.players[x.target])}.</li>`).join('');
+  const marching = (st.marcia ?? []).filter(m => m.owner === me).map(m => `<li>${n(m.n)} soldati${m.cat ? ` e ${plural(m.cat, 'trabucco', 'trabucchi')}` : ''} di ritorno dal feudo di ${who(g.state.players[m.from])}: a casa all'inizio del ${900 + m.back}.</li>`).join('');
+  const going = campaignsBy(st, me).map(c => `<li>${n(c.n)} soldati${c.cat ? ` e ${plural(c.cat, 'trabucco', 'trabucchi')}` : ''} marciano contro ${who(g.state.players[c.target])}: battaglia alla fine del ${900 + c.arrive}.</li>`).join('');
+  const sieging = siegesBy(st, me).map(x => `<li>${n(x.n)} soldati${x.cat ? ` e ${plural(x.cat, 'trabucco', 'trabucchi')}` : ''} assediano ${who(g.state.players[x.target])}.</li>`).join('');
   return `${milizia ? `<p class="hint">Siete un signore mercante: i vostri soldati sono la <b>milizia cittadina</b>. Difendono il feudo dagli assalti, dalle orde e dai briganti, ma non lo lasciano mai: niente marce, assedi né saccheggi.</p>` : ''}<div class="ext-stat"><b>${n(s)}</b> soldati nel fortino${away ? `, <b>${n(away)}</b> lontani` : ''}; al massimo ${n(max)} in tutto (${Math.round(armyShare(p) * 100) === 25 ? 'un quarto' : `il ${Math.round(armyShare(p) * 100)}%`} della popolazione${milizia ? `: la milizia è più piccola di un esercito, che arriva a un quarto` : ''})</div>
-    <ul class="ext-ledger">${going}${marching}${sieging}
-      ${looms ? `<li class="warn"><b>Corre voce di guerra</b>: pochi servi vogliono imbracciare le armi, e chi si arruola ora è una leva inesperta che quest'anno in battaglia vale metà di un soldato.</li>` : ''}
-      <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.</li>
-      ${milizia ? '' : '<li>Solo i soldati nel fortino difendono il feudo e si possono congedare: chi marcia, assedia o torna resta soldato (e vuole il soldo) fino al ritorno.</li>'}
-      <li>In difesa combattono anche i servi: ogni ${Math.round(1 / MILITIA)} servi valgono un soldato (oggi ${n(Math.floor(Math.max(0, p.servi) * MILITIA))}).</li>
-      <li>Ogni soldato è un servo tolto al lavoro: rende meno gabelle e mercati.</li>
-      <li>Armi: ${RECRUIT_COST} scudi a soldato; soldo: ${SOLDO} scudo a soldato a fine anno, anche a chi è lontano${s + away ? ` (quest'anno ${n((s + away) * SOLDO)})` : ''}.</li>
-    </ul>
+    ${going || marching || sieging || looms ? `<ul class="ext-ledger">${going}${marching}${sieging}
+      ${looms ? `<li class="warn"><b>Corre voce di guerra</b>: pochi servi vogliono imbracciare le armi, e chi si arruola ora è una leva inesperta che quest'anno in battaglia vale metà di un soldato.</li>` : ''}</ul>` : ''}
+    <h3>Arruolare</h3>
     <div class="ext-form with-art">${soldiersArt}
       <label>Arruolare <input type="number" name="recruit-n" min="1" max="${room}" value="${canArm}" inputmode="numeric"></label>
       <button data-act="ext" data-op="recruit" ${room <= 0 ? 'disabled' : ''}>Arruola</button>
       <label>Congedare <input type="number" name="disband-n" min="1" max="${s}" value="${s}" inputmode="numeric"></label>
       <button data-act="ext" data-op="disband" ${s === 0 ? 'disabled' : ''}>Congeda</button>
-    </div>${recluteSection(g)}${repressSection(g, st)}${aidSection(g, st)}${senzaCatapulte ? '' : `
-    <h3>Catapulte</h3>
-    <div class="ext-stat"><b>${n(cat)}</b> catapulte nel fortino${catAway ? `, <b>${n(catAway)}</b> lontane` : ''}</div>
-    <ul class="ext-ledger">
-      <li>Vanno in guerra con i soldati: ogni ${CATAPULTS_PER_RING} catapulte aprono una breccia in una cerchia di mura nemica. Senza, le mura danno al difensore un grande vantaggio.</li>
-      <li>Nell'assedio per la distruzione, ogni assalto vinto con almeno ${CATAPULTS_PER_RING} catapulte abbatte una cerchia.</li>
-      <li>Le catapulte in più di quelle che servono per le mura colpiscono le case: per ogni ${CATAPULTS_PER_RING} in più muore fino al ${Math.round(BOMBARD_KILL * 100)}% dei servi, vinca o perda l'assalto.</li>
-      <li>Costano ${n(CATAPULT_COST)} scudi l'una e ${CATAPULT_UPKEEP} scudi l'anno di manutenzione; in una sconfitta se ne perdono molte. Al più ${CATAPULT_MAX}.</li>
-    </ul>
-    <div class="ext-form with-art">${catapultArt}
+    </div>
+    ${informazioni(`
+      <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.</li>
+      ${milizia ? '' : '<li>Solo i soldati nel fortino difendono il feudo e si possono congedare: chi marcia, assedia o torna resta soldato (e vuole il soldo) fino al ritorno.</li>'}
+      <li>In difesa combattono anche i servi: ogni ${Math.round(1 / MILITIA)} servi valgono un soldato (oggi ${n(Math.floor(Math.max(0, p.servi) * MILITIA))}).</li>
+      <li>Ogni soldato è un servo tolto al lavoro: rende meno gabelle e mercati.</li>
+      <li>Armi: ${RECRUIT_COST} scudi a soldato; soldo: ${SOLDO} scudo a soldato a fine anno, anche a chi è lontano${s + away ? ` (quest'anno ${n((s + away) * SOLDO)})` : ''}.</li>`)}
+    ${recluteSection(g)}${senzaCatapulte ? '' : `
+    <h3>Trabucchi</h3>
+    <div class="ext-stat"><b>${n(cat)}</b> trabucchi nel fortino${catAway ? `, <b>${n(catAway)}</b> lontani` : ''}</div>
+    <div class="ext-form with-art">${trebuchetArt}
       <label>Costruire <input type="number" name="catapult-n" min="1" max="${Math.max(0, catRoom)}" value="${Math.max(0, Math.min(CATAPULTS_PER_RING, catRoom))}" inputmode="numeric"></label>
-      <button data-act="ext" data-op="catapults" ${catRoom <= 0 ? 'disabled' : ''}>Costruisci (${n(CATAPULT_COST)} scudi l'una)</button>
-    </div>`}`;
+      <button data-act="ext" data-op="catapults" ${catRoom <= 0 ? 'disabled' : ''}>Costruisci (${n(CATAPULT_COST)} scudi l'uno)</button>
+    </div>
+    ${informazioni(`
+      <li>Vanno in guerra con i soldati: ogni ${CATAPULTS_PER_RING} trabucchi aprono una breccia in una cerchia di mura nemica. Senza, le mura danno al difensore un grande vantaggio.</li>
+      <li>Nell'assedio per la distruzione, ogni assalto vinto con almeno ${CATAPULTS_PER_RING} trabucchi abbatte una cerchia.</li>
+      <li>I trabucchi in più di quelli che servono per le mura colpiscono le case: per ogni ${CATAPULTS_PER_RING} in più muore fino al ${Math.round(BOMBARD_KILL * 100)}% dei servi, vinca o perda l'assalto.</li>
+      <li>Costano ${n(CATAPULT_COST)} scudi l'uno e ${CATAPULT_UPKEEP} scudi l'anno di manutenzione; in una sconfitta se ne perdono molti. Al più ${CATAPULT_MAX}.</li>`)}`}${repressSection(g, st)}${aidSection(g, st)}`;
 }
 
 /** L'ordine ai soldati del fortino contro le rivolte del popolo. */
 function repressSection(g: Game, st: SpadeState): string {
   const me = g.state.current, p = g.player, need = repressNeed(p), s = st.soldati[me], on = reprime(st, me);
   return `<h3>Contro le rivolte</h3>
-    <ul class="ext-ledger">
-      <li>Se il popolo si rivolta, i soldati del fortino possono reprimerlo: con <b>${n(need)}</b> soldati (uno ogni ${Math.round(1 / REPRESS_SHARE)} servi) la rivolta si spegne del tutto, con meno solo in parte. Il grano e il tesoro restano nei vostri forzieri, e negli scontri cadono la metà dei servi che morirebbero senza soldati.</li>
-      <li>Ma il popolo bastonato non dimentica: l'umore cala di ${REPRESS_UMORE} punti, e un popolo più scontento si rivolta più spesso.</li>
-      <li>Oggi ${s >= need ? `i vostri <b>${n(s)}</b> soldati bastano` : s > 0 ? `i vostri <b>${n(s)}</b> soldati spegnerebbero il ${Math.round((s / need) * 100)}% della rivolta` : 'non avete soldati nel fortino'}.</li>
-    </ul>
     <div class="btns">
       <button data-act="ext" data-op="repress" data-on="1" ${on ? 'class="primary" aria-pressed="true"' : 'aria-pressed="false"'}>Reprimere le rivolte</button>
       <button data-act="ext" data-op="repress" data-on="0" ${on ? 'aria-pressed="false"' : 'class="primary" aria-pressed="true"'}>Lasciar fare</button>
-    </div>`;
+    </div>
+    ${informazioni(`
+      <li>Se il popolo si rivolta, i soldati del fortino possono reprimerlo: con <b>${n(need)}</b> soldati (uno ogni ${Math.round(1 / REPRESS_SHARE)} servi) la rivolta si spegne del tutto, con meno solo in parte. Il grano e il tesoro restano nei vostri forzieri, e negli scontri cadono la metà dei servi che morirebbero senza soldati.</li>
+      <li>Ma il popolo bastonato non dimentica: l'umore cala di ${REPRESS_UMORE} punti, e un popolo più scontento si rivolta più spesso.</li>
+      <li>Oggi ${s >= need ? `i vostri <b>${n(s)}</b> soldati bastano` : s > 0 ? `i vostri <b>${n(s)}</b> soldati spegnerebbero il ${Math.round((s / need) * 100)}% della rivolta` : 'non avete soldati nel fortino'}.</li>`)}`;
 }
 
 /** Attacco comune: l'alleato marcia contro questo feudo; si arriva insieme se la distanza lo consente. */
@@ -611,7 +616,7 @@ function guerraPanel(g: Game, st: SpadeState): string {
     const goingText = going.map(c => `<small>${n(c.n)} vostri soldati in marcia: battaglia alla fine del ${900 + c.arrive}</small><br>`).join('') + jointNote(g, st, i);
     // senza spia si vedono solo le mura e la milizia dei servi: l'esercito resta segreto
     const known = knownSoldiers(g, me, i);
-    const breach = st.mura[i] && cat ? `<br><small>con ${Math.min(cat, st.mura[i] * CATAPULTS_PER_RING)} catapulte: ${known === null ? 'almeno ' : ''}${n(defenseOf(d, known ?? 0, st.mura[i], cat))}</small>` : '';
+    const breach = st.mura[i] && cat ? `<br><small>con ${Math.min(cat, st.mura[i] * CATAPULTS_PER_RING)} trabucchi: ${known === null ? 'almeno ' : ''}${n(defenseOf(d, known ?? 0, st.mura[i], cat))}</small>` : '';
     const defense = known === null
       ? `almeno ${n(defenseOf(d, 0, st.mura[i]))}<br><small>soldati: ?, ${st.mura[i]} mura</small>${breach}`
       : `${n(defenseOf(d, known, st.mura[i]))}<br><small>${n(known)} soldati, ${st.mura[i]} mura</small>${breach}`;
@@ -635,16 +640,16 @@ function guerraPanel(g: Game, st: SpadeState): string {
   const form = done
     ? '<p class="hint">Quest\'anno avete già mosso guerra.</p>'
     : `${away ? `<p class="hint">Altri ${n(away)} soldati sono lontani, in marcia o all'assedio: non si possono mandare.</p>` : ''}<div class="ext-form"><label>Soldati da mandare <input type="number" name="war-sent" min="0" max="${s}" value="${s}" inputmode="numeric"></label>
-        <label>Catapulte <input type="number" name="war-cat" min="0" max="${cat}" value="${cat}" inputmode="numeric"></label>
+        <label>Trabucchi <input type="number" name="war-cat" min="0" max="${cat}" value="${cat}" inputmode="numeric"></label>
         ${merc ? `<label>Mercenari <input type="number" name="war-merc" min="0" max="${merc}" value="${merc}" inputmode="numeric"></label>` : ''}</div>
       ${merc ? `<p class="hint">I mercenari combattono la prima battaglia e poi se ne vanno; quelli che non partono restano a difendere il fortino.</p>` : ''}`;
   const formRest = done ? '' : `
       <ul class="ext-ledger">
         <li><b>Il bottino</b>: chi vince porta via fino a ${LOOT_SCUDI} scudi e ${LOOT_GRANO} misure di grano per soldato rimasto in piedi; poi l'esercito torna a casa.</li>
-        <li><b>La distruzione</b> si decide sotto le mura. ${g.state.options.battaglieAnimate ? 'Sul campo di battaglia la decidete voi: date fuoco alla città, e la guerra è per distruggerla' : `Senza le battaglie animate la decide il capitano: se il vostro esercito vale almeno ${String(CAPITANO_FORZA).replace('.', ',')} volte la difesa che trova, mette a ferro e fuoco il feudo; se no prende il bottino e torna`}. Se vincete, l'esercito resta ad assediare e torna all'assalto all'inizio di ogni vostro anno. Ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con almeno ${CATAPULTS_PER_RING} catapulte, abbatte una cerchia. Il feudo cade dopo ${needRule}, o quando gli restano meno di ${FALL_SERVI} servi: prendete terre, tesoro e metà dei servi, e il suo signore esce dalla partita. Potete togliere l'assedio quando volete; l'assediato può proporvi la pace a ${PEACE_PER_SOLDIER} scudi per soldato assediante, e siete voi a decidere se accettarla.${early ? ` <b>Non prima dell'anno ${900 + DESTROY_FROM_Q}</b>: nei primi ${DESTROY_FROM_Q} anni ogni signore ha tempo per fortificarsi.` : ''}</li>
+        <li><b>La distruzione</b> si decide sotto le mura. ${g.state.options.battaglieAnimate ? 'Sul campo di battaglia la decidete voi: date fuoco alla città, e la guerra è per distruggerla' : `Senza le battaglie animate la decide il capitano: se il vostro esercito vale almeno ${String(CAPITANO_FORZA).replace('.', ',')} volte la difesa che trova, mette a ferro e fuoco il feudo; se no prende il bottino e torna`}. Se vincete, l'esercito resta ad assediare e torna all'assalto all'inizio di ogni vostro anno. Ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con almeno ${CATAPULTS_PER_RING} trabucchi, abbatte una cerchia. Il feudo cade dopo ${needRule}, o quando gli restano meno di ${FALL_SERVI} servi: prendete terre, tesoro e metà dei servi, e il suo signore esce dalla partita. Potete togliere l'assedio quando volete; l'assediato può proporvi la pace a ${PEACE_PER_SOLDIER} scudi per soldato assediante, e siete voi a decidere se accettarla.${early ? ` <b>Non prima dell'anno ${900 + DESTROY_FROM_Q}</b>: nei primi ${DESTROY_FROM_Q} anni ogni signore ha tempo per fortificarsi.` : ''}</li>
       </ul>
       <p class="hint"><b>Le battaglie si combattono alla chiusura dell'anno</b>, quando tutti i signori hanno giocato: l'esercito parte a fine turno, e contro un confinante combatte alla fine dell'anno prossimo, contro un feudo lontano alla fine di quello dopo. Fino ad allora il nemico può arruolare e alzare mura, e se ha torri di guardia vi vedrà arrivare.</p>
-      <p class="hint">Avete ${n(s)} soldati e ${plural(cat, 'catapulta', 'catapulte')}${s + merc < WAR_MIN ? ` (servono almeno ${WAR_MIN} soldati: arruolateli nell'esercito)` : ''}. La campagna costa ${CAMPAIGN_COST} scudo a soldato. Al ritorno i soldati restano in marcia e non difendono il feudo: un anno da un confinante, due da un feudo lontano, e la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno di viaggio. In battaglia la forza dei due campi varia del 30% in più o in meno: per stare tranquilli mandate una volta e mezza la difesa nemica.</p>`;
+      <p class="hint">Avete ${n(s)} soldati e ${plural(cat, 'trabucco', 'trabucchi')}${s + merc < WAR_MIN ? ` (servono almeno ${WAR_MIN} soldati: arruolateli nell'esercito)` : ''}. La campagna costa ${CAMPAIGN_COST} scudo a soldato. Al ritorno i soldati restano in marcia e non difendono il feudo: un anno da un confinante, due da un feudo lontano, e la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno di viaggio. In battaglia la forza dei due campi varia del 30% in più o in meno: per stare tranquilli mandate una volta e mezza la difesa nemica.</p>`;
   const spyBox = spy
     ? `<p class="spy on">La vostra spia è oltre confine fino all'anno ${900 + spyUntil(st, me)}: conoscete gli eserciti di tutti i signori.</p>`
     : `<div class="spy"><p>Gli eserciti dei vicini sono segreti: vedete solo le mura e la milizia dei servi (e la guarnigione dei feudi che assediate). Una spia li rivela per ${SPY_YEARS} anni.</p>
@@ -664,10 +669,10 @@ function assedioPanel(g: Game, st: SpadeState): string {
     const peace = block
       ? `<p class="hint">Pace: ${block}${x.offerta ? ` (${n(x.offerta.price)} scudi, che pagherete solo se accetta)` : ''}.</p>`
       : `<div class="btns"><button data-act="ext" data-op="peace" data-target="${x.owner}" ${p.scudi + p.credito < price ? 'disabled' : ''}>Proponete la pace (${n(price)} scudi)</button></div>`;
-    return `<li><b>${who(ps[x.owner])}</b> vi assedia con ${n(x.n)} soldati${x.cat ? ` e ${plural(x.cat, 'catapulta', 'catapulte')}` : ''}: ha vinto ${x.wins} assalti: il feudo cade al ${Math.max(x.wins + 1, siegeNeed(g, me))}° se non cambia nulla. La vostra difesa contro di lui: <b>${n(def)}</b>.
+    return `<li><b>${who(ps[x.owner])}</b> vi assedia con ${n(x.n)} soldati${x.cat ? ` e ${plural(x.cat, 'trabucco', 'trabucchi')}` : ''}: ha vinto ${x.wins} assalti: il feudo cade al ${Math.max(x.wins + 1, siegeNeed(g, me))}° se non cambia nulla. La vostra difesa contro di lui: <b>${n(def)}</b>.
       ${peace}</li>`;
   }).join('');
-  return `<p>Un esercito nemico è accampato sotto le vostre mura e tornerà all'assalto all'inizio del suo anno. A ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con le catapulte, abbatte una cerchia. Il feudo cade dopo ${needRule}, e uscite dalla partita.</p>
+  return `<p>Un esercito nemico è accampato sotto le vostre mura e tornerà all'assalto all'inizio del suo anno. A ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con i trabucchi, abbatte una cerchia. Il feudo cade dopo ${needRule}, e uscite dalla partita.</p>
     <ul class="ext-ledger">${rows}</ul>
     <p class="hint">Per resistere: arruolate soldati e alzate le mura nel menu Guerra, dopo i dispendimenti. Oppure proponete la pace: se l'assediante accetta prende gli scudi e torna a casa, se rifiuta l'assedio continua (e potrete riprovare l'anno prossimo).</p>`;
 }
@@ -712,7 +717,7 @@ function pacePanel(g: Game, st: SpadeState): string {
       <label>Dono in scudi <input type="number" name="treaty-gift" min="0" max="${Math.max(0, Math.floor(p.scudi))}" step="50" value="0" inputmode="numeric"></label>
     </div>
     <ul class="ext-ledger">
-      <li>Un trattato dura da ${TRATTATO_MIN} a ${TRATTATO_MAX} anni, compreso quello in cui si firma: finché dura nessuno dei due può muovere guerra all'altro, e gli eserciti già in marcia fra i due tornano indietro. È il tempo per arruolare, alzare mura e costruire catapulte senza temere quel vicino.</li>
+      <li>Un trattato dura da ${TRATTATO_MIN} a ${TRATTATO_MAX} anni, compreso quello in cui si firma: finché dura nessuno dei due può muovere guerra all'altro, e gli eserciti già in marcia fra i due tornano indietro. È il tempo per arruolare, alzare mura e costruire trabucchi senza temere quel vicino.</li>
       <li>Il dono esce subito dalle casse (solo denaro che avete, non a credito) e passa all'altro signore se accetta; se rifiuta, o non risponde entro il vostro prossimo turno, torna a voi.</li>
       <li><b>Conto delle offese</b>: la pace si fa volentieri a conti pari, quando nessuno ha assalito l'altro o il colpo è stato reso. Chi è stato assalito senza rendere il colpo cerca vendetta: accetterà solo un dono che ripari il bottino perduto (almeno ${n(RIPARAZIONE_MIN)} scudi per offesa).</li>
       <li>Chi vi muove guerra respinge la pace che gli avevate proposto. Con un feudo che assediate, o che vi assedia, la pace si tratta al campo dell'assedio.</li>
@@ -753,7 +758,7 @@ export const view: ExpansionView = {
   miniature,
   summary: [
     `Esercito: arruolate soldati togliendoli ai servi; costano armi, soldo e lavoro. Contro le orde delle fazioni un soldato vale ${SOLDIER_VS_HORDE} nemici, sei volte un servo.`,
-    `Catapulte: ${CATAPULTS_PER_RING} catapulte aprono una breccia in una cerchia di mura nemica; senza, le mura danno al difensore un grande vantaggio (+${Math.round(WALL_BONUS * 100)}% di difesa per cerchia). Costano ${CATAPULT_COST} scudi l'una.`,
+    `Trabucchi: ${CATAPULTS_PER_RING} trabucchi aprono una breccia in una cerchia di mura nemica; senza, le mura danno al difensore un grande vantaggio (+${Math.round(WALL_BONUS * 100)}% di difesa per cerchia). Costano ${CATAPULT_COST} scudi l'uno.`,
     `Guerra: le battaglie si combattono alla chiusura dell'anno, quando tutti hanno giocato; l'esercito parte a fine turno e combatte alla fine dell'anno seguente contro un confinante, un anno più tardi contro un feudo lontano. ` +
     `Una volta l'anno potete assalire un feudo, per le risorse (saccheggio e ritorno) o per la distruzione (l'esercito resta ad assediare finché il feudo cade, e il suo signore esce dalla partita; non prima dell'anno ${900 + DESTROY_FROM_Q}). Ci si può sempre ritirare; l'assediato può proporre la pace, e l'assediante decide se accettarla. I soldati che tornano restano in marcia: un anno di ritorno dai confinanti, due dai feudi lontani, e intanto il feudo resta sguarnito. Per via la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno.`,
     `Usura: il feudo minacciato da un esercito o assediato paga agli usurai il ${USURA_MINACCIA}% in più, chi ha l'esercito in campo il ${USURA_CAMPAGNA}% in più; il feudo in pace il ${-USURA_PACE}% in meno.`,
@@ -777,7 +782,7 @@ export const view: ExpansionView = {
     return ([
       { panel: 'mura', title: 'Mura', sub: `${st.mura[me]} di ${MURA_MAX} cerchie`, art: art.mura },
       { panel: 'torri', title: 'Torri di guardia', sub: towerAlerts(g, me, 'guerra').length ? 'nemici in vista!' : `livello ${torriOf(st, me)} di ${TORRI_MAX}`, art: art.torri },
-      { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} catapulte` : ''}`, art: art.esercito },
+      { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} trabucchi` : ''}`, art: art.esercito },
       { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 },
       ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito }] : []),
       { panel: 'pace', title: vedeProtezione(g) ? 'Trattati e protezione' : 'Trattati e alleanze', sub: protezioneDi(st, me) ? `protetto da ${esc(g.state.players[protezioneDi(st, me)!.p].name)}` : allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 },
@@ -846,7 +851,7 @@ export const view: ExpansionView = {
     const spy = hasSpy(g, me) ? `<br>Spia fino al ${900 + spyUntil(st, me)}` : '';
     const away = awayOf(st, me);
     const sieged = siegesOn(st, me).length ? '<br><b class="warn">Sotto assedio!</b>' : '';
-    return `<p class="exp-aside">Mura ${st.mura[me]} · Soldati ${n(st.soldati[me])}${away ? ` (+${n(away)} lontani)` : ''}${catapultsOf(st, me) ? ` · Catapulte ${catapultsOf(st, me)}` : ''}${torriOf(st, me) ? ` · Torri ${torriOf(st, me)}` : ''}${sieged}<br>Briganti: ${band}${spy}${mercsOf(g, st, me) ? `<br>Mercenari ${n(mercsOf(g, st, me))}` : ''}</p>${protAside(g)}${cardsAside(g)}`;
+    return `<p class="exp-aside">Mura ${st.mura[me]} · Soldati ${n(st.soldati[me])}${away ? ` (+${n(away)} lontani)` : ''}${catapultsOf(st, me) ? ` · Trabucchi ${catapultsOf(st, me)}` : ''}${torriOf(st, me) ? ` · Torri ${torriOf(st, me)}` : ''}${sieged}<br>Briganti: ${band}${spy}${mercsOf(g, st, me) ? `<br>Mercenari ${n(mercsOf(g, st, me))}` : ''}</p>${protAside(g)}${cardsAside(g)}`;
   },
 
   cost(g, op, data, field) {
@@ -929,7 +934,7 @@ export const view: ExpansionView = {
     const d = ps[s.target], def = defenseOf(d, st.soldati[s.target], st.mura[s.target], s.cat);
     return {
       title: 'Ambasceria di pace',
-      body: `${h(p)}, un messo di ${who(d)} è giunto al nostro campo. Vi offre <b>${n(s.offerta!.price)} scudi</b> perché togliate l'assedio. Avete ${n(s.n)} soldati${s.cat ? ` e ${plural(s.cat, 'catapulta', 'catapulte')}` : ''} e ${s.wins} vittorie su ${Math.max(s.wins + 1, siegeNeed(g, s.target))}; la sua difesa conta ${n(def)} uomini. Se accettate, l'esercito torna a casa con gli scudi; se rifiutate, l'assedio continua.`,
+      body: `${h(p)}, un messo di ${who(d)} è giunto al nostro campo. Vi offre <b>${n(s.offerta!.price)} scudi</b> perché togliate l'assedio. Avete ${n(s.n)} soldati${s.cat ? ` e ${plural(s.cat, 'trabucco', 'trabucchi')}` : ''} e ${s.wins} vittorie su ${Math.max(s.wins + 1, siegeNeed(g, s.target))}; la sua difesa conta ${n(def)} uomini. Se accettate, l'esercito torna a casa con gli scudi; se rifiutate, l'assedio continua.`,
       options: [
         { label: `Accetto la pace (${n(s.offerta!.price)} scudi)`, op: 'peaceAccept', target: s.target },
         { label: "Continuo l'assedio", op: 'peaceReject', target: s.target, primary: true },
@@ -944,7 +949,7 @@ export const view: ExpansionView = {
       { ico: barIcons.mura, value: `${st.mura[me]}/${MURA_MAX}`, label: muraNuoveOf(st, me) ? `cerchie di mura, +${muraNuoveOf(st, me)} in costruzione` : 'cerchie di mura' },
       { ico: barIcons.soldati, value: n(st.soldati[me]), label: away ? `soldati, +${n(away)} lontani` : 'soldati' },
       { ico: barIcons.torri, value: `${torriOf(st, me)}/${TORRI_MAX}`, label: 'torri di guardia' },
-      { ico: barIcons.catapulte, value: n(cat), label: catAway ? `catapulte, +${n(catAway)} lontane` : 'catapulte' },
+      { ico: barIcons.catapulte, value: n(cat), label: catAway ? `trabucchi, +${n(catAway)} lontani` : 'trabucchi' },
     ];
   },
 
@@ -1073,9 +1078,9 @@ export const view: ExpansionView = {
         const k = field('catapult-n');
         const r = buildCatapults(g, k);
         return {
-          say: reaction(r, `I carpentieri hanno montato ${plural(k, 'catapulta', 'catapulte')}, ${h(p)}. Nessuna mura ci fermerà.`, p),
+          say: reaction(r, `I carpentieri hanno montato ${plural(k, 'trabucco', 'trabucchi')}, ${h(p)}. Nessuna mura ci fermerà.`, p),
           suono: r.ok ? 'colpi' : undefined,
-          notice: r.ok ? { title: 'Ordine ai carpentieri', body: `I carpentieri hanno costruito ${plural(k, 'catapulta', 'catapulte')} per ${n(k * CATAPULT_COST)} scudi. Nel fortino ce ne sono ora <b>${n(catapultsOf(st, me))}</b>. ${treasury(p)}` } : undefined,
+          notice: r.ok ? { title: 'Ordine ai carpentieri', body: `I carpentieri hanno costruito ${plural(k, 'trabucco', 'trabucchi')} per ${n(k * CATAPULT_COST)} scudi. Nel fortino ce ne sono ora <b>${n(catapultsOf(st, me))}</b>. ${treasury(p)}` } : undefined,
         };
       }
       case 'lift': {
@@ -1290,9 +1295,9 @@ export const view: ExpansionView = {
           const { ally, ...solo } = d;
           return (view.chronicle!({ ...f, data: solo }, players) ?? '').replace(P(d.attacker), `${P(d.attacker)} e del suo alleato ${P(ally)}`);
         }
-        if ((d.round ?? 1) > 1) return d.held ? `Resistette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.bombard ? `, ma le catapulte gli uccisero ${n(d.bombard)} servi` : ''}.` : `Cedette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.rings ? ', che gli abbatté una cerchia di mura' : ''}.`;
+        if ((d.round ?? 1) > 1) return d.held ? `Resistette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.bombard ? `, ma i trabucchi gli uccisero ${n(d.bombard)} servi` : ''}.` : `Cedette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.rings ? ', che gli abbatté una cerchia di mura' : ''}.`;
         return d.held
-        ? `Resistette all'assalto di ${P(d.attacker)}${d.bombard ? `, ma le catapulte gli uccisero ${n(d.bombard)} servi` : ''}.`
+        ? `Resistette all'assalto di ${P(d.attacker)}${d.bombard ? `, ma i trabucchi gli uccisero ${n(d.bombard)} servi` : ''}.`
         : `Fu sconfitto da ${P(d.attacker)}${d.acri ? `, che gli tolse ${n(d.acri)} acri` : d.scudi || d.grano ? `, che ne saccheggiò le casse e i granai` : ''}.`;
       case 'brigandsMove': return `Spinse i briganti verso il feudo di ${P(d.target)}.`;
       case 'repressa': return d.quota >= 100 ? 'Mandò i soldati contro il popolo in rivolta e soffocò la sommossa nel sangue.' : 'Mandò i soldati contro il popolo in rivolta, ma erano troppo pochi per fermarlo del tutto.';
@@ -1301,7 +1306,7 @@ export const view: ExpansionView = {
       case 'brigandsDriven': return d.win ? 'Con i suoi soldati scacciò i briganti dal feudo.' : `Provò a scacciare i briganti, ma fu respinto e perse ${n(d.lost)} uomini.`;
       case 'brigandsPaid': return `Pagò ${n(d.amount)} scudi ai briganti perché se ne andassero.`;
       case 'army': return 'Tenne un esercito sotto le armi e ne pagò il soldo.';
-      case 'catapults': return 'Fece costruire macchine d\'assedio.';
+      case 'catapults': return 'Fece costruire trabucchi.';
       case 'reinforce': return `Mandò rinforzi all'assedio di ${P(d.target)}.`;
       case 'march': return `Mise in marcia l'esercito contro ${P(d.target)}${d.goal ? ', per distruggerlo' : ''}.`;
       case 'pesteRitorno': return `Il suo esercito trovò la peste a ${P(d.target)} e tornò indietro: ${n(d.lost)} uomini morirono per strada.`;

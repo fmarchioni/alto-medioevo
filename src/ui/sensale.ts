@@ -89,8 +89,6 @@ export function renderSensaleOffer(g: Game, say?: string): string {
     <div class="btns"><button data-act="hireSensale" ${p.scudi + p.credito < cost ? 'disabled' : ''}>Assoldate ${info.name} (${n(cost)} scudi)</button></div></div>`;
 }
 
-const aliquote = (r: Rates) => `bevere <b>${r.bevere}%</b>, macina <b>${r.macina}%</b>, commerzio <b>${r.commerzio}%</b>`;
-
 const stesse = (a: Rates, b: Rates) => a.bevere === b.bevere && a.macina === b.macina && a.commerzio === b.commerzio;
 /** Il giudizio lo dà il consigliere di corte, che non sa che cosa è successo durante l'anno. */
 const daPalazzo = (g: Game) => !!g.state.sensale?.[g.state.current]?.palazzo;
@@ -120,16 +118,16 @@ export function consiglioLine(g: Game): string {
   const c = sensaleConsiglio(g), h = honorific(g.player);
   if (!c) return `Muovete pure i cursori, ${h}: accanto a ogni gabella vi dico cosa ne pensa la piazza.`;
   const chi = c.popolo && c.mercanti ? 'la gente e i mercanti sono scontenti' : c.popolo ? 'la gente è scontenta' : c.mercanti ? 'i mercanti sono scontenti' : '';
-  let t = daPalazzo(g)
-    ? `Dalle carte di palazzo, ${h}, so come stavano popolo e mercanti all'inizio dell'anno${chi ? `, e ${chi}` : ''}. Per lasciarli come sono: ${aliquote(c.mantenere)}.`
-    : `Dalle voci che corrono nel reame, ${h}${chi ? `, ${chi}` : ''}. Per lasciarli come sono: ${aliquote(c.mantenere)}.`;
-  if (!stesse(c.ideali, c.mantenere)) t += ` Per una rendita più alta, senza scontentarli: ${aliquote(c.ideali)}.`;
-  if (c.rapide && !stesse(c.rapide, c.mantenere)) t += ` Per migliorare il loro umore: ${aliquote(c.rapide)}.`;
-  t += daPalazzo(g)
-    ? " Ma di quel che è successo quest'anno sapete più voi che io: se è stato un anno generoso potete osare qualcosa di più, se è stato magro tenetevi più bassi."
-    : ' Accanto a ogni gabella vi dico se è bassa, equa o iniqua.';
-  return t;
+  const t = daPalazzo(g)
+    ? `Dalle carte di palazzo, ${h}, so come stavano popolo e mercanti all'inizio dell'anno${chi ? `, e ${chi}` : ''}.`
+    : `Dalle voci che corrono nel reame, ${h}${chi ? `, ${chi}` : ''}.`;
+  // le aliquote stanno nei pulsanti qui sotto (consigliButtons): qui solo la domanda, con le scelte che ci sono
+  const scelte = consigliGabelle(g).map(x => SCELTA[x.which]);
+  return scelte.length > 1 ? `${t} Volete ${scelte.slice(0, -1).join(', ')} o ${scelte[scelte.length - 1]}?` : t;
 }
+
+/** Come il consigliere dice le scelte dei pulsanti. */
+const SCELTA: Record<Consiglio1['which'], string> = { mantenere: 'lasciarli come sono', ideali: 'spillare qualche scudo in più', rapide: "migliorare il loro umore" };
 
 /** Frase del sensale appena assoldato. */
 export const hiredLine = (g: Game) => `Affare fatto, ${honorific(g.player)}. ${consiglioLine(g)}`;

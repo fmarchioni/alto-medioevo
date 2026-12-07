@@ -16,6 +16,7 @@
 import { PRICE_BAND } from './annate';
 import { pesoProfughi, pesteCitta } from './borghi';
 import { INT } from './economy';
+import { sorteMite } from './mite';
 import { fattoKey, inPausa } from './ricorrenza';
 import { grainPrices } from './gabelle';
 import { ACRI_PER_ACQUISTO, COSTS, MAX_ACRI, roomFor } from './investments';
@@ -42,6 +43,9 @@ export const FATTO_OPTIONS: Partial<Record<FattoId, readonly string[]>> = {
   ciambellano: ['processare', 'occhio'],
   visitaRe: ['sontuosa', 'modesta'],
 };
+
+/** Fatti solo avversi, o con una scelta fra due mali: con l'inizio mite non arrivano nei primi anni. */
+export const FATTI_AVVERSI: readonly FattoId[] = ['incendio', 'cavallette', 'mulinoGuasto', 'muffa', 'decima'];
 
 /** Effetti che durano alcuni anni. */
 export type EffettoKind = 'mulino' | 'reliquia' | 'ciambellano' | 'sdegno' | 'mulinoGuasto' | 'decima';
@@ -137,7 +141,8 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   // il re d'Italia (Dinastia) non riceve la visita del re: il re è lui. Con la peste in città le porte sono chiuse: non entrano il re,
   // i pellegrini del santo e il mastro del mulino nuovo
   const chiuse = pesteCitta(ps[who], st.q);
-  const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'));
+  const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'))
+    || (sorteMite(st.options, st.q) && FATTI_AVVERSI.includes(id));
   // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
   const borghi = who === st.current ? st.scalars.borghi : undefined;
   const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(ps[who], borghi, st.q) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));

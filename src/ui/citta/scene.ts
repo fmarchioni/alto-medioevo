@@ -7,6 +7,7 @@
  * (effects.ts) quando la sua chiave cambia.
  */
 import { pesteCitta } from '../../domain/borghi';
+import { hasEffetto } from '../../domain/fatti';
 import type { FactionId } from '../../domain/fazioni';
 import type { EventOutcome, GameState } from '../../domain/types';
 import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/rules';
@@ -15,6 +16,8 @@ import { BANK_X, C, RING_1, RING_2, ROAD_X, ROAD_Y, type CityModel } from './lay
 import { stagioneOf } from './stato';
 import { edgeOf, tilesOf, type Mode, type Pt, type Vita } from './walkers';
 import { subExt } from '../../domain/vocazioni';
+import { schieraGuerra } from '../../battaglia/sim';
+import { graficaAoe } from './atlanti';
 
 /** Luoghi della città a cui un copione può riferirsi; `placeOf` li traduce in tessere sulla pianta del momento. */
 export type Luogo = 'nord' | 'ovest' | 'sud' | 'riva' | 'bosco' | 'palazzo' | 'piazza' | 'soglia-nord' | 'soglia-ovest' | 'soglia-sud' | 'soglia-est'
@@ -22,7 +25,13 @@ export type Luogo = 'nord' | 'ovest' | 'sud' | 'riva' | 'bosco' | 'palazzo' | 'p
   /** sulla strada del nord, appena fuori dalle mura esterne (le soglie stanno fra le due cerchie) */
   | 'fuori-nord'
   /** la macchia dove si nascondono i briganti: oltre le mura, a nord-est della strada */
-  | 'macchia';
+  | 'macchia'
+  /** la caserma di Spade e castelli (senza: il palazzo) */
+  | 'caserma'
+  /** il lazzaretto fuori dalle mura, se c'è (senza: la strada del sud, dove si portano i morti) */
+  | 'lazzaretto'
+  /** la strada che esce dalla città più vicina alla caserma (nord, ovest o sud): da lì parte l'esercito */
+  | 'uscita-caserma';
 
 export interface Gruppo {
   sprite: string;
@@ -83,7 +92,7 @@ const fazione = (f: FactionId, n = 5): Copione => {
 const EVENTI: Record<number, Copione> = {
   1: { nemici: true, gruppi: [g('longobardo', 4, 'nord', 'soglia-nord')] },
   2: { gruppi: [g('saraceno', 3, 'nord', 'palazzo', 1.8), g('mercante-asino', 1, 'nord', 'palazzo', 1.8, 'arriva', { attesa: 2.5 })], monete: { dove: 'palazzo' } },
-  3: { tinta: 'peste', folla: 0.2, croci: true, gruppi: [g('portatore', 1, 'piazza', 'sud', 0.7, 'va')] },
+  3: { tinta: 'peste', folla: 0.2, croci: true, gruppi: [g('portatore', 1, 'piazza', 'lazzaretto', 0.7, 'va')] },
   4: { gruppi: [g('cavaliere', 1, 'nord', 'palazzo', 1.9), g('soldato', 5, 'nord', 'palazzo', 1.9, 'arriva', { attesa: 1 }), g('carretto', 1, 'nord', 'palazzo', 1.9, 'arriva', { attesa: 5 })], monete: { dove: 'palazzo' } },
   5: { alluvione: true, folla: 0.6 },
   6: { polvere: 'piazza', monete: { dove: 'piazza' }, gruppi: [g('contadino', 3, 'case', 'piazza', 1.6)] },
@@ -109,6 +118,37 @@ const BANDA: Gruppo[] = [
   g('brigante', 2, 'macchia', 'fuori-nord', 2, 'arriva'),
   g('brigante', 2, 'macchia', 'fuori-nord', 1.1, 'pendola', { attesa: 4 }),
 ];
+
+/**
+ * Spade e castelli: l'esercito partito per la guerra nell'anno `q` esce dalla caserma e lascia la città dalla porta più vicina, in fila: fanti, arcieri e
+ * trabucchi, tanti omini quanti ne avrà sul campo di battaglia (schieraGuerra). Se lo scontro è già pronto (la fase delle
+ * battaglie) i numeri sono i suoi; se no si stimano con i soldati che il nemico ha adesso.
+ */
+function colonnaGuerra(st: GameState, i: number, q: number): Gruppo[] {
+  const s = subExt<SpadeState>(st, SPADE), ph = st.phase;
+  if (!s) return [];
+  const aoe = graficaAoe(), V = 1.3, FILA = 0.85;
+  const out: Gruppo[] = [];
+  let attesa = 0.8;
+  for (const c of (s.campagne ?? []).filter(x => x.owner === i && x.q === q)) {
+    const sc = ph.kind === 'battaglie' ? ph.scontri.find(x => x.attacker === i && x.target === c.target && x.round === 1) : undefined;
+    const d = st.players[c.target];
+    const k = sc ? schieraGuerra(sc.n, sc.difensori, sc.servi, sc.cat) : schieraGuerra(c.n + (c.merc ?? 0), s.soldati[c.target] ?? 0, d?.servi ?? 0, c.cat);
+    // in doppia fila: ogni fila di due tiene FILA tessere
+    for (const [sprite, n] of [[aoe ? 'fante' : 'soldato', k.fanti], [aoe ? 'arciere' : 'soldato', k.arcieri]] as const) {
+      if (!n) continue;
+      out.push(g(sprite, n, 'caserma', 'uscita-caserma', V, 'va', { attesa }));
+      attesa += (Math.ceil(n / 2) * FILA) / V + 0.3;
+    }
+    // i trabucchi, ingombranti, uno dietro l'altro
+    for (let t = 0; t < k.trabucchi; t++) {
+      out.push(g(aoe ? 'trabucco-carro' : 'carretto', 1, 'caserma', 'uscita-caserma', V, 'va', { attesa: attesa + 0.4 }));
+      attesa += 2.2 / V;
+    }
+    attesa += 1;
+  }
+  return out;
+}
 
 /** Fatti del reame (src/domain/fatti.ts) che hanno qualcosa da far vedere. */
 const FATTI: Record<string, Copione> = {
@@ -205,7 +245,8 @@ const somma = (a: Copione, b: Copione): Copione => ({
  * La scena per il feudo `i`. `quiet`: si guarda la città senza che vi accada
  * nulla (veduta di fine anno, feudo di un altro signore).
  */
-export function sceneOf(st: GameState, i: number, quiet = false): Scena {
+/** `guerraQ`: nella veduta di fine anno, l'anno (q) di cui si mostra l'esercito che parte per la guerra (colonnaGuerra). */
+export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: number): Scena {
   const p = st.players[i], ph = st.phase;
   const soldati = subExt<SpadeState>(st, SPADE)?.soldati?.[i] ?? 0;
   const vita: Vita = { servi: p?.servi ?? 0, mercati: (p?.mercato ?? 1) - 1, soldati, piani: p?.palazzo ?? 0, folla: 1, mercato: false, raccolto: stagioneOf(ph.kind) === 'raccolto' };
@@ -261,6 +302,14 @@ export function sceneOf(st: GameState, i: number, quiet = false): Scena {
       }
     }
   }
+  // la veduta di fine anno: l'esercito mandato all'attacco esce dalla caserma e lascia la città
+  if (quiet && guerraQ !== undefined) {
+    const col = colonnaGuerra(st, i, guerraQ);
+    if (col.length) {
+      c = { ...c, gruppi: [...(c.gruppi ?? []), ...col] };
+      tag += `:guerra${col.reduce((a, x) => a + x.n, 0)}`;
+    }
+  }
   // la peste in città dura tutto l'anno, in ogni fase e anche a guardarla da fuori: strade vuote, croci e portatori
   if (p && pesteCitta(p, st.q) && ph.kind !== 'fine' && c.tinta !== 'peste') {
     // l'imprevisto o il fatto in corso si vede lo stesso; spariscono i carri e i contadini di ogni giorno
@@ -278,6 +327,11 @@ export function sceneOf(st: GameState, i: number, quiet = false): Scena {
     tag += ':briganti';
   }
   vita.folla = c.folla ?? 1;
+  // la reliquia del santo: finché i pellegrini lasciano offerte (non con la peste: le porte sono chiuse)
+  if (p && hasEffetto(p, 'reliquia') && !vita.peste) {
+    vita.reliquia = true;
+    tag += ':reliquia';
+  }
   return {
     key: `${st.q}|${i}|${quiet ? 'quiete' : ph.kind}|${tag}`,
     vita, gruppi: c.gruppi ?? [], fuochi: c.fuochi ?? [],
@@ -308,6 +362,12 @@ export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
     case 'soglia-est': return [C + RING_1 + 2, ROAD_Y];
     case 'fuori-nord': return [ROAD_X, C - RING_2 - 3];
     case 'macchia': return [ROAD_X + 4, C - RING_2 - 6];
+    case 'caserma': return at('caserma', [C, C + 2]);
+    case 'lazzaretto': return at('lazzaretto', placeOf(m, 'sud'));
+    case 'uscita-caserma': {
+      const [x, y] = placeOf(m, 'caserma');
+      return (['nord', 'ovest', 'sud'] as const).map(l => placeOf(m, l)).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0];
+    }
     case 'granaio': return at('granaio', [C, C + 2]);
     case 'mercato': return at('mercato', at('fondaco', [C + 2, C + 2]));
     case 'chiesa': return at('chiesa', [C - 2, C]);

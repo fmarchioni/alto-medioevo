@@ -17,7 +17,7 @@ import {
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { applyFixedEvent, ATTACK, BRIGANTI, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, type RandomEvent } from './events';
+import { applyFixedEvent, ATTACK, BRIGANTI, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, winChance, type Combattuta, type Defense, type FactionOption,
@@ -1062,7 +1062,8 @@ export class Game {
       : rollEvent(this.rng, this.state.options, riot, attack, impresa, fuga);
     this.sync();
     // senza mazzo la casella resta vuota (il numero di RND non cambia)
-    if (ev && (pausa(ev) || (ev.id === PESTE && this.state.scalars.borghi))) ev = null;
+    // inizio mite: nei primi anni niente imprevisti solo avversi
+    if (ev && (pausa(ev) || (ev.id === PESTE && this.state.scalars.borghi) || (sorteMite(this.state.options, q) && imprevistoAvverso(ev)))) ev = null;
     if (!ev) return this.enterRendite();
     if (ricorrenza && haRicorrenza(ev)) segnaRicorrenza(p, eventKey(ev.id), q);
     if (ev.effect.kind === 'impresa') {

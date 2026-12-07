@@ -58,6 +58,8 @@ export const SPRITES: Record<string, SpriteSpec> = {
   'caserma-tende': t('difese', 0.8, undefined, 'accampamento'),
   ...(CASERME_DISEGNATE ? { 'caserma-1': t('edifici', 1), 'caserma-2': t('edifici', 1), 'caserma-3': t('edifici', 1) } : {}),
   accampamento: t('difese', 1.6), assedio: t('difese', 1.2),
+  // il lazzaretto: con la grafica di AoE la cappella fra le tende (edifici-aoe.ts); con quella classica le tende dell'accampamento
+  lazzaretto: t('difese', 1.1, undefined, 'accampamento'),
 };
 
 /**

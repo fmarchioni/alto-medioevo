@@ -6,6 +6,8 @@
  * posizioni sono in "coordinate di centro": il centro della tessera (gx, gy)
  * è (gx + 0.5, gy + 0.5), e `toWorld` le porta sullo schermo.
  */
+import { graficaAoe } from './atlanti';
+import { EDIFICI_AOE } from './edifici-aoe';
 import { C, hash, isRoad, isWater, N, RING_1, RING_2, ROAD_X, ROAD_Y, tileKey, type CityModel, type CityObject } from './layout';
 
 export type Pt = [number, number];
@@ -53,6 +55,13 @@ export interface Walker {
   ritorno?: string;
   /** chi fa la spola, nella sosta in fondo al cammino non sparisce: resta lì e lavora con questo sprite (il campo, l'albero) */
   lavoro?: string;
+  /**
+   * chi attraversa (passa) si ferma a metà strada, visibile: a quale distanza del cammino e per quanti secondi (il pellegrino
+   * davanti alla reliquia). `sosta`: i secondi che restano; `fermato`: in questo giro si è già fermato.
+   */
+  fermata?: [number, number];
+  sosta?: number;
+  fermato?: boolean;
 }
 
 // ---------------------------------------------------------------- percorsi
@@ -73,6 +82,17 @@ export function blockedOf(m: CityModel): Set<number> {
 const NEAR: Pt[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 /**
+ * La porta della chiesa di Age of Empires (edifici-aoe.ts): `punto` è la soglia, nella facciata; `tessera` quella libera davanti, da
+ * cui si va e si viene. null con la grafica classica (le sue chiese si raggiungono come gli altri edifici) o senza la porta.
+ */
+export function portaChiesa(o: CityObject): { punto: Pt; tessera: Pt } | null {
+  const e = o.kind === 'chiesa' && graficaAoe() ? EDIFICI_AOE[o.sprite]?.porta : undefined;
+  if (!e) return null;
+  const punto: Pt = [o.gx + e[0], o.gy + e[1]];
+  return { punto, tessera: [Math.floor(punto[0]), o.gy + o.size] };
+}
+
+/**
  * Percorso da una tessera all'altra (centri delle tessere), o null se non c'è.
  * Se la partenza o la meta sono occupate (una casa, il mercato) si parte o si
  * arriva alla tessera libera accanto. Le strade costano meno dell'erba.
@@ -91,7 +111,14 @@ export function route(m: CityModel, blocked: Set<number>, from: Pt, to: Pt): Pt[
     const ok = front.filter(q => free(q[0], q[1]));
     return ok.length ? ok : back.filter(q => free(q[0], q[1]));
   };
-  const starts = around([Math.floor(from[0]), Math.floor(from[1])]), goals = new Set(around([Math.floor(to[0]), Math.floor(to[1])]).map(p => idx(p[0], p[1])));
+  // la chiesa di AoE ha la sua porta: si parte e si arriva dalla tessera davanti, e poi la soglia
+  const chiesa = m.objects.find(b => b.kind === 'chiesa');
+  const porta = chiesa ? portaChiesa(chiesa) : null;
+  const dentro = (p: Pt) => !!chiesa && p[0] >= chiesa.gx && p[0] < chiesa.gx + chiesa.size && p[1] >= chiesa.gy && p[1] < chiesa.gy + chiesa.size;
+  const daPorta = !!porta && dentro(from) && free(porta.tessera[0], porta.tessera[1]);
+  const aPorta = !!porta && dentro(to) && free(porta.tessera[0], porta.tessera[1]);
+  const starts = daPorta ? [porta!.tessera] : around([Math.floor(from[0]), Math.floor(from[1])]);
+  const goals = new Set((aPorta ? [porta!.tessera] : around([Math.floor(to[0]), Math.floor(to[1])])).map(p => idx(p[0], p[1])));
   if (!starts.length || !goals.size) return null;
   // Dijkstra a secchi: strada 2, lastricato e terra 3, campi coltivati 6
   const cost = (gx: number, gy: number) => {
@@ -134,11 +161,13 @@ export function route(m: CityModel, blocked: Set<number>, from: Pt, to: Pt): Pt[
   const path: Pt[] = [];
   for (let i = goal; i >= 0; i = prev[i]) path.push([Math.floor(i / SIDE) + LO + 0.5, (i % SIDE) + LO + 0.5]);
   path.reverse();
+  if (daPorta) path.unshift(porta!.punto);
+  if (aPorta) path.push(porta!.punto);
   // si tengono solo le svolte
   return path.filter((p, i) => i === 0 || i === path.length - 1 || (p[0] - path[i - 1][0]) !== (path[i + 1][0] - p[0]) || (p[1] - path[i - 1][1]) !== (path[i + 1][1] - p[1]));
 }
 
-export function makeWalker(id: string, sprite: string, path: Pt[], o: Partial<Pick<Walker, 'speed' | 'mode' | 'wait' | 'pause' | 'torch' | 'side' | 'stop' | 'soglia' | 'ritorno' | 'lavoro'>> = {}): Walker {
+export function makeWalker(id: string, sprite: string, path: Pt[], o: Partial<Pick<Walker, 'speed' | 'mode' | 'wait' | 'pause' | 'torch' | 'side' | 'stop' | 'soglia' | 'ritorno' | 'lavoro' | 'fermata'>> = {}): Walker {
   const cum = [0];
   for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
   const len = cum[cum.length - 1], mode = o.mode ?? 'pendola';
@@ -148,6 +177,7 @@ export function makeWalker(id: string, sprite: string, path: Pt[], o: Partial<Pi
     id, sprite, path, cum, stop, mode, pos: still ? stop : 0, dir: mode === 'parte' ? -1 : 1, speed: o.speed ?? 1.1, wait: o.wait ?? 0,
     pause: o.pause ?? [4, 4], alpha: still ? 1 : 0, moving: false, done: false, side: o.side ?? 0, ...(o.torch ? { torch: true } : {}),
     ...(o.soglia !== undefined ? { soglia: o.soglia } : {}), ...(o.ritorno ? { ritorno: o.ritorno } : {}), ...(o.lavoro ? { lavoro: o.lavoro } : {}),
+    ...(o.fermata ? { fermata: o.fermata } : {}),
   };
 }
 
@@ -161,6 +191,12 @@ export function advance(w: Walker, dt: number): void {
     // chi fa la spola sparisce "in casa" durante la sosta
     if (alLavoro(w)) w.alpha = Math.min(1, w.alpha + dt * 2);
     else if (w.mode === 'pendola' || w.mode === 'passa') w.alpha = Math.max(0, w.alpha - dt * 2);
+    return;
+  }
+  // la sosta a metà strada: fermo e ben visibile
+  if (w.sosta !== undefined && w.sosta > 0) {
+    w.sosta -= dt;
+    w.alpha = Math.min(1, w.alpha + dt * 2);
     return;
   }
   if (w.mode === 'fermo' || (w.mode === 'arriva' && w.pos >= w.stop)) {
@@ -177,6 +213,12 @@ export function advance(w: Walker, dt: number): void {
   const sfuma = w.dir < 0 && w.soglia !== undefined ? w.soglia : 0.6;
   const target = vanishing && left < sfuma && !(w.lavoro && w.dir > 0) ? left / sfuma : 1;
   w.alpha += Math.max(-dt * 3, Math.min(dt * 2, target - w.alpha));
+  if (w.fermata && !w.fermato && w.dir > 0 && w.pos >= w.fermata[0]) {
+    w.pos = w.fermata[0];
+    w.sosta = w.fermata[1];
+    w.fermato = true;
+    return;
+  }
   if (!reached) return;
   w.pos = end;
   if (w.mode === 'giro') w.pos = 0;
@@ -184,6 +226,7 @@ export function advance(w: Walker, dt: number): void {
     w.pos = 0;
     w.alpha = 0;
     w.wait = w.pause[1];
+    w.fermato = false;
   }
   else if (w.mode === 'pendola') {
     w.wait = w.dir > 0 ? w.pause[1] : w.pause[0];
@@ -253,6 +296,29 @@ export interface Vita {
   peste?: boolean;
   /** la stagione del raccolto: i paesani che vanno ai campi ci lavorano */
   raccolto?: boolean;
+  /** la reliquia del santo (imprevisto 'reliquia', finché i pellegrini lasciano offerte): accanto alla chiesa, e i pellegrini */
+  reliquia?: boolean;
+}
+
+/** I pellegrini della reliquia: quanti fanno la strada, ciascuno ogni tanto; secondi davanti alla reliquia; passo. */
+export const PELLEGRINI = { n: 3, sosta: 6, attesa: [18, 30] as [number, number], passo: 0.75 };
+
+/**
+ * Dove sta la reliquia: sulla prima tessera libera (non strada) accanto alla chiesa, dal lato di chi guarda; `davanti` è la tessera
+ * dove si ferma il pellegrino, un passo più in là nella stessa direzione. null senza chiesa o senza posto.
+ */
+export function postoReliquia(m: CityModel, blocked: Set<number> = blockedOf(m)): { reliquia: Pt; davanti: Pt } | null {
+  const ch = m.objects.find(o => o.kind === 'chiesa');
+  if (!ch) return null;
+  const s = Math.max(1, ch.size), libera = (gx: number, gy: number) => !isWater(gx) && !isRoad(gx, gy) && !blocked.has(tileKey(gx, gy));
+  // a destra della chiesa (+x) e davanti (+y), poi a sinistra e dietro
+  const prove: [Pt, Pt][] = [];
+  for (let k = s - 1; k >= 0; k--) prove.push([[ch.gx + s, ch.gy + k], [1, 0]], [[ch.gx + k, ch.gy + s], [0, 1]]);
+  for (let k = 0; k < s; k++) prove.push([[ch.gx - 1, ch.gy + k], [-1, 0]], [[ch.gx + k, ch.gy - 1], [0, -1]]);
+  for (const [[x, y], [dx, dy]] of prove) {
+    if (libera(x, y) && !blocked.has(tileKey(x + dx, y + dy)) && !isWater(x + dx)) return { reliquia: [x, y], davanti: [x + dx, y + dy] };
+  }
+  return null;
 }
 
 /** Quanto lontano dal centro si entra in scena, in tessere: appena fuori dall'inquadratura. */
@@ -392,6 +458,26 @@ export function ambient(m: CityModel, v: Vita): Walker[] {
       w.alpha = 1;
       out.push(w);
     } else add(`ronda-${i}`, 'soldato', i % 3 === 1 ? [ROAD_X, C + RING_1 + 1] : [C - RING_1 - 1, ROAD_Y], i % 3 === 1 ? [ROAD_X, Math.min(N - 1, C + 6 + i)] : [Math.max(0, C - 6 - i), ROAD_Y], { speed: 1, wait: i, pause: [1, 1] }, 200 + i);
+  }
+  // i pellegrini della reliquia: entrano da sud, uno alla volta, si fermano a guardarla e se ne vanno a ovest; ogni tanto ne arriva un altro
+  const posto = v.reliquia ? postoReliquia(m, blocked) : null;
+  if (posto) {
+    const [rx, ry] = posto.reliquia, [fx, fy] = posto.davanti;
+    const andata = route(m, blocked, [ROAD_X, C + D], posto.davanti), via = route(m, blocked, posto.davanti, [C - D, ROAD_Y]);
+    if (andata && via && andata.length > 1) {
+      // l'ultimo mezzo passo verso la reliquia: lì si ferma, rivolto a lei
+      const guarda: Pt = [fx + 0.5 + (rx - fx) * 0.25, fy + 0.5 + (ry - fy) * 0.25];
+      const cammino: Pt[] = [...andata, guarda, ...via];
+      const fino = makeWalker('', '', [...andata, guarda]).cum.slice(-1)[0];
+      const [a0, a1] = PELLEGRINI.attesa;
+      for (let i = 0; i < PELLEGRINI.n; i++) {
+        out.push(makeWalker(`pellegrino-${i}`, r(i, 61) < 0.6 ? 'contadino' : 'contadina', cammino, {
+          mode: 'passa', speed: PELLEGRINI.passo, side: 0, fermata: [fino, PELLEGRINI.sosta],
+          // sfasati: uno alla volta davanti alla reliquia
+          wait: 2 + i * (a0 + a1) / PELLEGRINI.n, pause: [0, a0 + r(i, 62) * (a1 - a0) + (PELLEGRINI.n - 1) * 20],
+        }));
+      }
+    }
   }
   // un monaco fra la chiesa e il palazzo; il signore o la dama a passeggio davanti al palazzo
   const church = m.objects.find(o => o.kind === 'chiesa');

@@ -71,9 +71,9 @@ const FUGA_ASSALITORE: readonly Frase[] = [
 ];
 
 const CATAPULTE: readonly Frase[] = [
-  'Le catapulte tirano massi, carcasse di vacca e alveari: a {L} nessuno sa più se scappare dalle pietre o dalle api.',
-  'Un masso delle catapulte centra il campanile: la campana suona da sola un\'ultima volta e rotola giù nella piazza.',
-  'Le catapulte lanciano oltre le mura le teste dei prigionieri: un messaggio che a {L} tutti capiscono al volo.',
+  'I trabucchi tirano massi, carcasse di vacca e alveari: a {L} nessuno sa più se scappare dalle pietre o dalle api.',
+  'Un masso dei trabucchi centra il campanile: la campana suona da sola un\'ultima volta e rotola giù nella piazza.',
+  'I trabucchi lanciano oltre le mura le teste dei prigionieri: un messaggio che a {L} tutti capiscono al volo.',
 ];
 
 const MURA: readonly Frase[] = [

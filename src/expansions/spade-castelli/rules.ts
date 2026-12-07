@@ -59,7 +59,7 @@
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
  */
-import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, pesteCitta, recluteDisponibili, volontariBorghi } from '../../domain/borghi';
+import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, pesteCitta, recluteDisponibili } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
@@ -790,7 +790,7 @@ export function buildCatapults(g: Game, n: number): ActionResult {
   const st = ss(g), me = g.state.current, p = g.player;
   if (!isCount(n)) return { ok: false, reason: 'numero non valido' };
   const have = catapultsOf(st, me) + catAwayOf(st, me);
-  if (have + n > CATAPULT_MAX) return { ok: false, reason: `non servono più di ${CATAPULT_MAX} catapulte (ne avete ${have})` };
+  if (have + n > CATAPULT_MAX) return { ok: false, reason: `non servono più di ${CATAPULT_MAX} trabucchi (ne avete ${have})` };
   if (!canSpend(p, n * CATAPULT_COST)) return { ok: false, reason: 'tesoro e credito insufficienti' };
   p.scudi -= n * CATAPULT_COST;
   (st.catapulte ??= g.state.players.map(() => 0))[me] = catapultsOf(st, me) + n;
@@ -1137,7 +1137,7 @@ export function declareWar(g: Game, target: number, sent: number, scelta: WarGoa
   if (!Number.isInteger(merc) || merc < 0 || merc > mercsOf(g, st, me)) return { ok: false, reason: 'non avete tanti mercenari nel fortino' };
   if (!Number.isInteger(sent) || sent < 0 || sent > st.soldati[me]) return { ok: false, reason: 'non avete tanti soldati nel fortino' };
   if (sent + merc < WAR_MIN) return { ok: false, reason: `servono almeno ${WAR_MIN} uomini` };
-  if (!Number.isInteger(cat) || cat < 0 || cat > catapultsOf(st, me)) return { ok: false, reason: 'non avete tante catapulte nel fortino' };
+  if (!Number.isInteger(cat) || cat < 0 || cat > catapultsOf(st, me)) return { ok: false, reason: 'non avete tanti trabucchi nel fortino' };
   if (goal !== 'bottino' && goal !== 'distruzione') return { ok: false, reason: 'scegliete risorse o distruzione' };
   if (goal === 'distruzione' && g.state.q < DESTROY_FROM_Q) return { ok: false, reason: `per la distruzione si muove guerra solo dall'anno ${900 + DESTROY_FROM_Q}` };
   if (!canSpend(p, sent * CAMPAIGN_COST)) return { ok: false, reason: 'non potete pagare la campagna' };
@@ -2199,7 +2199,7 @@ const played = (g: Game, id: CartaGuerra['id']) => {
 /** Costo della compagnia di ventura in mano (0 se non c'è). */
 export function mercCost(g: Game): number {
   const c = cardOf(ss(g), g.state.current, 'mercenari');
-  return (c?.n ?? 0) * (c?.paga ?? MERC_PAGA);
+  return (c?.n ?? 0) * MERC_PAGA;
 }
 
 /** Mercenari: la compagnia si paga ora e si accampa nel fortino fino alla scadenza della carta. */
@@ -2634,7 +2634,7 @@ function botWar(c: BotCtx): void {
   const need = Math.max(0, wanted - st.soldati[me]);
   if (p.scudi < need * RECRUIT_COST + t.buy * CATAPULT_COST + wanted * CAMPAIGN_COST + (level === 'medio' ? 300 : 500)) return;
   if (t.buy && !buildCatapults(g, t.buy).ok) return;
-  if (t.buy) log.push(`costruisce ${t.buy} catapulte`);
+  if (t.buy) log.push(`costruisce ${t.buy} trabucchi`);
   // i volontari sono pochi: un esercito grande si mette insieme in più anni, e intanto non si congeda
   if (need > recruitRoom(g)) {
     const k = recruitRoom(g);
@@ -2653,7 +2653,7 @@ function botWar(c: BotCtx): void {
   if (r.ok && r.campaign) {
     setPlan(g, me, null);
     const k = r.campaign;
-    log.push(`manda ${k.n} soldati${k.cat ? ` e ${k.cat} catapulte` : ''} contro ${ps[t.i].name} ${goal === 'distruzione' ? 'per distruggerlo' : 'per le risorse'}: battaglia alla fine del ${900 + k.arrive}`);
+    log.push(`manda ${k.n} soldati${k.cat ? ` e ${k.cat} trabucchi` : ''} contro ${ps[t.i].name} ${goal === 'distruzione' ? 'per distruggerlo' : 'per le risorse'}: battaglia alla fine del ${900 + k.arrive}`);
   }
 }
 
@@ -2818,7 +2818,7 @@ export const rules: ExpansionRules = {
   deck(g) {
     const st = ss(g), me = g.state.current, rivals = others(g, me).length > 0;
     return CARTE_ID.filter(id => !cardOf(st, me, id) && (id === 'mercenari' || rivals))
-      .map(id => ({ id: CARTA_EVENT[id], w: CARTA_PESO + (id === 'mercenari' ? volontariBorghi(g.player, g.state.q).peso : 0) }));
+      .map(id => ({ id: CARTA_EVENT[id], w: CARTA_PESO }));
   },
 
   onCard(g, id) {
@@ -2826,7 +2826,6 @@ export const rules: ExpansionRules = {
     if (!card) return;
     const c = drawCard(g, st, me, card, roll(st));
     note(g, me, 'cardDrawn', { card: CARTE_ID.indexOf(card), n: c.n ?? 0 });
-    return c.da;
   },
 
   onTurnStart(g) {

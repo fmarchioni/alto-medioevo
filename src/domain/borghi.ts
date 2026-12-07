@@ -69,8 +69,6 @@ export const BORGHI = {
    * abitante e merce che portano in vendita, per ogni merce e ogni anno
    */
   mercanti: { riconoscente: { extra: 1, compra: 0.2, porta: 10 }, devoto: { extra: 2, compra: 0.4, porta: 20 } },
-  /** i volontari dei borghi amici (carta Mercenari): peso che ogni borgo aggiunge alla carta, e sconto sulla paga a testa */
-  volontari: { riconoscente: { peso: 0.5, sconto: 1 }, devoto: { peso: 1, sconto: 2 } },
   /**
    * le reclute dei borghi amici (Spade e Castelli, nel pannello dell'esercito): quota degli abitanti che ogni anno
    * accetta le armi, secondo l'animo del borgo; scudi d'ingaggio a testa (oltre alle armi); gratitudine che ogni recluta
@@ -412,20 +410,6 @@ export const pesoCovi = (p: Player) => BORGHI.briganti * covi(p).length;
 
 /** Peso che i covi aggiungono alle decime dell'abate. */
 export const pesoDecime = (p: Player) => BORGHI.decime * covi(p).length;
-
-/** I volontari dei borghi amici: il peso che aggiungono ai mercenari, e chi verrebbe (il borgo più grato). Nessuno da un borgo appestato, né con la peste in città. */
-export function volontariBorghi(p: Player, q: number): { peso: number; da?: string; sconto: number } {
-  const out: { peso: number; da?: string; sconto: number } = { peso: 0, sconto: 0 };
-  if (pesteCitta(p, q)) return out;
-  (p.borghi ?? []).forEach((b, i) => {
-    const animo = animoBorgo(b, abitantiBorgo(i, q));
-    if ((animo !== 'riconoscente' && animo !== 'devoto') || borgoMalato(p, i, q)) return;
-    const v = BORGHI.volontari[animo];
-    out.peso += v.peso;
-    if (v.sconto > out.sconto) Object.assign(out, { da: b.nome, sconto: v.sconto });
-  });
-  return out;
-}
 
 /** Come vi guarda il borgo, a parole (il numero resta nascosto). */
 export function animoBorgo(b: Borgo, abitanti: number): 'covo' | 'freddo' | 'riconoscente' | 'devoto' {

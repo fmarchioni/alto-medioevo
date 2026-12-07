@@ -75,11 +75,11 @@ export function decisione(g: Game): { title: string; body: string; options: { la
         ? '"La vostra milizia è forte, ma resta chiusa fra le mura. Combattete per me: deponete il banco e prendete la spada."'
         : '"Il vostro magazzino è pieno, e la guerra non rende quanto il commercio. Deponete le armi e aprite il fondaco: servitemi da mercante."'}
         <br><br>Se accettate diventate <b>${guerriero ? 'guerriero' : 'mercante'}</b> da subito: ${guerriero
-          ? 'potrete marciare, assediare e costruire catapulte, ma non andrete più alla fiera né tenterete le imprese mercantili'
+          ? 'potrete marciare, assediare e costruire trabucchi, ma non andrete più alla fiera né tenterete le imprese mercantili'
           : 'potrete andare alla fiera e tentare le imprese mercantili, ma i vostri soldati diventano una milizia che non lascia il feudo'}.
         ${guerriero
           ? "I contratti della fiera ancora da spedire partono subito con la merce che c'è, gli altri pagano la penale; la fama mercantile cala della metà; la milizia diventa un esercito, che marcerà dall'anno prossimo."
-          : 'Gli eserciti in marcia tornano a casa e gli assedi si tolgono; i soldati oltre il tetto della milizia tornano ai campi; le catapulte si smontano, e se ne recupera metà del costo.'}
+          : 'Gli eserciti in marcia tornano a casa e gli assedi si tolgono; i soldati oltre il tetto della milizia tornano ai campi; i trabucchi si smontano, e se ne recupera metà del costo.'}
         <br><br>Se rifiutate non perdete nulla ora, ma per ${RANCORE_ANNI} anni ${chi} se ne ricorderà e potrà chiedervi aiuto. Un'altra proposta, non prima di ${PROPOSTA_OGNI} anni.`,
       options: [
         { label: guerriero ? 'Prendo la spada' : 'Apro il fondaco', op: 'sup:accetta', primary: true },
@@ -122,7 +122,7 @@ export function descriviConversione(c: Conversione): string {
     if (c.assedi) parti.push(`${c.assedi === 1 ? "l'assedio è tolto" : `${c.assedi} assedi sono tolti`}, e con l'assediato è pace`);
     if (c.richiamati) parti.push(`${n(c.richiamati)} soldati in campo tornano a casa`);
     if (c.congedati) parti.push(`${n(c.congedati)} soldati oltre il tetto della milizia tornano ai campi`);
-    if (c.catapulte) parti.push(`${c.catapulte === 1 ? 'la catapulta è smontata' : `${c.catapulte} catapulte sono smontate`}: ne recuperate ${n(c.rimborso ?? 0)} scudi`);
+    if (c.catapulte) parti.push(`${c.catapulte === 1 ? 'il trabucco è smontato' : `${c.catapulte} trabucchi sono smontati`}: ne recuperate ${n(c.rimborso ?? 0)} scudi`);
   }
   return parti.length ? `${parti.join('; ')}.`.replace(/^./, x => x.toUpperCase()) : '';
 }

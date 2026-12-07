@@ -4,7 +4,7 @@
  * (una per tipo, anche tutte e tre) e se ne gioca al più una per turno, entro
  * CARTA_DURATA anni da quello in cui arrivano.
  *
- * - Mercenari: da 300 a 1000 uomini, pagati quando si assoldano. Restano nel
+ * - Mercenari: 200 uomini per grado di rango (da 200 a 1000), pagati quando si assoldano. Restano nel
  *   fortino a difesa, o partono con l'esercito; le spie non li vedono. Dopo la
  *   loro prima battaglia se ne vanno, e se non combattono se ne vanno alla
  *   scadenza della carta.
@@ -20,8 +20,7 @@
  *
  * Solo stato e regole delle carte; battaglie e assedi le applicano in rules.ts.
  */
-import { volontariBorghi } from '../../domain/borghi';
-import { INT } from '../../domain/economy';
+import { rankOf } from '../../domain/rank';
 import { registerEvents } from '../../domain/events';
 import type { Game } from '../../domain/turn';
 import type { SpadeState } from './rules';
@@ -43,8 +42,10 @@ registerEvents([
 export const CARTA_DURATA = 5;
 /** Peso di ciascuna carta nel mazzo (come un imprevisto semplice). */
 export const CARTA_PESO = 1;
-export const MERC_MIN = 300;
+/** Uomini della compagnia: tanti quanti ne cerca un signore del vostro rango, da MERC_MIN (messere) a MERC_MAX (principe). */
+export const MERC_MIN = 200;
 export const MERC_MAX = 1000;
+export const mercenariPerRango = (rango: number) => Math.max(MERC_MIN, Math.min(MERC_MAX, MERC_MIN * rango));
 /** Paga di un mercenario, scudi, versata quando la compagnia si assolda. */
 export const MERC_PAGA = 3;
 /** Cerchie di mura che il traditore apre (al nemico, o a voi se fa il doppio gioco). */
@@ -58,9 +59,6 @@ export interface CartaGuerra {
   dal: number;
   /** mercenari: uomini della compagnia */
   n?: number;
-  /** mercenari: il borgo amico da cui vengono, e la paga a testa (assente: MERC_PAGA) */
-  da?: string;
-  paga?: number;
   /** traditore: fa il doppio gioco (segreto) */
   doppio?: boolean;
 }
@@ -86,9 +84,7 @@ export const truceOn = (g: Game, st: SpadeState, i: number) => st.tregue?.[i] ==
 /** Mette in mano la carta; il traditore decide subito, in segreto, se farà il doppio gioco. */
 export function drawCard(g: Game, st: SpadeState, i: number, id: CartaId, rnd: () => number): CartaGuerra {
   const c: CartaGuerra = { id, dal: g.state.q };
-  if (id === 'mercenari') c.n = MERC_MIN + 10 * INT(rnd() * ((MERC_MAX - MERC_MIN) / 10 + 1));
-  const v = id === 'mercenari' ? volontariBorghi(g.state.players[i], g.state.q) : undefined;
-  if (v?.da) Object.assign(c, { da: v.da, paga: MERC_PAGA - v.sconto });
+  if (id === 'mercenari') c.n = mercenariPerRango(rankOf(g.state.players[i]));
   if (id === 'traditore') c.doppio = rnd() < DOPPIO_GIOCO;
   const all = (st.carte ??= g.state.players.map(() => []));
   all[i] = [...(all[i] ?? []).filter(x => x.id !== id), c];

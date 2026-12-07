@@ -4,9 +4,9 @@
  * si sale di z per una piccola aggiunta, di y (z a 0) per una modifica
  * corposa, e si aggiorna la data.
  */
-export const VERSION = '1.20.1';
+export const VERSION = '1.20.2';
 /** data del commit (AAAA-MM-GG) */
-export const VERSION_DATE = '2026-12-06';
+export const VERSION_DATE = '2026-12-07';
 
 /** "3 novembre 2026" */
 export const versionDateText = () => {

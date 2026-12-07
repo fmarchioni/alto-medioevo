@@ -149,7 +149,7 @@ function sceltaVocazione(g: Game): string {
   const v = g.player.vocazione ?? 'guerriero', altra = v === 'mercante' ? 'guerriero' : 'mercante';
   const costo = v === 'mercante'
     ? "I contratti della fiera ancora da spedire partono subito con la merce che c'è, gli altri pagano la penale; la fama mercantile cala della metà. La milizia diventa un esercito, che potrà marciare dall'anno prossimo."
-    : "Gli eserciti in marcia tornano a casa e gli assedi si tolgono; i soldati oltre il tetto della milizia tornano ai campi; le catapulte si smontano, e se ne recupera metà del costo.";
+    : "Gli eserciti in marcia tornano a casa e gli assedi si tolgono; i soldati oltre il tetto della milizia tornano ai campi; i trabucchi si smontano, e se ne recupera metà del costo.";
   return `<label>Vocazione dell'erede <select name="vocazione-erede" aria-label="vocazione dell'erede">
       <option value="${v}" selected>${v}, come il padre</option><option value="${altra}">${altra}</option></select></label>
     <p class="hint">Cambiare vocazione: ${costo}</p>`;

@@ -20,7 +20,7 @@ import { depthOf, TH, toWorld, TW } from './iso';
 import { added, addedFields, BANK_X, C, hash, RIVER_W, type CityModel, type CityObject } from './layout';
 import { drawFrame, drawStatic, frameFor, K, makeLayer, PEOPLE, place, VENTO, ventoMercato, ZOOM_MAX, type Camera, type Figure, type Placed } from './render';
 import { placeOf, type Scena } from './scene';
-import { advance, alLavoro, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, portaCasa, poseOf, route, SOSTITUTI, stepOf, type Walker } from './walkers';
+import { advance, alLavoro, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, portaCasa, poseOf, postoReliquia, route, SOSTITUTI, stepOf, type Pt, type Walker } from './walkers';
 
 export { cityModel } from './layout';
 export { sceneOf } from './scene';
@@ -95,6 +95,8 @@ function createCity(): City {
   let model: CityModel | null = null;
   let scene: Scena | null = null;
   let folk: Walker[] = [], cast: Walker[] = [];
+  /** la tessera della reliquia del santo, se c'è (Vita.reliquia): si cerca a ogni scena, come i pellegrini */
+  let reliquia: Pt | null = null;
   let staticDirty = true;
   let cam: Camera | null = null;
   let raf = 0, last = 0, clock = 0, sceneAt = 0;
@@ -117,6 +119,7 @@ function createCity(): City {
     const chiave = (w: Walker) => `${w.id}|${w.path.join(';')}|${w.lavoro ?? ''}`;
     const old = new Map(folk.map(w => [chiave(w), w]));
     folk = ambient(model, scene.vita).map(w => old.get(chiave(w)) ?? w);
+    reliquia = scene.vita.reliquia ? postoReliquia(model)?.reliquia ?? null : null;
     effects.clear('vita');
     if (scene.vita.folla < 0.3) return;
     // fumo dai camini: qualche casa, gli opifici, l'accampamento
@@ -457,12 +460,31 @@ function createCity(): City {
     for (const o of m.objects) {
       const img = aoeEdificio(o), e = EDIFICI_AOE[o.sprite];
       if (!img || !e) continue;
-      // il mulino sta sulla riva (gx alto è il fiume): il piede un poco indietro, verso terra
-      const k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(o.gx + o.size * 0.3, o.gy + o.size / 2);
+      // il mulino sta sulla riva (gx alto è il fiume): il piede un poco indietro, verso terra; gli altri al centro del lotto
+      const k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(o.gx + o.size * (o.kind === 'mulino' ? 0.3 : 0.5), o.gy + o.size / 2);
       const i = Math.floor(((clock / e.durata) % 1) * e.n), sx = (i % e.cols) * e.cw, sy = Math.floor(i / e.cols) * e.ch;
       const x = c.x - e.ax * k, y = c.y - e.ay * k, w = e.cw * k, h = e.ch * k;
       out.push({ x, y, w, h, depth: depthOf(o.gx, o.gy, o.size), paint: ctx => ctx.drawImage(img, sx, sy, e.cw, e.ch, x, y, w, h) });
     }
+  };
+
+  /** La reliquia del santo accanto alla chiesa (lo scrigno d'oro di AoE), con un alone che pulsa piano. */
+  const reliquiaFigure = (out: Figure[]) => {
+    const e = EDIFICI_AOE.reliquia, img = assets.get('aoe-edificio:reliquia');
+    if (!reliquia || !e || !img) return;
+    const [gx, gy] = reliquia, k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(gx + 0.5, gy + 0.5);
+    const x = c.x - e.ax * k, y = c.y - e.ay * k, w = e.cw * k, h = e.ch * k, luce = 0.25 + 0.15 * Math.sin(clock * 1.8);
+    out.push({
+      x: x - w, y: y - h * 0.3, w: w * 3, h: h * 1.6, depth: gx + gy + 1,
+      paint(ctx) {
+        const g = ctx.createRadialGradient(c.x, y + h * 0.35, 1, c.x, y + h * 0.35, w * 1.3);
+        g.addColorStop(0, `rgba(255, 226, 120, ${luce})`);
+        g.addColorStop(1, 'rgba(255, 226, 120, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(c.x - w * 1.5, y - h * 0.3, w * 3, h * 1.4);
+        ctx.drawImage(img, 0, 0, e.cw, e.ch, x, y, w, h);
+      },
+    });
   };
 
   /**
@@ -525,6 +547,7 @@ function createCity(): City {
       ambiente.ferma();
       const fermi: Figure[] = [];
       aoeFigures(model, fermi);
+      reliquiaFigure(fermi);
       drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, fermi);
       return;
     }
@@ -556,6 +579,7 @@ function createCity(): City {
     }
     waterFigures(model, figures);
     aoeFigures(model, figures);
+    reliquiaFigure(figures);
     ventoFigures(model, figures);
     if (scene?.barca) boatFigure(figures);
     if (scene?.croci) crossFigures(model, figures);

@@ -32,15 +32,15 @@ const n = (v: number) => Math.floor(Math.abs(v)).toLocaleString('it-IT');
 /** Come apre Frate Anselmo, secondo l'anno dell'epidemia: con la peste in un borgo, e in città. */
 const APERTURE: { borgo: (h: string, nome: string) => string; citta: (h: string) => string }[] = [
   {
-    borgo: (h, nome) => `${h}! ${h}! La PESTE!\nNo, non "le feste". La PESTE! Per le feste non avrei corso.\nÈ a ${nome}, e la prossima città sulla strada è la NOSTRA. Che facciamo?`,
+    borgo: (h, nome) => `${h}! ${h}! C'è la PESTE nel borgo! A ${nome}!\nNo, non "le feste". La PESTE! Per le feste non avrei corso.\nDa ${nome} alle nostre porte c'è mezza giornata di cammino: se non facciamo niente, l'anno prossimo è in città. Che facciamo?`,
     citta: h => `${h}, ho una notizia buona e una cattiva.\nLa buona: quest'anno nessun parente verrà a cena.\nLa cattiva: c'è la PESTE in città! Che facciamo?`,
   },
   {
-    borgo: (h, nome) => `Ricordate la peste, ${h}? Lei si ricorda di NOI!\nHa fatto i bagagli e si è trasferita a ${nome}. Mi trema perfino la tonsura! Che facciamo, stavolta?`,
+    borgo: (h, nome) => `${h}, c'è ancora la peste nei borghi: adesso è a ${nome}!\nRicordate la peste? Lei si ricorda di NOI: ha fatto i bagagli e si è trasferita lì, a due passi dalle mura. Mi trema perfino la tonsura! Che facciamo, stavolta?`,
     citta: h => `Toc toc, ${h}. Chi è?\nLa PESTE! È entrata in città, e non si è neppure pulita i piedi! Che facciamo?`,
   },
   {
-    borgo: (h, nome) => `Terzo anno di peste, ${h}. I medici dicono che sta finendo.\nTutti e due i medici. Prima erano VENTI!\nL'ultima a tossire è ${nome}. Che facciamo?`,
+    borgo: (h, nome) => `${h}, c'è ancora la peste nel borgo: a ${nome}, ed è il terzo anno.\nI medici dicono che sta finendo. Tutti e due i medici: prima erano VENTI!\nFinché si tossisce a ${nome}, la città non è al sicuro. Che facciamo?`,
     citta: h => `Due anni a scansarla, ${h}, DUE ANNI!\nE stamattina me la trovo davanti alla dispensa. La MIA dispensa! La peste è in città: che facciamo?`,
   },
 ];

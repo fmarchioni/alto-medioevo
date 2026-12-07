@@ -34,10 +34,9 @@ export type Stagione = 'primavera' | 'estate' | 'raccolto' | 'autunno';
 export interface CityExtra {
   stagione?: Stagione;
   annata?: AnnataKind;
-  /** Spade e castelli: cerchie di mura (0..5), livello delle torri di guardia (0..3), catapulte, esercito in campo */
+  /** Spade e castelli: cerchie di mura (0..5), livello delle torri di guardia (0..3), esercito in campo (i trabucchi non si disegnano) */
   mura?: number;
   torri?: number;
-  catapulte?: number;
   /** soldati del feudo: la caserma, più grande con l'esercito */
   soldati?: number;
   accampamento?: boolean;
@@ -50,11 +49,13 @@ export interface CityExtra {
   banco?: boolean;
   vigneti?: number;
   porto?: boolean;
+  /** la peste nei borghi: il lazzaretto costruito per l'epidemia, fuori dalle mura */
+  lazzaretto?: boolean;
 }
 
 export type CityKind = 'palazzo' | 'casa' | 'mercato' | 'opificio' | 'mulino' | 'granaio' | 'chiesa' | 'fondaco' | 'banco' | 'porto' | 'scriptorium' | 'ponte'
   | 'cantina' | 'torchio' | 'fiera'
-  | 'mura' | 'porta' | 'torre' | 'caserma' | 'assedio' | 'accampamento' | 'covone' | 'vigna' | 'natura';
+  | 'mura' | 'porta' | 'torre' | 'caserma' | 'assedio' | 'accampamento' | 'lazzaretto' | 'covone' | 'vigna' | 'natura';
 
 export interface CityObject {
   /** posto occupato: stabile fra un modello e il successivo (serve a riconoscere ciò che è nuovo) */
@@ -160,8 +161,9 @@ const MILL_AT: Lot = [BANK_X, 11];
 const PORT_AT: Lot = [BANK_X, ROAD_Y];
 /** torri di guardia appena fuori dalle mura dell'abitato, accanto alle strade (nord, ovest, sud): restano nell'inquadratura */
 const WATCH: Lot[] = [[ROAD_X + 1, C - RING_2 - 1], [C - RING_2 - 1, ROAD_Y + 1], [ROAD_X + 1, C + RING_2 + 1]];
-const CATAPULT_AT: Lot = [10, 14];
 const CAMP_AT: Lot = [12, 23];
+/** il lazzaretto, lontano dalle case: oltre le mura del sud, fra la strada e il fiume (un lotto di campo che si ara di rado) */
+const LAZZARETTO_LOT: Lot = [18, 21];
 /** campi riservati al grano; i successivi nell'elenco sono dei vigneti */
 export const MAX_CAMPI = 24;
 /** acri per tessera di campo: quanti ne porta un acquisto di terre */
@@ -190,7 +192,8 @@ function planFor(seed: number): Plan {
   };
   for (const l of [...MARKET_LOTS, ...WORKSHOP_LOTS, ...BARN_LOTS, FONDACO_LOT, BANCO_LOT, CHURCH_LOT, SCRIPTORIUM_LOT]) take(l[0], l[1], 2);
   take(FIERA_LOT[0], FIERA_LOT[1], 3);
-  for (const l of [...WATCH, CATAPULT_AT, CAMP_AT]) take(l[0], l[1]);
+  take(LAZZARETTO_LOT[0], LAZZARETTO_LOT[1], 2);
+  for (const l of [...WATCH, CAMP_AT]) take(l[0], l[1]);
 
   // case: nell'abitato, fra le due cerchie, dal centro verso fuori
   const houses: (Lot & { d?: number })[] = [];
@@ -385,10 +388,9 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   // torri di guardia: tante quanti i livelli, tutte dell'aspetto del livello
   const torri = Math.max(0, Math.min(3, Math.floor(x.torri ?? 0)));
   for (let i = 0; i < Math.min(WATCH.length, torri); i++) put('torre', `guardia-${i}`, `torre-guardia-${torri}`, WATCH[i], 1);
-  // catapulte: il mangano; da due in su il trabucco
-  if ((x.catapulte ?? 0) > 0) put('assedio', 'catapulte', (x.catapulte ?? 0) >= 2 ? 'trabucco' : 'mangano', CATAPULT_AT, 1);
   if (caserma) put('caserma', 'caserma', casermaSprite(x.soldati ?? 0), caserma, 2);
   if (x.accampamento) put('accampamento', 'accampamento', 'accampamento', CAMP_AT, 1);
+  if (x.lazzaretto) put('lazzaretto', 'lazzaretto', 'lazzaretto', LAZZARETTO_LOT, 2);
 
   // verde: solo dove nulla è stato costruito o coltivato
   const used = new Set<number>(ground.keys());
@@ -411,7 +413,7 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
     if (o.kind === 'natura' || o.kind === 'ponte') continue;
     const d = Math.max(dist(o.gx, o.gy), dist(o.gx + Math.max(1, o.size) - 1, o.gy + Math.max(1, o.size) - 1));
     extent = Math.max(extent, d);
-    if (o.kind !== 'covone' && o.kind !== 'vigna' && o.kind !== 'accampamento') core = Math.max(core, d);
+    if (o.kind !== 'covone' && o.kind !== 'vigna' && o.kind !== 'accampamento' && o.kind !== 'lazzaretto') core = Math.max(core, d);
   }
   for (let i = 0; i < nCampi; i++) extent = Math.max(extent, dist(plan.fields[i][0], plan.fields[i][1]), dist(plan.fields[i][0] + 1, plan.fields[i][1] + 1));
 

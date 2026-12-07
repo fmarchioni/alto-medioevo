@@ -1277,3 +1277,6 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .bt .comic-art { max-height: 250px; width: auto; max-width: 100%; display: block; margin: 0 auto; }
 .bt .comic.illustrata { background: transparent; border: 0; box-shadow: none; padding: 0; }
 .bt .comic.illustrata .comic-art { border: 3px solid #2b2118; border-radius: 4px; box-shadow: 0 6px 16px rgba(0,0,0,.45); }
+/* le spiegazioni di un'azione (pannello Esercito di Spade e Castelli): chiuse finché non si aprono */
+.ext-info { margin: 4px 0 12px; font-size: 13px; }
+.ext-info > summary { cursor: pointer; color: var(--gold); width: max-content; }

@@ -8,6 +8,9 @@ import type { EventOutcome, Options, Player } from './types';
 import type { Rng } from './rng';
 import { applyFuga, applyRiot, FUGA_EVENT, RIOT_EVENT } from './gabelle';
 import { impresaOfSlot, IMPRESE, type ImpresaId } from './imprese';
+import { INIZIO_MITE_ANNI } from './mite';
+
+export { INIZIO_MITE_ANNI, sorteMite } from './mite';
 
 export type EventEffect =
   | { kind: 'scudi'; amount: number } // stringa terminata da "+" o "-"
@@ -173,11 +176,15 @@ export function drawEvent(rng: Rng, ctx: DrawCtx): RandomEvent | null {
  * scelte (dote, corruzione, mulino, ricostruzione, processo, visita del re)
  * né per le imprese temerarie, che si giocano a discrezione.
  */
-export const INIZIO_MITE_ANNI = 3;
 export const INIZIO_MITE_SCUDI = 200;
 /** Scudi massimi che la sorte può spostare quest'anno (Infinity: nessun limite). */
 export const luckCap = (o: Options, q: number) => (o.inizioMite && q < INIZIO_MITE_ANNI ? INIZIO_MITE_SCUDI : Infinity);
 export const capLuck = (v: number, cap: number) => Math.max(-cap, Math.min(cap, v));
+/**
+ * Imprevisto solo avverso: toglie scudi o servi senza scelta (peste, alluvione, cloaca). La rivolta e la fuga dei mercanti
+ * no: sono figlie delle gabelle, che il signore decide.
+ */
+export const imprevistoAvverso = (ev: RandomEvent) => (ev.effect.kind === 'scudi' && ev.effect.amount < 0) || ev.effect.kind === 'serviPercent';
 
 /** Righe 785-788: effetti immediati degli eventi senza scelta. */
 export function applyFixedEvent(p: Player, ev: RandomEvent): EventOutcome {

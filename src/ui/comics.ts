@@ -346,8 +346,18 @@ export interface ComicText {
 }
 
 /** Testi scelti una volta per evento (restano fissi ai ridisegni). */
-export function comicText(eventId: number, p: Player, scudi?: number, covo?: string, amici?: string): ComicText {
+export function comicText(eventId: number, p: Player, scudi?: number, covo?: string, amici?: string, servi?: number): ComicText {
   const c = COMICS[eventId];
+  // la peste venuta dai borghi (`servi`: i morti dell'anno): Frate Anselmo l'ha già annunciata e le contromisure sono prese,
+  // ora si contano i morti
+  if (eventId === PESTE && p.peste && servi !== undefined) {
+    const h = honorific(p), morti = Math.abs(Math.min(0, servi));
+    const conta = morti ? `Quest'anno la peste ha preso <b>${n(morti)} anime</b>, ${h}.` : `Quest'anno la peste è passata per la città, ${h}, ma non ha preso nessuno.`;
+    const lazz = haLazzaretto(p)
+      ? ' I malati sono stati portati al lazzaretto, fuori dalle mura: là i frati li hanno curati, e il contagio non è corso di casa in casa. Senza, i morti sarebbero stati il doppio.'
+      : " Non c'era un lazzaretto dove portare i malati: sono rimasti nelle case, e il contagio è corso dall'una all'altra.";
+    return { caption: conta + lazz, sound: pick(c.sound), line: pick(c.lines) };
+  }
   // gli scudi dell'esito, se c'è già; altrimenti quelli dell'imprevisto
   const ev = EVENTS.find(e => e.id === eventId);
   const s = scudi ?? (ev?.effect.kind === 'scudi' ? ev.effect.amount : 0);

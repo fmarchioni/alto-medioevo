@@ -83,7 +83,7 @@ function chiudi(): void {
 const GRUPPI: { id: Gruppo; nome: string; aiuto: string }[] = [
   { id: 'arcieri', nome: '1 Arcieri', aiuto: 'contro gli uomini' },
   { id: 'fanti', nome: '2 Fanti', aiuto: 'porte e palazzo' },
-  { id: 'catapulte', nome: '3 Catapulte', aiuto: 'mura e case, da fuori' },
+  { id: 'catapulte', nome: '3 Trabucchi', aiuto: 'mura e case, da fuori' },
 ];
 
 let a = new Assalto(setup);
@@ -550,7 +550,7 @@ function pannelli(): void {
   }).join('') + `<button data-c="tutti" class="${scelti.size === 3 ? 'scelto' : ''}">4 Tutti</button><button data-c="via" class="via">${inCorso ? 'Pausa' : a.t ? 'Riprendi' : "All'assalto!"}<small>spazio</small></button>`
     + `<button data-c="veloce">${veloce}x<small>velocità</small></button>${a.assaltabile ? '<button data-c="fortino" class="via">Assalta il fortino<small>o tutto o niente</small></button>' : ''}${cfg.fuoco ? `<button data-c="fuoco" ${a.setup.incendio ? 'disabled' : ''}>${a.setup.incendio ? 'La città brucia<small>guerra di distruzione</small>' : 'Fuoco alla città<small>distruzione e assedio</small>'}</button>` : ''}<button data-c="ritirata" class="${a.bottino().parte > 0 ? 'via' : ''}">${a.bottino().parte > 0 ? `Torna a casa<small>col ${Math.round(a.bottino().parte * 100)}% del bottino</small>` : 'Ritirata'}</button>`);
   if (a.resa) scrivi($('avviso'), DIFENDO ? `Hai chiesto la resa: la battaglia si ferma, e il nemico decide.${FAZ?.condizioni ? ` ${testoResa(FAZ.condizioni(a), 'gli assalitori')}` : ''}` : 'Il signore della città chiede la resa! La battaglia si ferma finché non rispondi.');
-  else scrivi($('avviso'), avviso || (a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : 'Scegli un gruppo e clicca dove deve andare o che cosa deve colpire. Poi dai il via: chi non ha ordini va alla porta. Sotto le mura si muore: conviene aspettare fuori tiro che le catapulte aprano la strada.' : ''));
+  else scrivi($('avviso'), avviso || (a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : 'Scegli un gruppo e clicca dove deve andare o che cosa deve colpire. Poi dai il via: chi non ha ordini va alla porta. Sotto le mura si muore: conviene aspettare fuori tiro che i trabucchi aprano la strada.' : ''));
 }
 
 /** Il rango dopo la battaglia (rangoDopo), come sarebbe nel gioco per un guerriero e per un mercante. */
@@ -666,7 +666,7 @@ function vignetta(): void {
 
 /** Gli eserciti da provare: si scelgono prima del via e restano nell'indirizzo della pagina. */
 const CAMPI: [string, string, number, number, () => number][] = [
-  ['fanti', 'Fanti', 10, 5000, () => setup.soldati - setup.arcieri], ['arcieri', 'Arcieri', 10, 5000, () => setup.arcieri], ['catapulte', 'Catapulte', 1, 12, () => setup.catapulte],
+  ['fanti', 'Fanti', 10, 5000, () => setup.soldati - setup.arcieri], ['arcieri', 'Arcieri', 10, 5000, () => setup.arcieri], ['catapulte', 'Trabucchi', 1, 12, () => setup.catapulte],
   ['difensori', 'Difensori', 10, 5000, () => setup.difensori], ['mura', 'Cerchie di mura', 1, 2, () => setup.mura],
 ];
 if (!cfg.prova) $('eserciti').remove();
@@ -770,7 +770,7 @@ canvas.addEventListener('pointerup', e => {
     fatto = (dietro ? a.ordina(g, dietro[0], dietro[1]) || a.ordina(g, m.gx, m.gy) : a.ordina(g, m.gx, m.gy)) || fatto;
   }
   if (!fatto && scelti.has('catapulte') && a.di('catapulte').length) {
-    avviso = 'Troppo lontano: le catapulte non entrano in città.';
+    avviso = 'Troppo lontano: i trabucchi non entrano in città.';
     scade = clock + 4;
   }
   if (fatto) segni.push({ gx: m.gx, gy: m.gy, t: 1, attacco: !!m.s });

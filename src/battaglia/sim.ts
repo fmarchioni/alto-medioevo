@@ -7,6 +7,29 @@ import { C, cityModel, hash, isWater, RING_2, tileKey, type CityExtra, type City
 import type { Player } from '../domain/types';
 
 export type Gruppo = 'arcieri' | 'fanti' | 'catapulte';
+
+/** Soldati per omino: una battaglia ha al più 36 omini per parte (contando la milizia di chi difende), e ognuno vale almeno 5 uomini. */
+export const perOmino = (soldati: number, difesa: number) => Math.max(5, Math.ceil(Math.max(soldati, difesa) / 36));
+
+/** Gli omini di chi assale, fra fanti e arcieri (chi c'è ha almeno un omino). */
+export function divisione(n: number, soldati: number, arcieri: number): { fanti: number; arcieri: number } {
+  const q = (n * arcieri) / Math.max(1, soldati);
+  const arc = arcieri <= 0 ? 0 : arcieri >= soldati ? n : Math.max(1, Math.min(n - 1, Math.round(q)));
+  return { fanti: n - arc, arcieri: arc };
+}
+
+/** La milizia dei popolani: prende le armi solo se il feudo non ha soldati (il mercante senza milizia). */
+export const miliziaDi = (difensori: number, servi: number) => (difensori > 0 ? 0 : Math.floor(servi * 0.1));
+
+/**
+ * La schiera di chi assale in una guerra fra signori, come sarà sul campo: fanti, arcieri (il 45% dei soldati) e trabucchi.
+ * La usa anche la città, per far uscire dalla caserma la colonna che parte per la guerra.
+ */
+export function schieraGuerra(soldati: number, difensori: number, servi: number, trabucchi: number): { fanti: number; arcieri: number; trabucchi: number } {
+  const per = perOmino(soldati, difensori + miliziaDi(difensori, servi));
+  const n = Math.max(soldati > 0 ? 1 : 0, Math.round(soldati / per));
+  return { ...divisione(n, soldati, soldati * 0.45), trabucchi };
+}
 export type Parte = 'att' | 'dif';
 export type Tipo = 'arciere' | 'fante' | 'milizia' | 'catapulta';
 
@@ -349,9 +372,9 @@ export class Assalto {
       for (let a = 0; a < o.size; a++) for (let b = 0; b < o.size; b++) this.tiles.set(tileKey(o.gx + a, o.gy + b), s);
     }
     // i popolani prendono le armi solo se il feudo non ha soldati (il mercante senza milizia): altrimenti intralciano
-    const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : setup.difensori > 0 ? 0 : Math.floor(setup.servi * 0.1);
+    const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : miliziaDi(setup.difensori, setup.servi);
     this.difesa = setup.difensori || milizia;
-    this.per = Math.max(5, Math.ceil(Math.max(setup.soldati, setup.difensori + milizia) / 36));
+    this.per = perOmino(setup.soldati, setup.difensori + milizia);
     const n = (k: number) => Math.max(k > 0 ? 1 : 0, Math.round(k / this.per));
     this.inizio = { att: n(setup.soldati), dif: n(this.difesa) };
     this.schiera(this.inizio.att, setup.catapulte);
@@ -400,9 +423,7 @@ export class Assalto {
   }
 
   private schiera(n: number, cat: number): void {
-    const { soldati, arcieri = soldati * 0.45 } = this.setup, q = (n * arcieri) / Math.max(1, soldati);
-    // chi c'è ha almeno un omino
-    const arc = arcieri <= 0 ? 0 : arcieri >= soldati ? n : Math.max(1, Math.min(n - 1, Math.round(q))), fan = n - arc;
+    const { soldati, arcieri = soldati * 0.45 } = this.setup, { fanti: fan, arcieri: arc } = divisione(n, soldati, arcieri);
     const fila = (tipo: Tipo, k: number, y: number, largo: number, passo: number) => {
       for (let i = 0; i < k; i++) {
         const r = Math.floor(i / largo), inFila = Math.min(largo, k - r * largo);

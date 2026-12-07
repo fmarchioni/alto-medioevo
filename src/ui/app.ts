@@ -304,7 +304,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (g) g.interattiva = true;
     if (g && ph?.kind === 'evento') {
       const key = `${turnKey(g)}-${ph.eventId}`;
-      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo, ph.da) };
+      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo, ph.da, ph.outcome?.servi) };
       if (ph.outcome?.choice && !ph.faction && !ui.comic.outcome) ui.comic.outcome = outcomeText(ph.outcome, g.player);
       // attacco di una fazione: dopo la scelta la vignetta racconta l'esito, non più l'arrivo
       if (ph.faction && ph.outcome && !ph.awaitingChoice && !ui.comic.outcome) ui.comic.outcome = factionOutcomeText(ph.outcome, g.player);
@@ -499,7 +499,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       if (slot) {
         const rv = ui.realmReview, fine = g.state.phase.kind === 'fine' ? g.state.phase.winner : -1;
         const i = rv ? g.state.players.findIndex(x => x.feudo === rv.player.feudo) : g.state.players[fine] ? fine : g.state.current;
-        showCity(slot, cityModel(rv ? rv.player : g.state.players[i], cityExtra(g.state, i, rv ? 'autunno' : undefined)), sceneOf(g.state, i, !!rv));
+        showCity(slot, cityModel(rv ? rv.player : g.state.players[i], cityExtra(g.state, i, rv ? 'autunno' : undefined)), sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined));
       }
     }
     // l'imprevisto sta tutto in vista: la vignetta si adatta all'altezza della finestra
@@ -1455,7 +1455,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       break;
     case 'battaglie': {
       const ps = st.players, nome = (i: number) => esc(ps[i]?.name ?? '');
-      const righe = ph.scontri.map(s => `<li><b>${nome(s.attacker)}</b>${s.alleato !== undefined ? ` con ${nome(s.alleato)}` : ''} ${s.round > 1 ? `dà il ${s.round}° assalto a` : 'assale'} <b>${nome(s.target)}</b>: ${fmt(s.n)} soldati${s.cat ? ` e ${fmt(s.cat)} catapulte` : ''} contro ${fmt(s.difensori)} soldati${s.mura ? ` e ${s.mura} ${s.mura === 1 ? 'cerchia' : 'cerchie'} di mura` : ''}${s.goal === 'distruzione' ? ', per distruggere' : s.fuoco ? ": sul campo decidi tu se dar fuoco alla città" : ', per il bottino'}.</li>`).join('');
+      const righe = ph.scontri.map(s => `<li><b>${nome(s.attacker)}</b>${s.alleato !== undefined ? ` con ${nome(s.alleato)}` : ''} ${s.round > 1 ? `dà il ${s.round}° assalto a` : 'assale'} <b>${nome(s.target)}</b>: ${fmt(s.n)} soldati${s.cat ? ` e ${fmt(s.cat)} trabucchi` : ''} contro ${fmt(s.difensori)} soldati${s.mura ? ` e ${s.mura} ${s.mura === 1 ? 'cerchia' : 'cerchie'} di mura` : ''}${s.goal === 'distruzione' ? ', per distruggere' : s.fuoco ? ": sul campo decidi tu se dar fuoco alla città" : ', per il bottino'}.</li>`).join('');
       body = `<h2>Le battaglie dell'anno</h2>
         <p class="big">Tutti i signori hanno giocato: gli eserciti arrivano sotto le mura. Queste battaglie si combattono sul campo, una dopo l'altra; le altre si decidono come sempre.</p>
         <ul class="battaglie-anno">${righe}</ul>

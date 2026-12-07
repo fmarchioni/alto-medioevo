@@ -99,11 +99,11 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
   if (qty === sc.domanda) effect = 'il popolo resterà com\'è';
   else if (x > 0) effect = certa ? `nasceranno da <b>${n(x * CRESCITA_CERTA)}</b> a <b>${n(x)}</b> servi` : `nasceranno fino a <b>${n(x)}</b> servi`;
   else effect = `<span class="warn">potrebbero morire fino a <b>${n(-Math.floor(x))}</b> servi</span>`;
-  const habit = p.abitudine !== undefined && utile > sc.domanda && p.servi > 0
+  // la domanda è già scritta sui pulsanti; oltre la sazietà basta l'avviso, senza conti
+  const sazio = utile < qty ? ` · <span class="warn">il popolo è sazio, non date oltre</span>` : '';
+  const habit = !sazio && p.abitudine !== undefined && utile > sc.domanda && p.servi > 0
     ? ` · <span class="warn">l'anno prossimo il popolo chiederà circa <b>${n(INT(Math.min(HABIT_MAX, p.abitudine * HABIT_KEEP + ((utile - sc.domanda) / p.servi) * HABIT_GAIN) * p.servi))}</b> misure in più</span>`
     : '';
-  // la domanda è già scritta sui pulsanti
-  const sazio = utile < qty ? ` · <span class="warn">il popolo è sazio: <b>${n(qty - utile)}</b> misure non serviranno a niente (conta per intero fino a ${n(sc.domanda * SAZIETA.piena)}, a metà fino a ${n(sc.domanda * SAZIETA.mezza)})</span>` : '';
   return `${effect[0] === "<" ? effect : effect[0].toUpperCase() + effect.slice(1)}${sazio} · nel granaio resteranno <b>${n(p.grano - qty)}</b> misure${habit}${granaryNote(sc, p.grano - qty)}`;
 }
 
