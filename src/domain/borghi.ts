@@ -83,14 +83,17 @@ export const BORGHI = {
    * tocchi alla città nel primo, secondo e terzo anno. Nei `dopo` anni seguenti chi l'ha avuta chiede più grano: la
    * città una quota della domanda, i borghi tante misure per abitante. `mercati` è la quota della rendita dei mercati
    * che resta con la peste in città o nei borghi (in città se ne perdono ancora da 1 a `sorte` punti su cento); finita l'epidemia la fiducia dei mercanti sale a `ripresa` (0: no).
+   * `grano`: il rischio che l'anno dopo passi in città se l'anno prima del contagio il signore ha dato grano al borgo appestato
+   * (venduto, donato o prestato): i carri tornano col morbo. Una volta sola per epidemia (contagioGrano).
    */
-  peste: { regno: [[4, 12]], dinastia: [[4, 20], [30, 50]], citta: [0.25, 0.5, 0.25], dopo: 2, domanda: 0.25, misure: 2, mercati: { citta: 0.5, borghi: 0.75, sorte: 25 }, ripresa: 100 },
+  peste: { regno: [[4, 12]], dinastia: [[4, 20], [30, 50]], citta: [0.25, 0.5, 0.25], dopo: 2, domanda: 0.25, misure: 2, mercati: { citta: 0.5, borghi: 0.75, sorte: 25 }, ripresa: 100, grano: 0.9 },
   /** servi che la peste in città si porta via (su cento), senza e con il lazzaretto; il lazzaretto costa `costo` scudi per servo, almeno `minimo` */
   lazzaretto: { senza: 40, con: 20, costo: 1, minimo: 1000 },
 };
 
 /** L'ultima peste attorno a un signore: l'anno, se ha colpito la sua città o quale borgo, e l'anno in cui è cominciata l'epidemia. */
-export interface Peste { q: number; casa: boolean; borghi: number[]; dal?: number; /** rischio che l'anno dopo passi in città, se il signore l'ha cambiato (src/domain/dialoghi.ts) */ rischio?: number }
+export interface Peste { q: number; casa: boolean; borghi: number[]; dal?: number; /** rischio che l'anno dopo passi in città, se il signore l'ha cambiato (src/domain/dialoghi.ts) */ rischio?: number;
+  /** il grano dato ai borghi ha già portato il contagio una volta, in questa epidemia (contagioGrano) */ grano?: true }
 
 /** vittoria: il covo è espugnato; mezza: la banda si disperde per un anno; sconfitta */
 export type EsitoCovo = 'vittoria' | 'mezza' | 'sconfitta';
@@ -115,6 +118,8 @@ export interface Borgo {
   dispersi?: number;
   /** anno dell'ultima peste nel borgo */
   peste?: number;
+  /** anno dell'ultimo grano dato al borgo (venduto, donato o prestato): con la peste, i carri riportano il contagio */
+  grano?: number;
   /** merce che i suoi mercanti hanno già comprato nell'anno q */
   comprato?: { q: number; merci: Record<string, number> };
   /** reclute già partite dal borgo nell'anno q */
@@ -217,20 +222,34 @@ export function tiraPeste(p: Player, q: number, epidemie: number[]): void {
   if (q > dal && (p.peste?.dal !== dal || p.peste.casa)) return;
   const r = new Mulberry32(mix(bb[0].seme, q, 0x9e57e));
   // il signore può avere cambiato il rischio della città nel dialogo dell'anno scorso
-  if (r.next() < ((q > dal ? p.peste!.rischio : undefined) ?? x.citta[q - dal])) {
-    p.peste = { q, casa: true, borghi: [], dal };
+  // il grano dato l'anno prima al borgo appestato vale una volta sola per epidemia
+  const grano = q > dal && (!!p.peste!.grano || !!contagioGrano(p, q - 1));
+  if (r.next() < (q > dal ? rischioPeste(p, q - 1) : x.citta[0])) {
+    p.peste = { q, casa: true, borghi: [], dal, ...(grano ? { grano: true as const } : {}) };
     return;
   }
   const sani = q === dal + 1 ? [...bb.keys()].filter(i => !p.peste!.borghi.includes(i)) : [...bb.keys()];
   const i = sani[INT(r.next() * sani.length)];
   bb[i].peste = q;
-  p.peste = { q, casa: false, borghi: [i], dal };
+  p.peste = { q, casa: false, borghi: [i], dal, ...(grano ? { grano: true as const } : {}) };
+}
+
+/**
+ * Il borgo appestato a cui l'anno scorso avete dato grano (undefined: nessuno), se il contagio può ancora tornare coi carri:
+ * la peste deve poter passare in città l'anno prossimo, e il grano non deve averla già portata in questa epidemia.
+ */
+export function contagioGrano(p: Player, q: number): string | undefined {
+  const x = pesteOra(p, q);
+  if (!x || x.casa || x.dal === undefined || x.grano || !BORGHI.peste.citta[q + 1 - x.dal]) return undefined;
+  return x.borghi.map(i => p.borghi?.[i]).find(b => b?.grano === q - 1)?.nome;
 }
 
 /** Probabilità che l'anno prossimo la peste passi dai borghi alla città (0: l'epidemia è finita, o non c'è). */
 export function rischioPeste(p: Player, q: number): number {
   const x = pesteOra(p, q);
-  return x && !x.casa && x.dal !== undefined ? x.rischio ?? BORGHI.peste.citta[q + 1 - x.dal] ?? 0 : 0;
+  if (!x || x.casa || x.dal === undefined) return 0;
+  const r = BORGHI.peste.citta[q + 1 - x.dal] ?? 0;
+  return x.rischio ?? (r && contagioGrano(p, q) ? Math.max(r, BORGHI.peste.grano) : r);
 }
 
 /** Il lazzaretto vale per l'epidemia in corso. */
@@ -289,6 +308,7 @@ export function daiAlBorgo(p: Player, b: Borgo, r: RichiestaBorgo, scelta: Scelt
   p.servi += gente;
   r.dato += qty;
   r.gente = (r.gente ?? 0) + gente;
+  b.grano = q;
   b.grazie = conTetto(b.grazie + qty * BORGHI.grazie[scelta], r.abitanti);
   if (scelta === 'presta') b.prestito = { qty: Math.round(qty * (1 + BORGHI.interesse)), q };
   if (b.covo === undefined || b.grazie < r.abitanti * BORGHI.riconoscente) return { ok: true, scudi, gente };

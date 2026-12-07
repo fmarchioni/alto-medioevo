@@ -3,7 +3,7 @@
  * pannello, dove a ogni borgo che chiede grano si vende, si dona o si presta.
  */
 import { ANNATA_LABEL } from '../domain/annate';
-import { animoBorgo, borgoMalato, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
+import { animoBorgo, borgoMalato, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import type { Game } from '../domain/turn';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
@@ -44,10 +44,10 @@ function dovePeste(g: Game): string {
 export function avvisoPeste(g: Game): string {
   const p = g.player, q = g.state.q, dove = dovePeste(g);
   if (!dove) return pesteFinita(p, q) && p.fiducia !== undefined ? '<div class="dispatches"><p><b>La peste è finita!</b> Le strade si riaprono, e tutti vogliono comprare quello che non hanno comprato prima: i mercanti non sono mai stati così fiduciosi, e i mercati renderanno molto di più.</p></div>' : '';
-  const rischio = rischioPeste(p, q);
+  const rischio = rischioPeste(p, q), carri = contagioGrano(p, q);
   const testo = pesteCitta(p, q)
     ? '<b class="warn">C\'è la peste in città: le porte sono chiuse.</b> Nessuno entra e nessuno esce, né mercanti né eserciti: non si vende grano, e si compra solo il raccolto dei vostri contadini.' + (g.state.dinastia ? ' La peste non si ferma davanti al palazzo: pregate per voi e per la vostra famiglia.' : '')
-    : `<b class="warn">C'è la peste ${dove}.</b> ${rischio ? `${rischio >= 0.4 ? 'Si avvicina, e l\'anno prossimo è facile che arrivi in città' : 'L\'anno prossimo può arrivare in città'}${g.state.dinastia ? ', e anche a palazzo' : ''}. Riempite i granai, perché a peste finita vorranno più grano la città e i borghi${haLazzaretto(p) ? '. Il lazzaretto è pronto' : ', e nei dispendimenti costruite il lazzaretto'}.` : 'È l\'ultimo anno dell\'epidemia: la città è salva.'}`;
+    : `<b class="warn">C'è la peste ${dove}.</b> ${rischio ? `${carri ? `I carri che l'anno scorso hanno portato grano a ${carri} sono tornati col contagio: l'anno prossimo arriverà quasi certamente in città` : rischio >= 0.4 ? 'Si avvicina, e l\'anno prossimo è facile che arrivi in città' : 'L\'anno prossimo può arrivare in città'}${g.state.dinastia ? ', e anche a palazzo' : ''}. Riempite i granai, perché a peste finita vorranno più grano la città e i borghi${haLazzaretto(p) ? '. Il lazzaretto è pronto' : ', e nei dispendimenti costruite il lazzaretto'}.` : 'È l\'ultimo anno dell\'epidemia: la città è salva.'}`;
   const meno = Math.round((1 - mercatiPeste(p, q)) * 100);
   const mercati = pesteCitta(p, q) ? ` I mercati sono quasi deserti: rendono il ${meno}% in meno.` : ` Per paura del contagio i mercati rendono il ${meno}% in meno.`;
   return `<div class="dispatches"><p>${testo}${mercati}</p></div>`;
@@ -182,5 +182,8 @@ export function borghiQuestion(g: Game): string {
   if (pesteCitta(g.player, g.state.q)) return 'C\'è la peste in città: finché le porte sono chiuse, dai borghi non entra e non esce nessuno.';
   if (!k && pesteOra(g.player, g.state.q)) return `C'è la peste ${dovePeste(g)}: finché dura, con quel borgo non si tratta. Poi chiederà più grano.`;
   if (!k) return 'Quest\'anno i borghi hanno di che mangiare: nessuno vi chiede grano.';
-  return `${k === 1 ? 'Un borgo vi manda' : `${k} borghi vi mandano`} i loro messi a chiedere grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}. Che cosa rispondiamo?`;
+  // la peste può passare a un altro borgo: se l'anno prossimo tocca a uno che ha avuto il nostro grano, i carri la portano in città
+  const x = pesteOra(g.player, g.state.q), q = g.state.q;
+  const attenti = x && !x.casa && x.dal !== undefined && !x.grano && BORGHI.peste.citta[q + 2 - x.dal] ? ` Attenti, però: c'è la peste ${dovePeste(g)}, e se l'anno prossimo passa a un borgo a cui abbiamo mandato grano, i carri la riporteranno in città.` : '';
+  return `${k === 1 ? 'Un borgo vi manda' : `${k} borghi vi mandano`} i loro messi a chiedere grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}. Che cosa rispondiamo?${attenti}`;
 }

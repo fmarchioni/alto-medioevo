@@ -2,7 +2,7 @@
  * I dialoghi a scelta, come nelle avventure: un personaggio parla, e sotto si sceglie la propria battuta. `renderDialogo`
  * e `renderReplica` valgono per qualunque dialogo; qui ci sono anche le battute di quello sulla peste (src/domain/dialoghi.ts).
  */
-import { pesteOra } from '../domain/borghi';
+import { contagioGrano, pesteOra } from '../domain/borghi';
 import { type Contagio, type EsitoPeste, type OpzionePeste, type SceltaPeste } from '../domain/dialoghi';
 import type { Game } from '../domain/turn';
 import { ANSELMO, honorific } from './advisor';
@@ -136,7 +136,8 @@ const annoPeste = (g: Game) => {
 
 export function dialogoPesteHtml(g: Game, opzioni: OpzionePeste[]): string {
   const x = pesteOra(g.player, g.state.q)!, k = annoPeste(g), h = honorific(g.player);
-  const testo = x.casa ? APERTURE[k].citta(h) : APERTURE[k].borgo(h, g.player.borghi![x.borghi[0]].nome);
+  const carri = contagioGrano(g.player, g.state.q);
+  const testo = x.casa ? APERTURE[k].citta(h) : APERTURE[k].borgo(h, g.player.borghi![x.borghi[0]].nome) + (carri ? `\nE c'è di peggio: l'anno scorso i nostri carri hanno portato grano a ${carri}, e sono tornati indietro. Coi carrettieri. E con le PULCI dei carrettieri!` : '');
   return renderDialogo(ANSELMO, testo, opzioni.map(o => ({ id: o.id, testo: BATTUTE[o.id][k], effetto: promessa(g, o), ok: o.ok })));
 }
 
