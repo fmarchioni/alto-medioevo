@@ -13,7 +13,7 @@ import { annataOf, initAnnate, setAnnata } from './annate';
 import { granaryCapacity, SETTLER_MEDIA_PRICE, settlersFor, storeGrain } from './gabelle';
 import {
   CIAMBELLANO_THEFT_CHANCE, DECIMA, expireEffetti, fattiHarvestFactor, fattiRandom, fattoOptionOk, fattoOptions, hasEffetto, initFatti, pickFatto,
-  pilgrimIncome, resolveFatto, rollTargets, theftAmount,
+  INCENDIO_BOT, INCENDIO_FOCOLAI, incendioRidotto, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
@@ -774,6 +774,23 @@ export class Game {
     const id = pickFatto(st, f, st.current);
     if (!id) return;
     if (st.options.ricorrenza) segnaRicorrenza(p, fattoKey(id), st.q);
+    // l'incendio con la città: chi gioca spegne i focolai con un clic; i bot li spengono tutti una volta su tre (secondo l'anno)
+    if (id === 'incendio' && st.options.citta) {
+      if (!p.bot) {
+        st.phase = { kind: 'fatto', id, awaitingChoice: true, fiamme: true };
+        return;
+      }
+      if (((st.q * 7 + st.current * 13 + 1) % INCENDIO_BOT) === 0) {
+        this.incendioRidotto(INCENDIO_FOCOLAI);
+        return;
+      }
+    }
+    this.apriFatto(id);
+  }
+
+  /** Il fatto dell'anno: la scelta in attesa, o l'effetto subito. */
+  private apriFatto(id: FattoId): void {
+    const st = this.state, p = this.player, f = st.fatti!;
     if (fattoOptions(p, id).length) {
       const da = id === 'immigrati' ? borgoDeiProfughi(p, st.scalars.borghi ?? [], st.q) : undefined;
       st.phase = { kind: 'fatto', id, awaitingChoice: true, ...(da ? { da } : {}) };
@@ -786,10 +803,30 @@ export class Game {
     }
   }
 
+  /** L'incendio con dei focolai spenti: il danno ridotto (incendioRidotto), senza scelta. */
+  private incendioRidotto(spenti: number): void {
+    const outcome: FattoOutcome = incendioRidotto(this.player, spenti);
+    this.record({ t: 'fatto', o: outcome });
+    this.log(`fatto del reame: incendio (${spenti} focolai spenti)`);
+    this.state.phase = { kind: 'fatto', id: 'incendio', awaitingChoice: false, outcome };
+  }
+
+  /**
+   * L'incendio nella città, finito il tempo (o spenti tutti): con almeno un focolaio spento il danno cala (ne resta almeno
+   * INCENDIO_MIN); con nessuno brucia come sempre, con la scelta fra ricostruire e attendere (o il grano perduto).
+   */
+  spegniIncendio(spenti: number): void {
+    const ph = this.state.phase;
+    if (ph.kind !== 'fatto' || !ph.fiamme || !ph.awaitingChoice) throw new Error('nessun incendio da spegnere');
+    const n = Math.max(0, Math.min(INCENDIO_FOCOLAI, Math.floor(spenti)));
+    if (n > 0) this.incendioRidotto(n);
+    else this.apriFatto('incendio');
+  }
+
   /** Scelte del fatto in attesa. */
   fattoChoices(): { id: string; ok: boolean }[] {
     const ph = this.state.phase;
-    if (ph.kind !== 'fatto' || !ph.awaitingChoice) return [];
+    if (ph.kind !== 'fatto' || !ph.awaitingChoice || ph.fiamme) return [];
     return fattoOptions(this.player, ph.id).map(id => ({ id, ok: fattoOptionOk(this.player, ph.id, id) }));
   }
 

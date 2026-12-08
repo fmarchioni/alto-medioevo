@@ -18,15 +18,15 @@ import { caricaEdifici, edificioAoe } from '../../battaglia/edifici-aoe';
 import MURA_AOE from '../../battaglia/edifici.json';
 import type { Struttura } from '../../battaglia/sim';
 import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, graficaAoe, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
-import { Effects } from './effects';
+import { Effects, type Emitter } from './effects';
 import { depthOf, TH, toWorld, TW } from './iso';
 import { added, addedFields, BANK_X, C, hash, RIVER_W, type CityModel, type CityObject } from './layout';
 import { drawFrame, drawStatic, frameFor, K, makeLayer, PEOPLE, place, VENTO, ventoMercato, ZOOM_MAX, type Camera, type Figure, type Placed } from './render';
-import { placeOf, type Scena } from './scene';
+import { INCENDIO_SECONDI, placeOf, type Luogo, type Scena } from './scene';
 import { advance, alLavoro, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, portaCasa, poseOf, postoReliquia, route, SOSTITUTI, stepOf, type Pt, type Walker } from './walkers';
 
 export { cityModel } from './layout';
-export { sceneOf } from './scene';
+export { INCENDIO_SECONDI, sceneOf } from './scene';
 export { cityExtra } from './stato';
 
 interface City {
@@ -41,6 +41,12 @@ let city: City | null = null;
  */
 export interface Caccia { presa(): void; fuggita(): void }
 let caccia: Caccia | null = null;
+/** Chi aspetta i focolai da spegnere (Fuoco.spegnibili, l'incendio): `finito` con quanti se ne sono spenti, a tempo scaduto o tutti spenti. */
+export interface Incendio { finito(spenti: number): void }
+let incendioAttivo: Incendio | null = null;
+export function incendioFocolai(c: Incendio | null): void {
+  incendioAttivo = c;
+}
 export function cacciaPreda(c: Caccia | null): void {
   caccia = c;
 }
@@ -150,6 +156,32 @@ function createCity(): City {
   /** È la preda della scena (Gruppo.preda)? */
   const preda = (w: Walker) => w.id.startsWith('scena') && !!scene?.gruppi[Number(w.id.split('-')[1])]?.preda;
 
+  /** I focolai da spegnere con un clic (Fuoco.spegnibili) e se l'incendio ha già avuto il suo esito. */
+  let focolai: { x: number; y: number; fuoco: Emitter; fumo: Emitter; spento: boolean }[] = [];
+  let fuocoChiuso = false;
+  const chiudiFuoco = () => {
+    if (fuocoChiuso || !focolai.length) return;
+    fuocoChiuso = true;
+    const n = focolai.filter(x => x.spento).length;
+    setTimeout(() => incendioAttivo?.finito(n), 0);
+  };
+  /**
+   * Dove sta il focolaio k di n sparsi: la prima metà sull'edificio (ai quattro canti di un lotto 2×2), gli altri sulle case più
+   * vicine. Senza l'edificio, tutti sulle case attorno al punto.
+   */
+  const puntoFocolaio = (m: CityModel, dove: Luogo, k: number, n: number) => {
+    const t = placeOf(m, dove), o = m.objects.find(x => x.gx === t[0] && x.gy === t[1]), sz = Math.max(1, o?.size ?? 1);
+    const suEdificio = Math.ceil(n / 2);
+    if (k < suEdificio) {
+      const canti: [number, number][] = [[0.3, 0.3], [0.7, 0.7], [0.7, 0.3], [0.3, 0.7]], [a, b] = canti[k % 4];
+      return toWorld(t[0] + sz * a, t[1] + sz * b);
+    }
+    const cx = t[0] + sz / 2, cy = t[1] + sz / 2;
+    const case_ = m.objects.filter(x => x.kind === 'casa').sort((p, q) => Math.hypot(p.gx - cx, p.gy - cy) - Math.hypot(q.gx - cx, q.gy - cy));
+    const h = case_[k - suEdificio];
+    return h ? toWorld(h.gx + 0.5, h.gy + 0.5) : toWorld(cx + (k - suEdificio + 1) * 1.2, cy - 0.5);
+  };
+
   /** Gli attori dell'imprevisto e i suoi effetti. */
   const stage = () => {
     cast = [];
@@ -183,7 +215,16 @@ function createCity(): City {
     });
     // la preda senza una strada (non dovrebbe succedere): è come se fosse fuggita
     if (scene.gruppi.some(gr => gr.preda) && !cast.some(preda)) setTimeout(() => caccia?.fuggita(), 0);
+    focolai = [];
+    fuocoChiuso = false;
     for (const f of scene.fuochi) for (let k = 0; k < f.n; k++) {
+      if (f.sparsi) {
+        const p = puntoFocolaio(m, f.dove, k, f.n);
+        const fuoco = effects.add({ kind: 'fuoco', x: p.x, y: p.y - 22, rate: 34, spread: 16, group: 'scena' });
+        const fumo = effects.add({ kind: 'fumo', x: p.x, y: p.y - 40, rate: 4, spread: 12, group: 'scena' });
+        if (f.spegnibili) focolai.push({ x: p.x, y: p.y, fuoco, fumo, spento: false });
+        continue;
+      }
       const t = placeOf(m, f.dove, k), big = f.dove === 'granaio' ? 2 : 1, p = center(t[0] + (big - 1) / 2 + (f.dove === 'granaio' ? (k - 1) * 0.5 : 0), t[1] + (big - 1) / 2);
       effects.add({ kind: 'fuoco', x: p.x, y: p.y - (f.dove === 'campi' ? 4 : 26), rate: f.dove === 'campi' ? 60 : 46, spread: f.dove === 'campi' ? 30 : 26, group: 'scena' });
       effects.add({ kind: 'fumo', x: p.x, y: p.y - (f.dove === 'campi' ? 16 : 44), rate: 6, spread: 18, group: 'scena' });
@@ -598,6 +639,12 @@ function createCity(): City {
     }
     if (still) {
       ambiente.ferma();
+      // senza animazioni il tempo non scorre: i focolai non si possono spegnere, e la preda è già fuggita
+      if (focolai.length) chiudiFuoco();
+      if (cast.some(w => preda(w) && !w.fermato)) {
+        for (const w of cast) if (preda(w)) w.fermato = true;
+        setTimeout(() => caccia?.fuggita(), 0);
+      }
       const fermi: Figure[] = [];
       aoeFigures(model, fermi);
       muraFigures(model, fermi);
@@ -620,6 +667,8 @@ function createCity(): City {
       }
     }
     cast = cast.filter(w => !w.done);
+    // i focolai: finito il tempo, o spenti tutti, l'incendio ha il suo esito
+    if (focolai.length && !fuocoChiuso && (focolai.every(x => x.spento) || clock - sceneAt >= INCENDIO_SECONDI)) chiudiFuoco();
     // i suoni (zitti sotto la battaglia animata, che ha i suoi): la campana se c'è la chiesa, il galoppo se si vede camminare una bestia, i passi secondo la gente in giro
     const vista = cam;
     const siVede = (w: Walker) => {
@@ -701,10 +750,21 @@ function createCity(): City {
     const p = premuto;
     premuto = null;
     const f = cam ?? frameNow();
-    if (!p || !f || !caccia || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
+    if (!p || !f || (!caccia && !focolai.length) || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
     const r = canvas.getBoundingClientRect(), wx = f.x + (e.clientX - r.left - r.width / 2) / f.z, wy = f.y + (e.clientY - r.top - r.height / 2) / f.z;
-    const m = 12 / f.z, v = predaVista;
-    if (!v || v.w.done || wx < v.x - m || wx > v.x + v.wd + m || wy < v.y - m || wy > v.y + v.ht + m) return;
+    const m = 12 / f.z;
+    // un focolaio acceso sotto il clic: si spegne (resta un filo di fumo)
+    const fiamma = fuocoChiuso ? undefined : focolai.find(x => !x.spento && Math.abs(wx - x.x) <= 14 + m && wy >= x.y - 46 - m && wy <= x.y + 8 + m);
+    if (fiamma) {
+      fiamma.spento = true;
+      effects.remove(fiamma.fuoco);
+      effects.remove(fiamma.fumo);
+      effects.add({ kind: 'fumo', x: fiamma.x, y: fiamma.y - 26, rate: 10, spread: 12, ttl: 1.2, group: 'scena' });
+      if (focolai.every(x => x.spento)) chiudiFuoco();
+      return;
+    }
+    const v = predaVista;
+    if (!caccia || !v || v.w.done || wx < v.x - m || wx > v.x + v.wd + m || wy < v.y - m || wy > v.y + v.ht + m) return;
     const w = v.w;
     w.mode = 'fermo';
     w.fermato = true;

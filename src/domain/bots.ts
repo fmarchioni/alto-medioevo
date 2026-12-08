@@ -249,6 +249,9 @@ function trade(c: Ctx, level: BotLevel): void {
  * con sfarzo se può; il medio sceglie a buon senso; il facile a caso.
  */
 function fatto(g: Game, level: BotLevel, rng: Rng): void {
+  // l'incendio da spegnere nella città (chi gioca in automatico): nessun focolaio spento, poi la scelta di sempre
+  const fuoco = g.state.phase;
+  if (fuoco.kind === 'fatto' && fuoco.fiamme && fuoco.awaitingChoice) g.spegniIncendio(0);
   const ph = g.state.phase;
   if (ph.kind !== 'fatto') return;
   if (ph.awaitingChoice) {

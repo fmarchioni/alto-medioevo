@@ -4,7 +4,7 @@
  * battaglia (prima dello scontro: poi festa o scongiuro secondo l'esito), sorpresa (l'inatteso),
  * gloria (incoronazione, titolo, vittoria) e intrigo (tradimenti, morti sospette, arresti).
  */
-import type { FattoId } from '../domain/fatti';
+import { INCENDIO_MIN, type FattoId } from '../domain/fatti';
 import { FUGA_EVENT, RIOT_EVENT } from '../domain/gabelle';
 import type { Game } from '../domain/turn';
 import type { Stacco } from './musica';
@@ -70,6 +70,9 @@ export function staccoDi(g: Game, avviso: Stacco | null = null, dispacci: Stacco
         : { tipo: 'sorpresa', key: `${base}-${ph.eventId}` };
     }
     case 'fatto':
+      // l'incendio da spegnere nella città: nessuna musica sopra il campanello; domato, la festa se spento tutto
+      if (ph.fiamme && ph.awaitingChoice) return null;
+      if (ph.outcome?.danno !== undefined) return { tipo: ph.outcome.danno <= INCENDIO_MIN ? 'festa' : 'scongiuro', key: `${base}-${ph.id}-domato` };
       return { tipo: FATTO[ph.id], key: `${base}-${ph.id}` };
     case 'impresa':
       return { tipo: ph.esito === 'riuscita' ? 'festa' : 'intrigo', key: `${base}-${ph.id}` };

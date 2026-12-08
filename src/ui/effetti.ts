@@ -46,6 +46,9 @@ export function effettoDi(g: Game): { suono: Suono; key: string } | null {
       return s ? { suono: s, key: `${base}-${ph.eventId}${ph.awaitingChoice ? '-prima' : ''}` } : null;
     }
     case 'fatto': {
+      // l'incendio da spegnere nella città: il campanello d'allarme; domato, niente
+      if (ph.fiamme && ph.awaitingChoice) return { suono: 'allarme', key: `${base}-${ph.id}-fiamme` };
+      if (ph.outcome?.danno !== undefined) return null;
       const s = FATTO[ph.id];
       return s ? { suono: s, key: `${base}-${ph.id}` } : null;
     }

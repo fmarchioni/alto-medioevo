@@ -52,8 +52,15 @@ export class Effects {
     return this.seed / 4294967296;
   }
 
-  add(e: Omit<Emitter, 'acc'>): void {
-    this.emitters.push({ ...e, acc: this.rnd() });
+  add(e: Omit<Emitter, 'acc'>): Emitter {
+    const x = { ...e, acc: this.rnd() };
+    this.emitters.push(x);
+    return x;
+  }
+
+  /** Spegne una sorgente (il focolaio cliccato). */
+  remove(e: Emitter): void {
+    this.emitters = this.emitters.filter(x => x !== e);
   }
 
   /** Spegne le sorgenti di un gruppo (le particelle già nate finiscono la loro vita). */

@@ -7,7 +7,7 @@
  * (effects.ts) quando la sua chiave cambia.
  */
 import { pesteCitta } from '../../domain/borghi';
-import { hasEffetto } from '../../domain/fatti';
+import { fireTarget, hasEffetto, INCENDIO_FOCOLAI } from '../../domain/fatti';
 import type { FactionId } from '../../domain/fazioni';
 import type { EventOutcome, GameState } from '../../domain/types';
 import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/rules';
@@ -21,7 +21,7 @@ import { graficaAoe } from './atlanti';
 
 /** Luoghi della città a cui un copione può riferirsi; `placeOf` li traduce in tessere sulla pianta del momento. */
 export type Luogo = 'nord' | 'ovest' | 'sud' | 'riva' | 'bosco' | 'palazzo' | 'piazza' | 'soglia-nord' | 'soglia-ovest' | 'soglia-sud' | 'soglia-est'
-  | 'granaio' | 'mercato' | 'chiesa' | 'mulino' | 'case' | 'campi'
+  | 'granaio' | 'mercato' | 'opificio' | 'chiesa' | 'mulino' | 'case' | 'campi'
   /** sulla strada del nord, appena fuori dalle mura esterne (le soglie stanno fra le due cerchie) */
   | 'fuori-nord'
   /** un passo oltre la porta nord più esterna: chi ci arriva è uscito dalla città */
@@ -54,13 +54,23 @@ export interface Gruppo {
   durata?: number;
 }
 
+/** Un incendio: dove e quanti focolai. */
+export interface Fuoco {
+  dove: Luogo;
+  n: number;
+  /** i focolai si spargono: metà sull'edificio (2×2), gli altri sulle case più vicine */
+  sparsi?: boolean;
+  /** si spengono con un clic, entro INCENDIO_SECONDI (l'incendio con la città: incendioFocolai) */
+  spegnibili?: boolean;
+}
+
 export interface Scena {
   /** cambia quando la scena va rifatta */
   key: string;
   vita: Vita;
   gruppi: Gruppo[];
   /** incendi: luogo e quanti focolai */
-  fuochi: { dove: Luogo; n: number }[];
+  fuochi: Fuoco[];
   /** monete che salgono; `verso`: spinte in quella direzione (il riscatto va ai nemici) */
   monete?: { dove: Luogo; verso?: Luogo };
   polvere?: Luogo;
@@ -202,6 +212,16 @@ export function ritornoSoldati(st: GameState, i: number): Gruppo[] {
 }
 
 /** Fatti del reame (src/domain/fatti.ts) che hanno qualcosa da far vedere. */
+/** Secondi per spegnere i focolai dell'incendio (Game.spegniIncendio): finito il tempo, quelli accesi bruciano. */
+export const INCENDIO_SECONDI = 4;
+
+/** L'incendio con la città: sull'edificio che brucia (fireTarget) e sulle case accanto; prima da spegnere, poi acceso o domato. */
+function incendio(st: GameState, i: number, fase: 'fiamme' | 'acceso' | 'domato'): Copione {
+  const p = st.players[i], t = p ? fireTarget(p) : 'grano', dove: Luogo = t === 'grano' ? 'granaio' : t;
+  if (fase === 'domato') return { folla: 0.7, polvere: dove };
+  return { folla: 0.5, fuochi: [{ dove, n: INCENDIO_FOCOLAI, sparsi: true, ...(fase === 'fiamme' ? { spegnibili: true } : {}) }] };
+}
+
 /** Secondi che ha chi gioca per cliccare il ciambellano prima che passi la porta. */
 export const CACCIA_SECONDI = 2;
 
@@ -339,8 +359,11 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
       tag = `${ph.eventId}:${ph.faction ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;
       ricorda('evento');
     } else if (ph.kind === 'fatto') {
-      c = FATTI[ph.id] ?? {};
-      tag = ph.id;
+      // l'incendio con la città: i focolai da spegnere; poi brucia (nessuno spento) o è domato
+      const fuoco = ph.id === 'incendio' && (ph.fiamme || ph.outcome?.danno !== undefined || !!st.options?.citta);
+      const fase = ph.fiamme && ph.awaitingChoice ? 'fiamme' : ph.outcome?.danno !== undefined ? 'domato' : 'acceso';
+      c = fuoco ? incendio(st, i, fase) : FATTI[ph.id] ?? {};
+      tag = fuoco ? `incendio-${fase}` : ph.id;
       ricorda('fatto');
     } else {
       // finita la vignetta, l'imprevisto (o il fatto) resta sulla mappa fino alla fine del turno
@@ -451,6 +474,7 @@ export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
       return (['nord', 'ovest', 'sud'] as const).map(l => placeOf(m, l)).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0];
     }
     case 'granaio': return at('granaio', [C, C + 2]);
+    case 'opificio': return at('opificio', at('mercato', [C + 2, C + 2]));
     case 'mercato': return at('mercato', at('fondaco', [C + 2, C + 2]));
     case 'chiesa': return at('chiesa', [C - 2, C]);
     case 'mulino': return at('mulino', [BANK_X - 1, C - 1]);

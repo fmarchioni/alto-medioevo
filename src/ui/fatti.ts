@@ -6,7 +6,7 @@
 import {
   CIAMBELLANO_BONUS, CIAMBELLANO_THEFT_CHANCE, CIAMBELLANO_YEARS, DECIMA, fireTarget, IMMIGRANT_FOOD, immigrantCount,
   MULINO_BONUS, MULINO_YEARS, mulinoCost, MUFFA, PROCESSO_COST, rebuildCost, RELIQUIA_YEARS, SDEGNO_MALUS, SDEGNO_YEARS,
-  visitCost, type Effetto, type FattoId, type FattoOutcome,
+  visitCost, INCENDIO_FOCOLAI, type Effetto, type FattoId, type FattoOutcome,
 } from '../domain/fatti';
 import type { Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -108,11 +108,11 @@ const INFO: Record<FattoId, Info> = {
 export const fattoTitle = (id: FattoId) => INFO[id].title;
 
 /** La vignetta del bando: l'araldo in piazza e il cartiglio illustrato; `da`: il borgo da cui vengono i profughi. */
-export function fattoScene(id: FattoId, da?: string): string {
-  const i = da ? { ...INFO[id], title: `Profughi da ${da}`, text: `${stemmaBorgo(da)}Profughi da <b>${da}</b>: nel borgo c'è carestia, e le famiglie affamate chiedono di stabilirsi nel vostro feudo.` } : INFO[id];
+export function fattoScene(id: FattoId, da?: string, voce?: { sound: string; text: string }): string {
+  const i = voce ? { ...INFO[id], text: voce.text } : da ? { ...INFO[id], title: `Profughi da ${da}`, text: `${stemmaBorgo(da)}Profughi da <b>${da}</b>: nel borgo c'è carestia, e le famiglie affamate chiedono di stabilirsi nel vostro feudo.` } : INFO[id];
   // vista moderna: l'illustrazione dipinta al posto dell'araldo col cartiglio
   const art = isPainted() ? fattoIllustration(id) : undefined;
-  if (art) return illustrated(art, { caption: i.text, sound: i.good ? 'UDITE! UDITE!' : 'AHIMÈ!', line: '' }, i.title);
+  if (art) return illustrated(art, { caption: i.text, sound: voce?.sound ?? (i.good ? 'UDITE! UDITE!' : 'AHIMÈ!'), line: '' }, i.title);
   return `<figure class="comic fatto-${i.good ? 'good' : 'bad'}">
     <figcaption class="comic-caption">${i.text}</figcaption>
     <svg viewBox="0 0 320 180" class="comic-scene" role="img" aria-label="${i.title}">
@@ -121,7 +121,7 @@ export function fattoScene(id: FattoId, da?: string): string {
       <g transform="translate(90 34)"><rect x="-6" y="-6" width="132" height="98" rx="6" fill="#f6ecd2" stroke="#8a6b3e" stroke-width="3"/>
         <svg x="0" y="0" width="120" height="86" viewBox="0 0 120 86">${i.icon}</svg></g>
     </svg>
-    <div class="comic-sound" aria-hidden="true">${i.good ? 'UDITE! UDITE!' : 'AHIMÈ!'}</div>
+    <div class="comic-sound" aria-hidden="true">${voce?.sound ?? (i.good ? 'UDITE! UDITE!' : 'AHIMÈ!')}</div>
   </figure>`;
 }
 
@@ -155,6 +155,14 @@ export function fattoCaption(o: FattoOutcome, p: Player): string {
     case 'eredita':
       return o.acri ? `Il lascito comprende ${o.acri} acri di buona terra.` : o.mercati ? 'Il lascito comprende un mercato avviato.' : o.opifici ? 'Il lascito comprende un opificio sul fiume.' : `Il lascito vale ${n(o.scudi)} scudi sonanti.`;
     case 'incendio':
+      if (o.danno !== undefined) {
+        // a parole, senza percentuali: quanti focolai si sono spenti, e il danno in scudi o in grano
+        const k = o.spenti ?? 0;
+        const quanti = k >= INCENDIO_FOCOLAI ? 'Tutti i focolai sono stati spenti in tempo' : k >= INCENDIO_FOCOLAI * 0.75 ? 'Quasi tutti i focolai sono stati spenti'
+          : k >= INCENDIO_FOCOLAI / 2 ? 'Buona parte dei focolai è stata spenta' : 'Solo alcuni focolai sono stati spenti';
+        const dove = fireTarget(p) === 'opificio' ? "all'opificio" : 'ai mercati';
+        return o.grano ? `${quanti}, ma le fiamme si sono prese ${n(-o.grano)} misure di grano.` : `${quanti}, ma le fiamme hanno causato danni ${dove} per ${n(-o.scudi)} scudi.`;
+      }
       if (o.option === 'ricostruire') return `Le botteghe si ricostruiscono subito: ${n(o.scudi)} scudi.`;
       if (o.mercati) return 'Il mercato bruciato resta un cumulo di cenere.';
       if (o.opifici) return "L'opificio bruciato resta un cumulo di cenere.";
@@ -203,7 +211,7 @@ export function fattoSentence(o: FattoOutcome): string {
     case 'mulino': return o.option === 'finanziare' ? `Finanziò un mulino di nuova fattura, con ${n(o.scudi)} scudi.` : 'Rifiutò di finanziare il mulino di un mastro forestiero.';
     case 'immigrati': return o.option === 'accogliere' ? `Accolse nelle sue terre famiglie di profughi${o.da ? ` da ${o.da}, dov'era carestia` : ''}${o.servi > 0 ? `: ${n(o.servi)} nuovi servi` : ', che portarono però una malattia'}.` : `Respinse le famiglie di profughi${o.da ? ` che da ${o.da}, dov'era carestia,` : ' che'} chiedevano asilo.`;
     case 'eredita': return `Un nobile senza eredi lasciò i suoi beni al casato${o.acri ? `: ${o.acri} acri di terra` : o.mercati ? ': un mercato' : o.opifici ? ': un opificio' : `: ${n(o.scudi)} scudi`}.`;
-    case 'incendio': return o.option === 'ricostruire' ? `Un incendio devastò le botteghe, ed egli le fece ricostruire con ${n(o.scudi)} scudi.` : `Un incendio devastò ${o.mercati ? 'un mercato' : o.opifici ? 'un opificio' : 'i granai'}${o.option ? ', ed egli non lo ricostruì' : ''}.`;
+    case 'incendio': return o.danno !== undefined ? `Un incendio divampò ${o.grano ? 'nei granai' : 'fra le botteghe'}, ma fu domato prima che divorasse tutto.` : o.option === 'ricostruire' ? `Un incendio devastò le botteghe, ed egli le fece ricostruire con ${n(o.scudi)} scudi.` : `Un incendio devastò ${o.mercati ? 'un mercato' : o.opifici ? 'un opificio' : 'i granai'}${o.option ? ', ed egli non lo ricostruì' : ''}.`;
     case 'ciambellano': return `Il ciambellano fu sorpreso a rubare ${n(o.furto ?? 0)} scudi; ${o.option === 'processare' ? 'fu processato e messo in catene' : 'il signore chiuse un occhio'}.`;
     case 'reliquia': return 'Nella pieve si trovarono le spoglie di un santo, e i pellegrini presero a giungere da ogni dove.';
     case 'visitaRe': return o.option === 'sontuosa' ? `Il re visitò il feudo, accolto con feste che costarono ${n(o.scudi)} scudi e diedero gran lustro al casato.` : 'Il re visitò il feudo e ne ripartì offeso per la povera accoglienza.';

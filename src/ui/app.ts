@@ -7,7 +7,7 @@ import type { RateKind } from '../domain/economy';
 import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/gabelle';
 import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni';
 import { aiutoScelto, battagliaBriganti, battagliaCovo, battagliaFazione, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
-import type { Sorte } from '../domain/fatti';
+import { fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
 import { BRIGANTI, EVENTS } from '../domain/events';
@@ -47,7 +47,7 @@ import { buildInterlude, renderInterlude, snapshot, type Interlude, type YearSna
 import { impreseAside, renderImpresa } from './imprese';
 import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
 import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vista } from './theme';
-import { cacciaPreda, cityExtra, cityModel, sceneOf, showCity } from './citta';
+import { cacciaPreda, incendioFocolai, INCENDIO_SECONDI, cityExtra, cityModel, sceneOf, showCity } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
 import { ANSELMO, honorific } from './advisor';
 import { consiglioAnnuale } from './consiglio';
@@ -525,6 +525,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         presa: () => { if (fuga()) act(() => g.inseguiCiambellano(true)); },
         fuggita: () => { if (fuga()) act(() => g.inseguiCiambellano(false)); },
       } : null);
+      // l'incendio: i focolai si spengono con un clic; finito il tempo, quelli spenti riducono il danno
+      const fiamme = () => g.state.phase.kind === 'fatto' && !!g.state.phase.fiamme && g.state.phase.awaitingChoice;
+      incendioFocolai(slot && !ui.realmReview && fiamme() ? { finito: n => { if (fiamme()) act(() => g.spegniIncendio(n)); } } : null);
     }
     // l'imprevisto sta tutto in vista: la vignetta si adatta all'altezza della finestra
     fitComic(root);
@@ -1026,6 +1029,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'riscatto': return act(() => g!.chooseEvent('riscatto'));
       case 'afterEvent': return act(() => g!.continueAfterEvent());
       case 'lasciaCiambellano': return act(() => g!.inseguiCiambellano(false));
+      case 'lasciaBruciare': return act(() => g!.spegniIncendio(0));
       case 'battaglie': {
         const ph = g!.state.phase;
         if (ph.kind !== 'battaglie' || ui.inBattaglia) return;
@@ -1432,6 +1436,12 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
               <span class="card-title">${t.label}</span><span class="card-sub">${o.ok ? t.sub : 'non ve lo potete permettere'}</span></button>`;
           }).join('')}</div>`
         : '';
+      if (ph.fiamme && ph.awaitingChoice) {
+        // l'incendio nella città: la vignetta dice di spegnerlo, i focolai si cliccano sulla mappa
+        body = fattoScene(ph.id, ph.da, { sound: 'AL FUOCO!', text: `Il fuoco divampa ${fireTarget(p) === 'grano' ? 'nei granai' : fireTarget(p) === 'mercato' ? 'nel mercato' : "nell'opificio"} e sulle case accanto! <b>Cliccate i ${INCENDIO_FOCOLAI} focolai nella città</b> entro ${INCENDIO_SECONDI} secondi: ognuno spento riduce il danno.` })
+          + (moderna ? '' : '<p class="big">Senza la città non lo si può spegnere.</p><div class="btns"><button data-act="lasciaBruciare" class="ghost">Prosegui</button></div>');
+        break;
+      }
       body = ph.awaitingChoice ? `${fattoScene(ph.id, ph.da)}${cards}`
         : inComic(fattoScene(ph.id, ph.da), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', fattoCaption(ph.outcome!, p));
       break;
@@ -1575,7 +1585,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, imprevisti, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna
     // il ciambellano in fuga no: si cerca nella città, e la sua vignetta resta nella colonna accanto
-    casataOpen || ph.kind === 'rendite' || (ph.kind === 'evento' && !ph.caccia && ph.outcome?.preso === undefined) || ph.kind === 'fatto' || ph.kind === 'impresa' || ph.kind === 'successione'
+    casataOpen || ph.kind === 'rendite' || (ph.kind === 'evento' && !ph.caccia && ph.outcome?.preso === undefined) || (ph.kind === 'fatto' && !ph.fiamme && ph.outcome?.danno === undefined) || ph.kind === 'impresa' || ph.kind === 'successione'
       || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (trade.mode === 'borghi' || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
     casataOpen);
   return `

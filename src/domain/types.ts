@@ -306,7 +306,8 @@ export const GAME_OPTIONS: Options = {
 };
 
 export type Phase =
-  | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome; /** il borgo vicino da cui vengono i profughi */ da?: string }
+  | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome; /** il borgo vicino da cui vengono i profughi */ da?: string;
+    /** l'incendio con la città: i focolai da spegnere con un clic, prima della scelta (Game.spegniIncendio) */ fiamme?: true }
   /** esito di un'impresa temeraria; poi si torna alla fase `dopo` ('inizio': all'inizio del turno) */
   | { kind: 'impresa'; id: ImpresaId; esito: EsitoImpresa; amount: number; dopo: 'inizio' | 'commercio' | 'investimenti' }
   | { kind: 'commercio' }

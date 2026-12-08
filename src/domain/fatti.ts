@@ -74,6 +74,32 @@ export const SDEGNO_MALUS = 0.05;
 export const SDEGNO_YEARS = 5;
 export const DECIMA = 0.05;
 export const MUFFA = 0.2;
+/**
+ * L'incendio con la città (Game.spegniIncendio): INCENDIO_FOCOLAI focolai da spegnere con un clic. Ognuno spento toglie la sua parte
+ * del danno, ma ne resta almeno INCENDIO_MIN. I bot li spengono tutti una volta su INCENDIO_BOT, le altre nessuno.
+ */
+export const INCENDIO_FOCOLAI = 4, INCENDIO_MIN = 0.2, INCENDIO_BOT = 3;
+
+/** La parte del danno che resta con `spenti` focolai spenti. */
+export const dannoIncendio = (spenti: number) => Math.max(INCENDIO_MIN, 1 - spenti / INCENDIO_FOCOLAI);
+
+/**
+ * L'incendio ridotto: con dei focolai spenti l'edificio resta in piedi e si ripara (la parte `danno` della ricostruzione), o
+ * brucia quella parte del grano che il fuoco si sarebbe preso.
+ */
+export function incendioRidotto(p: Player, spenti: number): FattoOutcome {
+  const danno = dannoIncendio(spenti), out: FattoOutcome = { id: 'incendio', scudi: 0, servi: 0, grano: 0, danno, spenti };
+  if (fireTarget(p) === 'grano') {
+    const v = -INT(p.grano * MUFFA * danno);
+    p.grano += v;
+    out.grano = v;
+  } else {
+    const v = -INT(rebuildCost(p) * danno);
+    p.scudi += v;
+    out.scudi = v;
+  }
+  return out;
+}
 
 const share = (scudi: number, pct: number, min: number) => Math.max(min, INT(Math.max(0, scudi) * pct));
 export const mulinoCost = (p: Player) => share(p.scudi, 0.1, 1000);
@@ -214,6 +240,10 @@ export interface FattoOutcome {
   effetto?: EffettoKind;
   /** il ciambellano ha rubato */
   furto?: number;
+  /** l'incendio con la città, con dei focolai spenti: la parte del danno pieno che resta (INCENDIO_MIN..1) */
+  danno?: number;
+  /** e quanti focolai si sono spenti, su INCENDIO_FOCOLAI */
+  spenti?: number;
 }
 
 /** Un fatto può avere opzioni non praticabili (mancano scudi o grano). */
