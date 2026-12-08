@@ -7,7 +7,7 @@ import { FEUDI, titleName, wealthIndex } from '../domain/rank';
 import type { GameState, Player } from '../domain/types';
 import { renderRealmMap } from './map';
 import { isPainted, paintedPortrait, pick } from './speaker';
-import { voltoSignore } from './volti';
+import { voltiSignori } from './volti';
 
 export interface PlayerSnapshot {
   scudi: number;
@@ -86,7 +86,7 @@ export function buildInterlude(before: YearSnapshot, state: GameState, mapMarker
       promotedTo: p.title !== b.title ? titleName(p.title) : null,
     };
   });
-  return { year, nextYear: year + 1, proclamation: proclaim(year, players), players, map: renderRealmMap(alive.map(x => x.p), mapMarkers, alive.map(x => x.i), mapRoutes, alive.map(x => voltoSignore(state, x.i))), closing: false };
+  return { year, nextYear: year + 1, proclamation: proclaim(year, players), players, map: renderRealmMap(alive.map(x => x.p), mapMarkers, alive.map(x => x.i), mapRoutes, voltiSignori(state, alive.map(x => x.i))), closing: false };
 }
 
 function proclaim(year: number, players: PlayerChronicle[]): string {

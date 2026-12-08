@@ -87,8 +87,8 @@ export const BORGHI = {
    * (venduto, donato o prestato): i carri tornano col morbo. Una volta sola per epidemia (contagioGrano).
    */
   peste: { regno: [[4, 12]], dinastia: [[4, 20], [30, 50]], citta: [0.25, 0.5, 0.25], dopo: 2, domanda: 0.25, misure: 2, mercati: { citta: 0.5, borghi: 0.75, sorte: 25 }, ripresa: 100, grano: 0.9 },
-  /** servi che la peste in città si porta via (su cento), senza e con il lazzaretto; il lazzaretto costa `costo` scudi per servo, almeno `minimo` */
-  lazzaretto: { senza: 40, con: 20, costo: 1, minimo: 1000 },
+  /** servi che la peste in città si porta via (su cento), senza e con il lazzaretto; il lazzaretto costa sempre `costo` scudi */
+  lazzaretto: { senza: 40, con: 20, costo: 1000 },
 };
 
 /** L'ultima peste attorno a un signore: l'anno, se ha colpito la sua città o quale borgo, e l'anno in cui è cominciata l'epidemia. */
@@ -97,6 +97,8 @@ export interface Peste { q: number; casa: boolean; borghi: number[]; dal?: numbe
 
 /** vittoria: il covo è espugnato; mezza: la banda si disperde per un anno; sconfitta */
 export type EsitoCovo = 'vittoria' | 'mezza' | 'sconfitta';
+/** L'assalto al covo combattuto sul campo (battaglie animate): l'esito e i caduti veri, al posto dei dadi. */
+export interface AssaltoCombattuto { esito: EsitoCovo; servi: number; soldati: number }
 
 export type SceltaBorgo = 'vendi' | 'dona' | 'presta';
 
@@ -255,7 +257,11 @@ export function rischioPeste(p: Player, q: number): number {
 /** Il lazzaretto vale per l'epidemia in corso. */
 export const haLazzaretto = (p: Player) => p.lazzaretto !== undefined && p.lazzaretto === p.peste?.dal;
 
-export const costoLazzaretto = (p: Player) => Math.max(BORGHI.lazzaretto.minimo, Math.ceil((Math.max(0, p.servi) * BORGHI.lazzaretto.costo) / 100) * 100);
+/** Il lazzaretto costa sempre lo stesso, grande o piccola che sia la città. */
+export const costoLazzaretto = (_p?: Player) => BORGHI.lazzaretto.costo;
+
+/** Il lazzaretto si vede in città finché dura l'epidemia per cui è stato costruito: a peste finita si smonta. */
+export const lazzarettoInPiedi = (p: Player, q: number) => haLazzaretto(p) && !!pesteOra(p, q);
 
 /** Si può costruire il lazzaretto? Solo con la peste nei borghi, prima che arrivi in città. */
 export function puoLazzaretto(p: Player, q: number): { ok: true } | { ok: false; reason: string } {
@@ -296,13 +302,15 @@ const conTetto = (v: number, abitanti: number) => Math.max(0, Math.min(v, abitan
 /** redento: il borgo era un covo di briganti, e non lo è più */
 export interface EsitoBorgo { ok: true; scudi: number; gente: number; redento?: boolean }
 
-/** Dà grano a un borgo che lo chiede: vendendolo, donandolo o prestandolo. */
-export function daiAlBorgo(p: Player, b: Borgo, r: RichiestaBorgo, scelta: SceltaBorgo, qty: number, q: number): EsitoBorgo | { ok: false; reason: string } {
+/** Dà grano a un borgo che lo chiede: vendendolo, donandolo o prestandolo. `maggiora`: le misure vendute con la rendita maggiorata. */
+export function daiAlBorgo(
+  p: Player, b: Borgo, r: RichiestaBorgo, scelta: SceltaBorgo, qty: number, q: number, maggiora: (qty: number) => number = x => x,
+): EsitoBorgo | { ok: false; reason: string } {
   if (qty <= 0 || !Number.isInteger(qty)) return { ok: false, reason: 'quantità non valida' };
   if (qty > r.misure - r.dato) return { ok: false, reason: `${b.nome} non chiede tanto grano` };
   if (qty > p.grano) return { ok: false, reason: 'non possedete tanto grano' };
   if (scelta === 'presta' && b.prestito) return { ok: false, reason: `${b.nome} deve ancora rendervi il grano dell'ultimo prestito` };
-  const scudi = scelta === 'vendi' ? (qty * r.prezzo) / 1000 : 0, gente = genteConTetto(p, r, qty, scelta);
+  const scudi = scelta === 'vendi' ? (maggiora(qty) * r.prezzo) / 1000 : 0, gente = genteConTetto(p, r, qty, scelta);
   p.grano -= qty;
   p.scudi += scudi;
   p.servi += gente;
@@ -397,10 +405,12 @@ export function forzeCovo(p: Player, abitanti: number, soldati: number): ForzeCo
 }
 
 /** L'assalto: toglie i servi caduti e cambia il borgo; i soldati caduti li toglie l'espansione. Due numeri a sorte. */
-export function assaltaCovo(p: Player, b: Borgo, f: ForzeCovo, q: number, rnd: () => number): { esito: EsitoCovo; servi: number; soldati: number } {
-  const x = rnd(), esito: EsitoCovo = x < f.chance ? 'vittoria' : x < f.chance + (1 - f.chance) * BORGHI.assalto.mezza ? 'mezza' : 'sconfitta';
+export function assaltaCovo(p: Player, b: Borgo, f: ForzeCovo, q: number, rnd: () => number, campo?: AssaltoCombattuto): { esito: EsitoCovo; servi: number; soldati: number } {
+  const x = rnd(), dadi: EsitoCovo = x < f.chance ? 'vittoria' : x < f.chance + (1 - f.chance) * BORGHI.assalto.mezza ? 'mezza' : 'sconfitta';
+  const esito = campo?.esito ?? dadi;
   const [min, max] = BORGHI.caduti[esito], quota = min + (max - min) * rnd();
-  const servi = INT(f.servi * quota), soldati = INT((f.soldati * quota) / 2);
+  const servi = campo ? Math.min(f.servi, Math.max(0, Math.round(campo.servi))) : INT(f.servi * quota);
+  const soldati = campo ? Math.min(f.soldati, Math.max(0, Math.round(campo.soldati))) : INT((f.soldati * quota) / 2);
   p.servi -= servi;
   b.assalto = q;
   if (esito === 'vittoria') pacificaBorgo(b);

@@ -54,13 +54,13 @@ function feudo(g: Game, sp: SpadeState | undefined): Paragrafo {
   }
   const soglia = RANK_THRESHOLDS[r - 1];
   if (soglia !== undefined) {
-    const opera = prossimaOpera(p);
+    const opera = prossimaOpera(p, g.cerchieOpera());
     if (ka < soglia) frasi.push(`Per il titolo di ${titleName(r + p.gender)} vi mancano ${n(soglia - ka)} di ricchezza.`);
     else if (r >= rangoMassimo(p) && opera) {
       frasi.push(`La ricchezza basterebbe per il titolo di ${titleName(r + p.gender)}, ma manca l'opera della vostra era: ${opera.nome.toLowerCase()}.`);
       if (urgenza < 4) {
-        // che cosa manca davvero: le botteghe, gli scudi o il grano (il motivo lo dice il regolamento delle ere)
-        const puo = puoCostruireOpera(p);
+        // che cosa manca davvero: le botteghe, le mura, gli scudi o il grano (il motivo lo dice il regolamento delle ere)
+        const puo = puoCostruireOpera(p, g.cerchieOpera());
         urgenza = puo.ok ? 4 : 3;
         consiglio = puo.ok ? `costruire ${opera.nome.toLowerCase()}: senza l'opera il titolo non viene, per quanto siate ricchi` : `preparare ${opera.nome.toLowerCase()}, perché senza l'opera il titolo non viene: ${puo.reason}`;
       }

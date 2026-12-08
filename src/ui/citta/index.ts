@@ -14,6 +14,9 @@ import { Assets, casaAoe } from './assets';
 import { CASE_AOE } from './case-aoe';
 import { ATLANTE_AOE_BASE, ATLANTE_AOE_SCALA } from './atlanti-aoe';
 import { EDIFICI_AOE } from './edifici-aoe';
+import { caricaEdifici, edificioAoe } from '../../battaglia/edifici-aoe';
+import MURA_AOE from '../../battaglia/edifici.json';
+import type { Struttura } from '../../battaglia/sim';
 import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, graficaAoe, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
 import { Effects } from './effects';
 import { depthOf, TH, toWorld, TW } from './iso';
@@ -31,6 +34,16 @@ interface City {
 }
 
 let city: City | null = null;
+
+/**
+ * Chi aspetta l'omino da prendere (Gruppo.preda, il ciambellano in fuga): `presa` al clic su di lui, `fuggita` quando
+ * arriva in fondo al cammino. Lo imposta la pagina finché la scena lo chiede; null: nessuno aspetta.
+ */
+export interface Caccia { presa(): void; fuggita(): void }
+let caccia: Caccia | null = null;
+export function cacciaPreda(c: Caccia | null): void {
+  caccia = c;
+}
 
 /** Mette il canvas della città nel segnaposto e mostra il modello, con la scena della fase in corso. */
 export function showCity(slot: HTMLElement, model: CityModel, scene?: Scena): void {
@@ -132,6 +145,11 @@ function createCity(): City {
     }
   };
 
+  /** Dove si è disegnata la preda nell'ultimo fotogramma: il clic la cerca lì */
+  let predaVista: { w: Walker; x: number; y: number; wd: number; ht: number } | null = null;
+  /** È la preda della scena (Gruppo.preda)? */
+  const preda = (w: Walker) => w.id.startsWith('scena') && !!scene?.gruppi[Number(w.id.split('-')[1])]?.preda;
+
   /** Gli attori dell'imprevisto e i suoi effetti. */
   const stage = () => {
     cast = [];
@@ -147,7 +165,12 @@ function createCity(): City {
       const spread = gr.da === 'case' || gr.da === 'campi';
       const shared = spread ? null : route(m, blocked, placeOf(m, gr.da), placeOf(m, gr.a));
       for (let j = 0; j < gr.n; j++) {
-        const path = spread ? route(m, blocked, placeOf(m, gr.da, j + gi * 3), placeOf(m, gr.a)) : shared;
+        let path = spread ? route(m, blocked, placeOf(m, gr.da, j + gi * 3), placeOf(m, gr.a)) : shared;
+        // con la durata si parte lungo la strada, a gr.durata secondi dalla meta
+        if (path && gr.durata) {
+          const cum = makeWalker('', '', path).cum, resta = cum[cum.length - 1] - gr.speed * gr.durata;
+          path = path.slice(Math.max(0, Math.min(path.length - 2, cum.findIndex(v => v >= resta))));
+        }
         if (!path || path.length < 2) continue;
         // in doppia fila: chi sta dietro si ferma prima e parte dopo
         const row = Math.floor(j / 2), len = makeWalker('', '', path).cum.slice(-1)[0];
@@ -158,6 +181,8 @@ function createCity(): City {
         }));
       }
     });
+    // la preda senza una strada (non dovrebbe succedere): è come se fosse fuggita
+    if (scene.gruppi.some(gr => gr.preda) && !cast.some(preda)) setTimeout(() => caccia?.fuggita(), 0);
     for (const f of scene.fuochi) for (let k = 0; k < f.n; k++) {
       const t = placeOf(m, f.dove, k), big = f.dove === 'granaio' ? 2 : 1, p = center(t[0] + (big - 1) / 2 + (f.dove === 'granaio' ? (k - 1) * 0.5 : 0), t[1] + (big - 1) / 2);
       effects.add({ kind: 'fuoco', x: p.x, y: p.y - (f.dove === 'campi' ? 4 : 26), rate: f.dove === 'campi' ? 60 : 46, spread: f.dove === 'campi' ? 30 : 26, group: 'scena' });
@@ -456,6 +481,30 @@ function createCity(): City {
    * disegnano a ogni fotogramma, col punto a terra al centro dell'impronta e la scala degli omini di AoE.
    */
   const aoeEdificio = (o: CityModel['objects'][number]) => (EDIFICI_AOE[o.sprite] ? assets.get(`aoe-edificio:${o.sprite}`) : undefined);
+  // ---- le mura di AoE (gli atlanti del campo di battaglia, src/battaglia/edifici-aoe.ts): tratti, porte, torri e torri di guardia.
+  // Finché gli atlanti non sono pronti la città mostra le mura dipinte; la breccia dell'assedio resta quella dipinta (AoE non ha un
+  // tratto rotto da fermo)
+  let muraPronte = 0, muraCaricate = false;
+  const MURA_PEZZI = Object.keys(MURA_AOE).length;
+  const muraAoe = () => aoeAcceso && muraPronte >= MURA_PEZZI;
+  const pezzoDiMura = (o: CityObject) => (o.kind === 'mura' || o.kind === 'porta' || o.kind === 'torre') && o.sprite !== 'mura-breccia';
+  let strutture: { model: CityModel | null; tutte: Struttura[]; dove: Map<string, Struttura> } = { model: null, tutte: [], dove: new Map() };
+  const struttureDi = (m: CityModel) => {
+    if (strutture.model === m) return strutture;
+    const tutte = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0 }));
+    return (strutture = { model: m, tutte, dove: new Map(tutte.map(s => [`${s.o.gx},${s.o.gy}`, s])) });
+  };
+  const muraFigures = (m: CityModel, out: Figure[]) => {
+    if (!muraAoe() || !ctx) return;
+    const { tutte, dove } = struttureDi(m), vicino = (gx: number, gy: number) => dove.get(`${gx},${gy}`);
+    for (const s of tutte) {
+      const cose: { d: number; f: () => void }[] = [];
+      edificioAoe(ctx, s, vicino, clock, cose);
+      const c = toWorld(s.o.gx + 0.5, s.o.gy + 0.5);
+      for (const x of cose) out.push({ x: c.x - 80, y: c.y - 125, w: 160, h: 150, depth: x.d, paint: x.f });
+    }
+  };
+
   const aoeFigures = (m: CityModel, out: Figure[]) => {
     for (const o of m.objects) {
       const img = aoeEdificio(o), e = EDIFICI_AOE[o.sprite];
@@ -527,7 +576,7 @@ function createCity(): City {
     if (staticDirty) {
       layer ??= makeLayer();
       // senza gli edifici che si disegnano animati (aoeFigures); con la grafica di AoE, le sue case
-      const fermi = model.objects.filter(o => !aoeEdificio(o)), conAoe = graficaAoe() ? casePerAoe(model, fermi) : fermi;
+      const fermi = model.objects.filter(o => !aoeEdificio(o) && !(muraAoe() && pezzoDiMura(o))), conAoe = graficaAoe() ? casePerAoe(model, fermi) : fermi;
       statics = drawStatic(layer, conAoe.length < model.objects.length || conAoe !== fermi ? { ...model, objects: conAoe } : model, assets);
       staticDirty = false;
     }
@@ -547,6 +596,7 @@ function createCity(): City {
       ambiente.ferma();
       const fermi: Figure[] = [];
       aoeFigures(model, fermi);
+      muraFigures(model, fermi);
       reliquiaFigure(fermi);
       drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, fermi);
       return;
@@ -555,6 +605,11 @@ function createCity(): City {
     for (const w of folk) advance(w, dt);
     for (const w of cast) {
       advance(w, dt);
+      // la preda arrivata in fondo: è fuggita
+      if (w.done && preda(w) && !w.fermato) {
+        w.fermato = true;
+        caccia?.fuggita();
+      }
       if (w.moving && w.id.startsWith('scena') && scene?.gruppi[Number(w.id.split('-')[1])]?.scia && Math.floor(clock * 6) !== Math.floor((clock - dt) * 6)) {
         const pose = poseOf(w), p = toWorld(pose.gx, pose.gy);
         effects.spawn('moneta', p.x, p.y - 12, 4);
@@ -567,18 +622,21 @@ function createCity(): City {
       const pose = poseOf(w), p = toWorld(pose.gx, pose.gy);
       return Math.abs(p.x - vista.x) * vista.z < cw / 2 + 20 && Math.abs(p.y - vista.y) * vista.z < ch / 2 + 20;
     };
-    if (document.querySelector('.battaglia')) ambiente.ferma();
+    if (document.querySelector('.campo-battaglia')) ambiente.ferma();
     else ambiente.aggiorna(dt, {
       chiesa: model.objects.some(o => o.kind === 'chiesa'),
       bestie: [...folk, ...cast].some(w => w.moving && w.alpha > 0.5 && BESTIA.test(w.sprite) && siVede(w)),
       folla: scene?.vita.folla ?? 0.5,
     });
+    predaVista = null;
     for (const w of [...folk, ...cast]) {
       const f = walkerFigure(w, dt);
       if (f) figures.push(f);
+      if (f && preda(w) && !w.done && w.alpha > 0.2) predaVista = { w, x: f.x, y: f.y, wd: f.w, ht: f.h };
     }
     waterFigures(model, figures);
     aoeFigures(model, figures);
+    muraFigures(model, figures);
     reliquiaFigure(figures);
     ventoFigures(model, figures);
     if (scene?.barca) boatFigure(figures);
@@ -618,10 +676,11 @@ function createCity(): City {
     saveZoom(zoom);
     invalidate();
   }, { passive: false });
-  let drag: { x: number; y: number } | null = null;
+  let drag: { x: number; y: number } | null = null, premuto: { x: number; y: number } | null = null;
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     drag = { x: e.clientX, y: e.clientY };
+    premuto = { x: e.clientX, y: e.clientY };
     canvas.setPointerCapture?.(e.pointerId);
   });
   canvas.addEventListener('pointermove', e => {
@@ -633,6 +692,20 @@ function createCity(): City {
     invalidate();
   });
   const drop = () => (drag = null);
+  // un clic (senza trascinare) sulla preda: presa. Il riquadro è quello della figura, con un po' di margine sullo schermo
+  canvas.addEventListener('pointerup', e => {
+    const p = premuto;
+    premuto = null;
+    const f = cam ?? frameNow();
+    if (!p || !f || !caccia || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
+    const r = canvas.getBoundingClientRect(), wx = f.x + (e.clientX - r.left - r.width / 2) / f.z, wy = f.y + (e.clientY - r.top - r.height / 2) / f.z;
+    const m = 12 / f.z, v = predaVista;
+    if (!v || v.w.done || wx < v.x - m || wx > v.x + v.wd + m || wy < v.y - m || wy > v.y + v.ht + m) return;
+    const w = v.w;
+    w.mode = 'fermo';
+    w.fermato = true;
+    caccia.presa();
+  });
   canvas.addEventListener('pointerup', drop);
   canvas.addEventListener('pointercancel', drop);
   canvas.addEventListener('dblclick', () => {
@@ -645,6 +718,14 @@ function createCity(): City {
   return {
     show(slot, next, nextScene) {
       if (canvas.parentElement !== slot) slot.appendChild(canvas);
+      if (ctx && aoeAcceso && !muraCaricate) {
+        muraCaricate = true;
+        caricaEdifici(() => {
+          muraPronte++;
+          staticDirty = true;
+          invalidate();
+        });
+      }
       if (ctx) assets.load(() => {
         staticDirty = true;
         invalidate();

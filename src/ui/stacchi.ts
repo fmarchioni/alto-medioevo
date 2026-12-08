@@ -58,6 +58,9 @@ export function staccoDi(g: Game, avviso: Stacco | null = null, dispacci: Stacco
         if ((o.pacts ?? []).some(x => x.kind === 'clausole')) return { tipo: 'intrigo', key: `${base}-${ph.eventId}-esito` };
         return { tipo: o.win === true ? 'festa' : o.win === false ? 'scongiuro' : segno(o), key: `${base}-${ph.eventId}-esito` };
       }
+      // il ciambellano in fuga: nessuna musica sopra il campanello (effetti.ts); poi, preso, la festa
+      if (ph.caccia && ph.awaitingChoice) return null;
+      if (ph.outcome?.preso) return { tipo: 'festa', key: `${base}-${ph.eventId}-preso` };
       const fisso = EVENTO[ph.eventId];
       if (fisso) return { tipo: fisso, key: `${base}-${ph.eventId}` };
       // imprese e carte delle espansioni: l'inatteso; le scelte (il tributo) prima sorpresa, poi l'esito

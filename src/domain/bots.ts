@@ -12,7 +12,7 @@
  */
 import { SELL_DEBT_LIMIT, trustFactor, type RateKind } from './economy';
 import { crescitaConviene, spesaCitta } from './citta';
-import { botteghe, prossimaOpera, puoCostruireOpera } from './ere';
+import { botteghe, prossimaOpera, puoCostruireOpera, RISPARMIO_DA } from './ere';
 import { fiduciaOf, livelloMid, livelloOf, MARKET_MULT, OPIFICIO_MULT, workFactor } from './gabelle';
 import { granaryCapacity, MACINA_MOOD_WEIGHT, RIOT_MOOD, SETTLER_MEDIA_PRICE, umoreOf } from './gabelle';
 import { BATTLE_OPTIONS, CITY_WEIGHTS, FACTIONS, LEVA_SOLDATI, marriageCost, type FactionId, type FactionOption } from './fazioni';
@@ -222,8 +222,8 @@ function trade(c: Ctx, level: BotLevel): void {
   // svista: conta male i sacchi e il popolo resta a stomaco vuoto
   if (c.svista === 'fame') feed = Math.min(feed, sc.domanda * between(rnd, 0.7, 0.9));
   // le ere: con le botteghe pronte per l'opera si mette da parte il grano che chiede (comprandolo, se serve)
-  const opera = prossimaOpera(p);
-  if (opera && level !== 'facile' && botteghe(p) >= opera.requisito) {
+  const opera = prossimaOpera(p, g.cerchieOpera());
+  if (opera && level !== 'facile' && botteghe(p) >= opera.requisito && (g.cerchieOpera() ?? 0) >= opera.mura) {
     const manca = opera.grano - (p.grano - feed);
     if (manca > 0) buy(manca);
     feed = Math.max(Math.min(feed, sc.domanda), Math.min(feed, p.grano - opera.grano));
@@ -313,7 +313,10 @@ function event(c: Ctx, level: BotLevel): void {
   }
   const ph = g.state.phase;
   if (ph.kind !== 'evento') return;
-  if (ph.awaitingChoice && ph.faction) {
+  if (ph.awaitingChoice && ph.caccia) {
+    // un signore umano lasciato ai bot (la partita da sola): il ciambellano scappa
+    g.inseguiCiambellano(false);
+  } else if (ph.awaitingChoice && ph.faction) {
     const option = factionChoice(c, level, ph.faction);
     g.chooseFaction(option);
     log.push(`risponde ai ${ph.faction}: ${option}`);
@@ -530,6 +533,33 @@ function botDietaOk(g: Game, level: BotLevel): boolean {
   return g.player.scudi >= costoDieta(st, me) * 4;
 }
 
+/** Le botteghe che si possono costruire in quest'era, a parte gli scudi: la più economica prima. */
+const bottegheLibere = (p: Player): InvestmentKind[] => (['mercato', 'opificio'] as const).filter(k => canInvest({ ...p, scudi: Infinity }, k).ok);
+
+/**
+ * Le ere: quando la ricchezza si avvicina alla soglia del rango che l'opera sblocca (RISPARMIO_DA in ere.ts) e all'opera
+ * mancano botteghe, costruisce le più economiche finché può, tenendo la riserva `reserve` del livello (la stessa delle
+ * altre costruzioni). Ritorna vero se ne manca ancora qualcuna che si potrebbe costruire, o se mancano le cerchie di mura
+ * (le alza l'espansione, prima dei dispendimenti): allora l'anno si risparmia per l'opera.
+ */
+function bottegaPerOpera(g: Game, reserve: number, buy: (k: InvestmentKind) => boolean, log: string[]): boolean {
+  const p = g.player, cerchie = g.cerchieOpera(), o = prossimaOpera(p, cerchie), soglia = RANK_THRESHOLDS[p.era ?? 0];
+  if (!o || !g.state.options.ere || soglia === undefined || wealthIndex(p) < soglia * RISPARMIO_DA) return false;
+  for (let n = 0; botteghe(p) < o.requisito && n < o.requisito; n++) {
+    const k = bottegheLibere(p)[0];
+    if (!k) return false;
+    if (p.scudi - COSTS[k] < reserve || !buy(k)) {
+      log.push(`risparmia per ${k === 'mercato' ? 'un mercato' : 'un opificio'}: servono ${o.requisito} botteghe per ${o.nome}`);
+      return true;
+    }
+  }
+  if (botteghe(p) >= o.requisito && (cerchie ?? 0) < o.mura) {
+    log.push(`risparmia per le mura: servono ${o.mura === 1 ? 'una cerchia' : `${o.mura} cerchie`} per ${o.nome}`);
+    return true;
+  }
+  return false;
+}
+
 function invest(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
   const p = g.player;
@@ -555,16 +585,24 @@ function invest(c: Ctx, level: BotLevel): void {
   // la peste nei borghi: il lazzaretto, prima che arrivi in città (il facile non ci pensa)
   if (level !== 'facile' && puoLazzaretto(p, g.state.q).ok && p.scudi - costoLazzaretto(p) >= owed + 500 && g.buildLazzaretto().ok) log.push('costruisce il lazzaretto');
   // le ere: l'opera dell'era apre botteghe nuove e il rango; la si costruisce appena si può (il facile a caso)
-  const opera = prossimaOpera(p);
-  if (opera && puoCostruireOpera(p).ok && p.scudi - opera.scudi >= owed + 500 && (level !== 'facile' || rnd() < 0.5) && g.buildOpera().ok) {
+  const opera = prossimaOpera(p, g.cerchieOpera());
+  if (opera && puoCostruireOpera(p, g.cerchieOpera()).ok && p.scudi - opera.scudi >= owed + 500 && (level !== 'facile' || rnd() < 0.5) && g.buildOpera().ok) {
     log.push(`costruisce l'opera dell'era: ${opera.nome}`);
   }
+  // le ere: vicini alla soglia del rango, se all'opera mancano botteghe si costruisce quella che costa meno appena si
+  // può, e intanto si risparmia per lei (niente altre spese), così il rango non aspetta anni (il facile e la svista del
+  // cantiere no)
+  // riserva del livello: il medio prudente, il difficile quanto basta per il grano dell'anno prossimo
+  const riserva = level === 'medio' ? 2000 + owed : Math.max(800, (p.acri * 75 * 0.5 * 35) / 1000) + owed;
+  const risparmia = level !== 'facile' && c.svista !== 'cantiere' && bottegaPerOpera(g, riserva, buy, log);
   // il mercante vuole granai capaci di un raccolto abbondante intero
-  if (level !== 'facile' && p.strategia === 'mercante' && p.granai !== undefined) {
+  if (!risparmia && level !== 'facile' && p.strategia === 'mercante' && p.granai !== undefined) {
     while (granaryCapacity(p) < p.acri * 75 && canInvest(p, 'granaio').ok && p.scudi - COSTS.granaio >= 1000 && buy('granaio'));
   }
 
-  if (level === 'facile') {
+  if (risparmia) {
+    // si risparmia per la bottega (o le mura) dell'opera
+  } else if (level === 'facile') {
     for (let i = 0; i < 4; i++) {
       const k = kinds[Math.floor(rnd() * kinds.length)];
       if (rnd() < 0.5 && canInvest(p, k).ok && p.scudi - COSTS[k] >= owed) buy(k);
@@ -577,7 +615,7 @@ function invest(c: Ctx, level: BotLevel): void {
     }
   } else if (level === 'medio') {
     // prudente: tiene una riserva e spesso rimanda
-    const reserve = 2000 + owed;
+    const reserve = riserva;
     for (let i = 0; i < 6; i++) {
       // con il palazzo reale il palazzo serve per il trono: lo considera come gli altri beni
       const options = kinds.filter(k => (k !== 'palazzo' || reale) && canInvest(p, k).ok && p.scudi - COSTS[k] >= reserve);
@@ -586,7 +624,7 @@ function invest(c: Ctx, level: BotLevel): void {
     }
   } else {
     // nessun debito; si tiene una riserva per comprare il grano dell'anno prossimo
-    const reserve = Math.max(800, (p.acri * 75 * 0.5 * 35) / 1000) + owed;
+    const reserve = riserva;
     for (let i = 0; i < 40; i++) {
       const can = (k: InvestmentKind) => canInvest(p, k).ok && p.scudi - COSTS[k] >= reserve;
       let pick: InvestmentKind | null = null;

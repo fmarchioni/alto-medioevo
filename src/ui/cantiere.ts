@@ -221,22 +221,22 @@ function titoloInAttesa(p: Player, ka: number): string {
 }
 
 /** Le ere: la scheda dell'opera da costruire per passare all'era seguente (solo con `ere`). */
-function operaCard(p: Player): string {
+function operaCard(p: Player, cerchie?: number): string {
   if (p.era === undefined) return '';
-  const o = prossimaOpera(p);
+  const o = prossimaOpera(p, cerchie);
   const era = `Siete nella <b>${ERA_NOME[p.era]} era</b>: al più ${tettoBotteghe(p)} mercati e ${tettoBotteghe(p)} opifici.`;
   if (!o) {
     return `<div class="build-card opera"><div class="build-body">
       <div class="build-head"><span class="build-title">Le opere del feudo</span></div>
       <p class="build-effect">${era} Tutte le opere sono costruite: il trono è alla vostra portata.</p></div></div>`;
   }
-  const c = puoCostruireOpera(p);
+  const c = puoCostruireOpera(p, cerchie);
   const dopo = ERE.tetto[Math.min(p.era + 1, ERE.tetto.length - 1)];
   return `<div class="build-card opera">
       ${operaArt[o.id]}
       <div class="build-body">
         <div class="build-head"><span class="build-title">Opera dell'era: ${o.nome}</span><span class="build-cost">${n(o.scudi)} scudi e ${n(o.grano)} misure di grano</span></div>
-        <div class="build-owned">botteghe: <b>${botteghe(p)}</b> su ${o.requisito} richieste</div>
+        <div class="build-owned">botteghe: <b>${botteghe(p)}</b> su ${o.requisito} richieste${o.mura ? ` · mura: <b>${cerchie ?? 0}</b> ${o.mura === 1 ? 'su una cerchia richiesta' : `su ${o.mura} cerchie richieste`}` : ''}</div>
         <p class="build-effect">${era} Con quest'opera: ${o.vantaggio}; fino a ${dopo} mercati e ${dopo} opifici; e si può diventare <b>${RANGO_NOME[Math.min(p.era + 1, 4)]}</b>.</p>
         <button data-act="opera" ${c.ok ? 'class="primary"' : `disabled title="${c.reason}"`}>${c.ok ? 'Costruisci l\'opera' : c.reason}</button>
       </div>
@@ -300,7 +300,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
       <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
       ${titoloInAttesa(p, ka)}
     </div>
-    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p)}${cards}${extra}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
+    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p, g.cerchieOpera())}${cards}${extra}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
     <p>Tesoro: <b>${n(p.scudi)}</b> scudi · credito degli usurai fino a <b>${n(-p.credito)}</b></p>
     ${cittaLine(g)}${usury}${g.state.options.pignoramenti ? foreclosureWarning(p, sc) : ''}
     <div class="btns"><button data-act="karta">Karta: guarda lo reame</button></div>`;

@@ -26,6 +26,7 @@
     "campane": { "file": "campane.mp3", "volume": 0.5, "durata": 5 },
     "campana": { "file": "campana.mp3", "volume": 0.9 },
     "galoppo": { "file": "galoppo.mp3", "volume": 0.6 },
-    "passi": { "file": "passi.mp3", "volume": 0.45 }
+    "passi": { "file": "passi.mp3", "volume": 0.45 },
+    "allarme": { "file": "campanello.mp3", "volume": 0.7, "durata": 2.5 }
   }
 }

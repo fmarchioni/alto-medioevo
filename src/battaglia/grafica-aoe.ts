@@ -111,6 +111,8 @@ const metti = (n: string, p: Promise<HTMLCanvasElement | HTMLImageElement>) => {
 const SPRITE = `${BATTAGLIA}aoe/`;
 // le unità delle fazioni (cavalieri, i loro fanti, l'ariete) e dei briganti sono solo di chi assale, e servono solo contro di loro
 const DI_FAZIONE = /^(cav-|fante-|ariete|brig-)/;
+/** la cavalleria delle guerre fra signori (Setup.cavalleria): c'è sempre, da tutte e due le parti; chi difende la ritinge dal rosso */
+const CAVALLERIA = 'cav-cavaliere';
 /** i colori con cui sono tinti gli atlanti caricati, per non ritingerli alla battaglia seguente se non cambiano */
 let tinti = '';
 let grana = 1;
@@ -140,6 +142,10 @@ export function preparaGrafica(t: Tinte): void {
   giro++;
   for (const [nome, u] of Object.entries(M)) for (const az of Object.keys(u.azioni)) {
     if (nome === 'masso') metti('masso', carica(`${SPRITE}masso.png`));
+    else if (nome === CAVALLERIA) {
+      metti(`${nome}-${az}-att`, tingi(`${SPRITE}${nome}-${az}-att`, COLORE_ASSALTO, ROSSO));
+      metti(`${nome}-${az}-dif`, tingi(`${SPRITE}${nome}-${az}-att`, COLORE_FEUDO, ROSSO));
+    }
     else if (DI_FAZIONE.test(nome) && !t.fazione) continue;
     else {
       metti(`${nome}-${az}-att`, tingi(`${SPRITE}${nome}-${az}-att`, COLORE_ASSALTO, ROSSO));
@@ -165,6 +171,36 @@ export function unitaAoe(ctx: CanvasRenderingContext2D, u: Unita, x: number, y: 
   const col = Math.min(c.cols - 1, Math.floor(k * c.cols)), riga = rigaAtlante(u.fx, u.fy), s = m.scala;
   ctx.drawImage(img, col * c.cw, riga * c.ch, c.cw, c.ch, x - c.ax * s, y - c.ay * s, c.cw * s, c.ch * s);
   return true;
+}
+
+const ritratti = new Map<string, string>();
+/**
+ * Il ritratto di un'unità di chi assale, per i pulsanti della pulsantiera: il primo fotogramma da fermo, girata verso la città
+ * (in alto a destra), ritagliato e scalato in un quadrato di `lato` pixel. Un indirizzo data:, o '' se l'atlante non è pronto.
+ */
+export function ritrattoAoe(nome: 'fante' | 'arciere' | 'trabucco' | 'cav-cavaliere', lato = 40): string {
+  const fatto = ritratti.get(`${nome}/${tinti}`);
+  if (fatto) return fatto;
+  const m = M[nome], c = m?.azioni.fermo, img = foglio(`${nome}-fermo-att`);
+  if (!AOE || !c || !img) return '';
+  const riga = rigaAtlante(1, -1), tela = document.createElement('canvas');
+  // il fotogramma intero, poi si ritaglia la parte non trasparente
+  const t = document.createElement('canvas');
+  [t.width, t.height] = [c.cw, c.ch];
+  const x = t.getContext('2d')!;
+  x.drawImage(img, 0, riga * c.ch, c.cw, c.ch, 0, 0, c.cw, c.ch);
+  const px = x.getImageData(0, 0, c.cw, c.ch).data;
+  let [x0, y0, x1, y1] = [c.cw, c.ch, -1, -1];
+  for (let j = 0; j < c.ch; j++) for (let i = 0; i < c.cw; i++) if (px[(j * c.cw + i) * 4 + 3] > 20) [x0, y0, x1, y1] = [Math.min(x0, i), Math.min(y0, j), Math.max(x1, i), Math.max(y1, j)];
+  if (x1 < 0) return '';
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, k = (lato - 4) / Math.max(w, h);
+  tela.width = tela.height = lato;
+  const g = tela.getContext('2d')!;
+  g.imageSmoothingEnabled = k < 1;
+  g.drawImage(t, x0, y0, w, h, (lato - w * k) / 2, lato - 2 - h * k, w * k, h * k);
+  const url = tela.toDataURL();
+  ritratti.set(`${nome}/${tinti}`, url);
+  return url;
 }
 
 /** Il masso del trabucco in volo, che gira su sé stesso; false se non è pronto. */

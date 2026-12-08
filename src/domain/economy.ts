@@ -15,6 +15,19 @@ import { fattoreMacinaOpere } from './ere';
 export const INT = Math.floor;
 
 /**
+ * LA RENDITA MAGGIORATA (opzione `rendita`: accesa nel gioco, spenta nel listato originale).
+ * `moltiplicatore` moltiplica TUTTE le voci della rendita annua allo stesso modo: bevere, macina, mercati e opifici; e
+ * anche il grano venduto, al mercato e ai borghi, perché vendere il grano resti conveniente quanto prima rispetto alle
+ * rendite. Il grano comprato nello stesso anno si rivende al prezzo semplice (altrimenti, con i mercanti fiduciosi,
+ * comprare e rivendere subito sarebbe un guadagno sicuro). Non tocca il tributo dei vassalli e le battaglie. Così
+ * l'economia corre più svelta senza che una voce diventi più conveniente delle altre.
+ * 1 = la rendita del listato; 1.1 = +10% (dal 2026-12-08: in Spade e Castelli l'economia ristagnava per dieci anni intorno
+ * ai 2000 scudi l'anno). Si cambia qui, e vale da subito, anche per le partite salvate.
+ * Per controllare l'equilibrio con le partite fra bot: $env:TARATURA_RENDITA=1.2; npm run taratura
+ */
+export const RENDITA = { moltiplicatore: 1.1 };
+
+/**
  * Righe 120 e 180: raccolto, prezzo, domanda e usura di inizio turno. Consuma 2 RND.
  * Con un'annata il primo RND sceglie il raccolto dentro la fascia di prezzo
  * dell'annata: più grano nasce, meno costa.
@@ -52,6 +65,7 @@ export function buyGrain(p: Player, sc: Scalars, qty: number): ActionResult {
   p.grano += qty;
   p.scudi = s;
   sc.raccolto -= qty;
+  if (sc.comprato !== undefined) sc.comprato += qty;
   return { ok: true };
 }
 
@@ -65,12 +79,27 @@ export const SELL_DEBT_LIMIT = -2500;
 export function sellGrain(p: Player, sc: Scalars, qty: number): ActionResult {
   if (p.grano - qty < 0) return { ok: false, reason: 'non possedete tanto grano' };
   const g = p.grano - qty;
-  const s = p.scudi + (qty * (sc.prezzoVendita ?? sc.prezzo)) / 1000;
+  let s = p.scudi + (qty * (sc.prezzoVendita ?? sc.prezzo)) / 1000;
   sc.s = s;
   if (p.scudi < SELL_DEBT_LIMIT) return { ok: false, reason: 'tesoro troppo indebitato per vendere' };
+  s = p.scudi + (granoMaggiorato(sc, qty) * (sc.prezzoVendita ?? sc.prezzo)) / 1000;
+  sc.s = s;
   p.grano = g;
   p.scudi = s;
   return { ok: true };
+}
+
+/**
+ * La rendita maggiorata sul grano venduto (RENDITA): le misure che valgono come vendute, `qty` più il moltiplicatore sulla
+ * parte che non è stata comprata quest'anno (che si toglie dal comprato,
+ * se `consuma`). Senza l'opzione: `qty`.
+ */
+export function granoMaggiorato(sc: Scalars, qty: number, consuma = true): number {
+  const k = sc.rendita ?? 1;
+  if (k === 1 || sc.comprato === undefined) return qty;
+  const rivenduto = Math.min(qty, sc.comprato);
+  if (consuma) sc.comprato -= rivenduto;
+  return qty + (qty - rivenduto) * (k - 1);
 }
 
 /** Crescita certa (opzione `crescitaCerta`): quota del massimo sempre garantita; il resto è a sorte. */
@@ -144,8 +173,8 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   }
   let c = p.rateBevere + p.rateMacina + p.rateCommerzio;
   c = 180 - c < 0 ? 180 / c : 1;
-  const ac = INT((p.servi * p.rateBevere) / 100 / 5);
-  const da = l1 + l2;
+  let ac = INT((p.servi * p.rateBevere) / 100 / 5);
+  let da = l1 + l2;
   // righe 990-991: se servi < 0 nessuna delle due righe scatta e resta il valore precedente
   if (p.servi > 0) sc.macina = INT((sc.s * 2 * p.rateMacina) / p.servi);
   if (p.servi === 0) sc.macina = 0;
@@ -153,6 +182,15 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   let pa = p.effetti ? INT(sc.macina * fattiMacinaFactor(p)) : sc.macina;
   // le ere: il mulino ad acqua fa rendere di più la macina
   if (p.era) pa = INT(pa * fattoreMacinaOpere(p));
+  // la rendita maggiorata: tutte le voci allo stesso modo (RENDITA)
+  const k = sc.rendita ?? 1;
+  if (k !== 1) {
+    l1 = INT(l1 * k);
+    l2 = INT(l2 * k);
+    ac = INT(ac * k);
+    pa = INT(pa * k);
+    da = l1 + l2;
+  }
   const l = p.effetti ? INT((ac + da + pa) * c * fattiIncomeFactor(p)) : INT((ac + da + pa) * c);
   p.credito = l + p.vassalli;
   return { mercati: l1, opifici: l2, bevere: ac, macina: pa, commerzio: da, correttivo: c, totale: l, conVassalli: p.credito };

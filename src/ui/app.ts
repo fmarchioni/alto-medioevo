@@ -6,11 +6,11 @@ import { ANNATA_LABEL } from '../domain/annate';
 import type { RateKind } from '../domain/economy';
 import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/gabelle';
 import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni';
-import { battagliaFazione, battaglieScelte, giocaBattaglie, ricordaBattaglie } from './battaglie';
+import { aiutoScelto, battagliaBriganti, battagliaCovo, battagliaFazione, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
 import type { Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
-import { EVENTS } from '../domain/events';
+import { BRIGANTI, EVENTS } from '../domain/events';
 import { costoDi, type InvestmentKind } from '../domain/investments';
 import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, wealthIndex } from '../domain/rank';
 import { C64Rnd, Mulberry32, ORIGINAL_SEED, type Rng } from '../domain/rng';
@@ -47,7 +47,7 @@ import { buildInterlude, renderInterlude, snapshot, type Interlude, type YearSna
 import { impreseAside, renderImpresa } from './imprese';
 import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
 import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vista } from './theme';
-import { cityExtra, cityModel, sceneOf, showCity } from './citta';
+import { cacciaPreda, cityExtra, cityModel, sceneOf, showCity } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
 import { ANSELMO, honorific } from './advisor';
 import { consiglioAnnuale } from './consiglio';
@@ -284,6 +284,21 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     });
   };
 
+  /**
+   * I briganti, con le battaglie animate: il campo davanti alla porta e, a destra, la vignetta con la pugna e il riscatto. La
+   * pugna si combatte lì e il suo esito sostituisce i dadi; il riscatto chiude il campo e vale come sempre.
+   */
+  const apriBriganti = (g: Game) => {
+    const ph = g.state.phase;
+    if (ui.inBattaglia || ph.kind !== 'evento' || ph.eventId !== BRIGANTI || ph.faction) return;
+    ui.inBattaglia = true;
+    const ev = EVENTS.find(e => e.id === BRIGANTI)!, cap = fmt(Math.min(800, g.luckCap()));
+    void battagliaBriganti(g, { titolo: ev.title, sottotitolo: ev.description, didascalia: ui.comic.event?.caption ?? '', riscatto: `da 0 a ${cap} scudi, nessun rischio per i servi` }).then(({ scelta, campo }) => {
+      ui.inBattaglia = false;
+      act(() => g.chooseEvent(scelta, campo));
+    });
+  };
+
   const render = () => {
     const g = ui.game;
     const exp = g ? findExpansion(g.state.expansion) : null;
@@ -312,6 +327,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // battaglie animate: una fazione alle porte apre subito il campo, con la sua vignetta a destra
     if (g && ph?.kind === 'evento' && ph.faction && ph.awaitingChoice && g.state.options.battaglieAnimate && !g.player.bot
       && !ui.realmReview && !ui.interlude && ui.chronicleYear === null && !ui.scenes && g.factionOptions().some(o => BATTLE_OPTIONS.includes(o.id))) apriFazione(g);
+    // e i briganti: il campo in campo aperto, davanti alla porta
+    if (g && ph?.kind === 'evento' && ph.eventId === BRIGANTI && !ph.faction && ph.awaitingChoice && g.state.options.battaglieAnimate && !g.player.bot
+      && !ui.realmReview && !ui.interlude && ui.chronicleYear === null && !ui.scenes) apriBriganti(g);
     // all'inizio del turno di un giocatore, il bot esperto gioca lo stesso anno su una copia: a fine anno si confrontano le mosse
     if (g && ph && !g.player.bot && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
       ui.ombra = avviaOmbra(g, turnKey(g));
@@ -501,6 +519,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const i = rv ? g.state.players.findIndex(x => x.feudo === rv.player.feudo) : g.state.players[fine] ? fine : g.state.current;
         showCity(slot, cityModel(rv ? rv.player : g.state.players[i], cityExtra(g.state, i, rv ? 'autunno' : undefined)), sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined));
       }
+      // il ciambellano in fuga per la città: un clic su di lui lo prende; se arriva alla porta è fuggito
+      const fuga = () => g.state.phase.kind === 'evento' && !!g.state.phase.caccia && g.state.phase.awaitingChoice;
+      cacciaPreda(slot && !ui.realmReview && fuga() ? {
+        presa: () => { if (fuga()) act(() => g.inseguiCiambellano(true)); },
+        fuggita: () => { if (fuga()) act(() => g.inseguiCiambellano(false)); },
+      } : null);
     }
     // l'imprevisto sta tutto in vista: la vignetta si adatta all'altezza della finestra
     fitComic(root);
@@ -567,6 +591,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     rememberSetup(t);
     if (t.name === 'sorte') ui.setup.sorte = t.value as Sorte;
     if (t.name === 'battaglie') ricordaBattaglie(ui.setup.battaglie = t.checked);
+    if (t.name === 'aiuto') ricordaAiuto(t.checked);
     if (t.name === 'count') {
       ui.setup.count = Number(t.value);
       render();
@@ -820,6 +845,22 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'ext': {
         const exp = findExpansion(g!.state.expansion);
         if (!exp) return;
+        // con le battaglie animate certe azioni si combattono prima sul campo (scacciare i briganti): poi l'azione con l'esito
+        const sulCampo = g!.state.options.battaglieAnimate && !g!.player.bot && !btn.dataset.campo && !ui.inBattaglia ? exp.view.campo?.(g!, btn.dataset.op!) : null;
+        if (sulCampo) {
+          ui.inBattaglia = true;
+          const data = { ...btn.dataset };
+          void battagliaBriganti(g!, { ...sulCampo, riscatto: null }, { banda: sulCampo.briganti }).then(({ campo }) => {
+            ui.inBattaglia = false;
+            const r = exp.view.act(g!, data.op!, { ...data, campo: `${campo?.win ? 1 : 0}:${campo?.soldati ?? 0}` } as DOMStringMap, num);
+            ui.ext.say = r.say;
+            if (r.panel !== undefined) ui.ext.panel = r.panel;
+            if (r.notice) ui.notice = r.notice;
+            if (r.suono) suonaEffetto(r.suono);
+            render();
+          });
+          return;
+        }
         const r = exp.view.act(g!, btn.dataset.op!, btn.dataset, num);
         ui.ext.say = r.say;
         if (r.panel !== undefined) ui.ext.panel = r.panel;
@@ -922,7 +963,22 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         return render();
       }
       case 'covo': {
-        const i = Number(btn.dataset.i), nome = g!.player.borghi?.[i]?.nome ?? '', r = g!.assaltaCovo(i);
+        const i = Number(btn.dataset.i), nome = g!.player.borghi?.[i]?.nome ?? '';
+        // con le battaglie animate l'assalto si combatte sul campo, e il suo esito prende il posto dei dadi
+        if (g!.state.options.battaglieAnimate && !g!.player.bot && !btn.dataset.campo && !ui.inBattaglia && g!.covo(i)) {
+          ui.inBattaglia = true;
+          void battagliaCovo(g!, i).then(campo => {
+            ui.inBattaglia = false;
+            const r = g!.assaltaCovo(i, campo ?? undefined);
+            if (r.ok && r.esito) {
+              ui.notice = covoNotice(nome, r.esito, r.servi ?? 0, r.soldati ?? 0);
+              ui.trade.advisor = borghiQuestion(g!);
+            } else if (!r.ok) ui.trade.advisor = refusal(r.reason, g!.player);
+            render();
+          });
+          return;
+        }
+        const r = g!.assaltaCovo(i);
         if (r.ok && r.esito) {
           ui.notice = covoNotice(nome, r.esito, r.servi ?? 0, r.soldati ?? 0);
           suonaEffetto('spade');
@@ -969,6 +1025,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'pugna': return act(() => g!.chooseEvent('pugna'));
       case 'riscatto': return act(() => g!.chooseEvent('riscatto'));
       case 'afterEvent': return act(() => g!.continueAfterEvent());
+      case 'lasciaCiambellano': return act(() => g!.inseguiCiambellano(false));
       case 'battaglie': {
         const ph = g!.state.phase;
         if (ph.kind !== 'battaglie' || ui.inBattaglia) return;
@@ -1210,6 +1267,7 @@ function renderSetup(ui: UiState): string {
         <option value="molto" ${ui.setup.sorte === 'molto' ? 'selected' : ''}>molto (un fatto ogni due anni)</option>
       </select></label>
       <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
+      <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto in battaglia <small>(il consigliere di guerra suggerisce gli ordini sul campo)</small></label>
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}
@@ -1427,6 +1485,17 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         } else {
           body = `${head}${docked(renderFactionOutcome(out!, comic.outcome!), factionBadges(out!), proceed)}`;
         }
+      } else if (ph.caccia && ph.awaitingChoice) {
+        // il ciambellano fugge per la città: la vignetta dice di prenderlo, la città lo mostra fra la gente
+        const t = { ...comic.event!, sound: 'PRENDILO!', line: 'Fermatelo!', caption: `Il ciambellano sta scappando verso la porta nord con <b>${fmt(Math.min(950, g.luckCap()))} scudi</b> del tesoro! <b>Cliccatelo nella città</b> prima che esca dalle mura.` };
+        body = docked(renderEventComic(ev.id, ev.title, t), moderna ? '' : '<p class="big">Senza la città non lo si può inseguire.</p>',
+          moderna ? '' : '<div class="btns"><button data-act="lasciaCiambellano" class="ghost">Prosegui</button></div>');
+      } else if (out?.preso === false) {
+        const t = { ...comic.event!, sound: 'AL LADRO!', line: 'Addio, signoria!', caption: `Troppo tardi: il ciambellano è passato dalla porta e se n'è andato con <b>${fmt(-out.scudi)} scudi</b> del tesoro.` };
+        body = docked(renderEventComic(ev.id, ev.title, t), effectBadges(out), proceed);
+      } else if (out?.preso) {
+        const t = { ...comic.event!, sound: 'PRESO!', line: 'Il tesoro è salvo!', caption: 'Le guardie lo hanno raggiunto prima della porta e lo riportano al palazzo, con lo scrigno: il tesoro torna tutto nelle vostre casse.' };
+        body = docked(renderEventComic(ev.id, ev.title, t), '<p class="big">Il tesoro è salvo.</p>', proceed);
       } else if (ph.awaitingChoice) {
         body = `${renderEventComic(ev.id, ev.title, comic.event!)}
           <div class="action-cards two">
@@ -1505,7 +1574,8 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
     <button data-act="new" class="ghost">Nuova partita</button>`;
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, imprevisti, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna
-    casataOpen || ph.kind === 'rendite' || ph.kind === 'evento' || ph.kind === 'fatto' || ph.kind === 'impresa' || ph.kind === 'successione'
+    // il ciambellano in fuga no: si cerca nella città, e la sua vignetta resta nella colonna accanto
+    casataOpen || ph.kind === 'rendite' || (ph.kind === 'evento' && !ph.caccia && ph.outcome?.preso === undefined) || ph.kind === 'fatto' || ph.kind === 'impresa' || ph.kind === 'successione'
       || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (trade.mode === 'borghi' || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
     casataOpen);
   return `

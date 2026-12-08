@@ -143,6 +143,10 @@ export const view: ExpansionView = {
     const [s, d] = r;
     return { ...d, body: prefissa(d.body, s), options: d.options.map(o => ({ ...o, op: `${s}${SEP}${o.op}` })) };
   },
+  campo(g, op) {
+    const [s, o] = separa(g, op);
+    return in_(g, s, x => x.campo?.(g, o) ?? null);
+  },
   cost(g, op, data, field) {
     const [s, o] = separa(g, op);
     return in_(g, s, x => x.cost?.(g, o, data, field) ?? 0);

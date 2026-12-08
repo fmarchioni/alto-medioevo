@@ -68,6 +68,8 @@ export interface ExpansionRules {
   perdeSoldati?(g: Game, n: number): void;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
+  /** le ere: cerchie di mura del signore i, costruite o in costruzione, che contano per l'opera dell'era (assente: partita senza mura) */
+  cerchieOpera?(g: Game, i: number): number;
   /** rincaro (o sconto, se negativo) dell'usura in punti percentuali per il signore di turno, sommato a inizio turno a quella del raccolto, mai sotto zero (assente: 0) */
   usuryExtra?(g: Game): number;
   /** moltiplicatore dell'usura per il signore di turno (assente: 1) */

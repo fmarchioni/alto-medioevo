@@ -5,7 +5,7 @@ import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/ru
 import { ID as VIE, type MercantiState } from '../../expansions/vie-mercanti/rules';
 import type { CityExtra, Stagione } from './layout';
 import { subExt } from '../../domain/vocazioni';
-import { haLazzaretto } from '../../domain/borghi';
+import { lazzarettoInPiedi } from '../../domain/borghi';
 
 /** Il turno segue l'anno: primavera nella Delibera, estate agli imprevisti, raccolto alle rendite, autunno nei dispendimenti. */
 export function stagioneOf(kind: Phase['kind']): Stagione {
@@ -22,7 +22,7 @@ const SUL_MARE = new Set<string>(['Ravenna', 'Roma', 'Neapolis', 'Barium', 'Pano
 export function cityExtra(st: GameState, i: number, stagione?: Stagione): CityExtra {
   const x: CityExtra = { stagione: stagione ?? stagioneOf(st.phase.kind) };
   if (i === st.current) x.annata = st.scalars.annata;
-  if (st.players[i] && haLazzaretto(st.players[i])) x.lazzaretto = true;
+  if (st.players[i] && lazzarettoInPiedi(st.players[i], st.q)) x.lazzaretto = true;
   const spade = subExt<SpadeState>(st, SPADE);
   if (spade) {
     const s = spade;

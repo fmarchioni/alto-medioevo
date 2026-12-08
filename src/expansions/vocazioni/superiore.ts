@@ -52,8 +52,12 @@ export const SPREGIO_MALUS = 0.15;
 export const SPREGIO_ANNI = 5;
 /** Il computer accetta la proposta con questa probabilità, se la spinta è almeno a metà. */
 
-/** Identificativo d'imprevisto della carta (dopo le carte delle due espansioni). */
-export const RANCORE_EVENT = 121;
+/**
+ * Identificativo d'imprevisto della carta (dopo le carte delle due espansioni: Spade e Castelli 101-103, Vie dei mercanti
+ * 111-113 e 121-124). Era 121 fino al 2026-12-08, lo stesso del vino annacquato: il mercante che pescava quella carta
+ * riceveva invece la richiesta del superiore.
+ */
+export const RANCORE_EVENT = 131;
 registerEvents([{ id: RANCORE_EVENT, title: 'Non mi hai aiutato!', description: 'Il vostro superiore non ha dimenticato il vostro rifiuto.', effect: { kind: 'carta' } }]);
 
 /** Il superiore fuori partita. */

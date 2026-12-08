@@ -110,6 +110,12 @@ export interface ExpansionView {
   /** pulsante data-act="ext": op e dataset del pulsante, field legge un campo numerico del pannello */
   act(g: Game, op: string, data: DOMStringMap, field: (name: string) => number): ExtActionResult;
   /**
+   * Con le battaglie animate: l'azione `op` si combatte prima sul campo? (es. scacciare i briganti). Ritorna la battaglia da
+   * aprire, coi briganti `banda` e i testi della vignetta; poi il gioco ripete l'azione con data.campo = "vinta:caduti".
+   * null: si fa coi dadi, come sempre.
+   */
+  campo?(g: Game, op: string): { briganti: number; titolo: string; sottotitolo: string; didascalia: string } | null;
+  /**
    * scelta che il signore di turno deve fare prima di continuare (es. una proposta di pace),
    * mostrata come pergamena come gli imprevisti; ogni opzione è un pulsante data-act="ext" (null: nessuna)
    */

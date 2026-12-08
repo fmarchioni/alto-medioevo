@@ -39,6 +39,8 @@ export function effettoDi(g: Game): { suono: Suono; key: string } | null {
         if (ph.awaitingChoice) return { suono: FAZIONE[ph.faction] ?? 'corno', key: `${base}-${ph.eventId}-prima` };
         return ph.outcome?.win !== undefined ? { suono: 'spade', key: `${base}-${ph.eventId}-esito` } : null;
       }
+      // il ciambellano in fuga per la città: il campanello d'allarme, perché lo si cerchi subito
+      if (ph.caccia && ph.awaitingChoice) return { suono: 'allarme', key: `${base}-${ph.eventId}-caccia` };
       if (ph.eventId === 7 && !ph.awaitingChoice) return ph.outcome?.win !== undefined ? { suono: 'spade', key: `${base}-7-esito` } : null;
       const s = EVENTO[ph.eventId];
       return s ? { suono: s, key: `${base}-${ph.eventId}${ph.awaitingChoice ? '-prima' : ''}` } : null;

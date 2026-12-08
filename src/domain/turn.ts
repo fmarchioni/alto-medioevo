@@ -4,8 +4,8 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { assaltaCovo, BORGHI, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
-import { buyGrain, collectRendite, computeRendite, feedServants, INT, type RateKind, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
+import { assaltaCovo, BORGHI, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
+import { buyGrain, collectRendite, computeRendite, feedServants, granoMaggiorato, INT, type RateKind, RENDITA, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
 import { saldoMigratorio, vociBase, type VoceMigrazione } from './migrazioni';
@@ -17,7 +17,7 @@ import {
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { applyFixedEvent, ATTACK, BRIGANTI, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
+import { applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, winChance, type Combattuta, type Defense, type FactionOption,
@@ -205,6 +205,18 @@ export class Game {
     o.scudi = c - scelti;
   }
 
+  /** La rendita maggiorata: il moltiplicatore di adesso (RENDITA), anche per le partite salvate; e niente grano ancora comprato. */
+  private rendita(): void {
+    const sc = this.state.scalars;
+    if (this.state.options.rendita) {
+      sc.rendita = RENDITA.moltiplicatore;
+      sc.comprato = 0;
+    } else {
+      delete sc.rendita;
+      delete sc.comprato;
+    }
+  }
+
   private expect(kind: GameState['phase']['kind']): void {
     if (this.state.phase.kind !== kind) throw new Error(`azione non valida nella fase ${this.state.phase.kind}`);
   }
@@ -226,6 +238,8 @@ export class Game {
     const war = extra > 0 ? usura - base : extra < 0 ? Math.min(0, usura - base) : 0;
     if (war) st.scalars.usuraGuerra = war;
     else delete st.scalars.usuraGuerra;
+    // la rendita maggiorata (RENDITA): vale già per il grano venduto nell'anno; il grano comprato si rivende al prezzo semplice
+    this.rendita();
     this.applyReformToTurn();
     this.applyPactsToTurn();
     if (st.options.granai) st.scalars.capienza = granaryCapacity(this.player);
@@ -909,7 +923,7 @@ export class Game {
     this.expect('commercio');
     const p = this.player, b = p.borghi?.[i], r = this.state.scalars.borghi?.[i];
     if (!b || !r) return { ok: false, reason: 'non c\'è un borgo così' };
-    const e = daiAlBorgo(p, b, r, scelta, qty, this.state.q);
+    const e = daiAlBorgo(p, b, r, scelta, qty, this.state.q, x => granoMaggiorato(this.state.scalars, x));
     if (!e.ok) return e;
     if (e.redento) this.rules?.onCovo?.(this, b.nome, 0, true);
     this.log(`${scelta} ${qty} grano a ${b.nome}: ${e.gente} servi`);
@@ -925,13 +939,13 @@ export class Game {
     return forzeCovo(this.player, r.abitanti, this.levaSoldati());
   }
 
-  /** La milizia assale il covo del borgo i (una volta l'anno). */
-  assaltaCovo(i: number): ActionResult & { esito?: EsitoCovo; servi?: number; soldati?: number } {
+  /** La milizia assale il covo del borgo i (una volta l'anno). `campo`: l'assalto combattuto sul campo (battaglie animate), al posto dei dadi. */
+  assaltaCovo(i: number, campo?: AssaltoCombattuto): ActionResult & { esito?: EsitoCovo; servi?: number; soldati?: number } {
     this.expect('commercio');
     const f = this.covo(i);
     if (!f) return { ok: false, reason: 'quest\'anno non si può assalire' };
     if (f.servi + f.soldati <= 0) return { ok: false, reason: 'non avete uomini da mandare' };
-    const b = this.player.borghi![i], e = assaltaCovo(this.player, b, f, this.state.q, () => this.rng.next());
+    const b = this.player.borghi![i], e = assaltaCovo(this.player, b, f, this.state.q, () => this.rng.next(), campo);
     this.rules?.onCovo?.(this, b.nome, e.soldati, e.esito === 'vittoria');
     this.log(`assalta il covo di ${b.nome}: ${e.esito}, ${e.servi + e.soldati} caduti`);
     this.record({ t: 'covo', nome: b.nome, ...e });
@@ -1097,7 +1111,30 @@ export class Game {
     if (ev.effect.kind === 'scelta') {
       const covo = ev.id === BRIGANTI ? covoDeiBriganti(p, q) : undefined;
       this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true, ...(covo ? { covo } : {}) };
+    } else if (ev.id === CIAMBELLANO && this.state.options.citta) {
+      // con la città il ciambellano fugge per le vie: chi gioca lo insegue, un bot lo prende una volta su tre (senza consumare RND)
+      if (!p.bot) this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true, caccia: true };
+      else this.inseguiCiambellano(((this.state.q * 7 + this.state.current * 13) % CIAMBELLANO_BOT) === 0, true);
     } else this.eventoFisso(ev);
+  }
+
+  /**
+   * Il ciambellano infedele con la città: preso in tempo, il tesoro torna tutto; fuggito, l'imprevisto fa il suo corso.
+   * `bot`: lo chiama l'estrazione per un bot, senza la fase d'attesa.
+   */
+  inseguiCiambellano(preso: boolean, bot = false): void {
+    const ph = this.state.phase, ev = EVENTS.find(e => e.id === CIAMBELLANO)!;
+    if (!bot && (ph.kind !== 'evento' || !ph.caccia || !ph.awaitingChoice)) throw new Error('nessun ciambellano in fuga');
+    if (!preso) {
+      this.eventoFisso(ev);
+      const out = this.state.phase.kind === 'evento' ? this.state.phase.outcome : undefined;
+      if (out) out.preso = false;
+      return;
+    }
+    const outcome = { scudi: 0, servi: 0, preso: true };
+    this.log(`evento: ${ev.title} (preso)`);
+    this.record({ t: 'event', id: ev.id, scudi: 0, servi: 0 });
+    this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome };
   }
 
   /** Un imprevisto senza scelta: l'effetto è immediato. */
@@ -1146,6 +1183,11 @@ export class Game {
     this.log(leva ? 'cigno nero: la leva dei Franchi' : `cigno nero: il grande esercito dei ${f}`);
     this.state.phase = { kind: 'evento', eventId: FACTION_EVENT[f], awaitingChoice: true, faction: f, nemici, cigno: true, ...(leva ? { leva: true } : {}) };
     return true;
+  }
+
+  /** Le ere: cerchie di mura del signore i che contano per l'opera (undefined: partita senza mura). */
+  cerchieOpera(i = this.state.current): number | undefined {
+    return this.rules?.cerchieOpera?.(this, i);
   }
 
   /** Forze del signore di turno contro un'orda: servi, soldati e mura. */
@@ -1221,11 +1263,13 @@ export class Game {
     return { ok: true };
   }
 
-  chooseEvent(choice: 'pugna' | 'riscatto'): void {
+  /** Pugna o riscatto; `campo`: la pugna combattuta sul campo (battaglie animate, i briganti) al posto dei dadi. */
+  chooseEvent(choice: 'pugna' | 'riscatto', campo?: PugnaCombattuta): void {
     const ph = this.state.phase;
     if (ph.kind !== 'evento' || !ph.awaitingChoice || ph.faction) throw new Error('nessuna scelta in sospeso');
-    const outcome = resolveChoice(this.player, choice, this.rng, this.state.options);
+    const outcome = resolveChoice(this.player, choice, this.rng, this.state.options, choice === 'pugna' ? campo : undefined);
     this.sync();
+    if (choice === 'pugna' && campo?.soldati) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), Math.round(campo.soldati)));
     if (choice === 'pugna') this.pericolo(this.state.current, 'battaglia', outcome.scudi >= 0 ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
     this.rules?.onEvent?.(this, ph.eventId, outcome);
     this.tame(outcome);
@@ -1259,6 +1303,7 @@ export class Game {
       this.state.spoiledThisYear = true;
       this.sync();
     }
+    this.state.scalars.rendita = this.state.options.rendita ? RENDITA.moltiplicatore : undefined;
     this.state.phase = { kind: 'rendite', preview: computeRendite(p, this.state.scalars) };
   }
 
@@ -1396,7 +1441,7 @@ export class Game {
   /** Le ere: costruisce l'opera dell'era e apre la seguente (nei dispendimenti). */
   buildOpera(): ActionResult {
     this.expect('investimenti');
-    const r = costruisciOpera(this.player);
+    const r = costruisciOpera(this.player, this.cerchieOpera());
     if (!r.ok) return r;
     this.log(`costruisce l'opera: ${r.opera.nome}`);
     this.record({ t: 'opera', era: this.player.era! });

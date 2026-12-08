@@ -18,7 +18,9 @@ export type Suono =
   | 'fuoco' | 'pioggia' | 'alluvione' | 'mosche' | 'tosse' | 'mulino' | 'folla' | 'porta' | 'colpi'
   | 'crollo' | 'corno' | 'cavalli' | 'onde' | 'spade' | 'metallo' | 'campane'
   /** l'ambiente della città (citta/ambiente.ts): la campana della chiesa, il galoppo delle bestie, i passi della gente */
-  | 'campana' | 'galoppo' | 'passi';
+  | 'campana' | 'galoppo' | 'passi'
+  /** l'allarme di un imprevisto da sventare con un clic nella città (il ciambellano in fuga) */
+  | 'allarme';
 
 export interface Effetto {
   file: string;
@@ -65,6 +67,7 @@ export const CONFIG_SUONI_DEFAULT: ConfigSuoni = {
     campana: e('campana.mp3', 0.9),
     galoppo: e('galoppo.mp3', 0.6),
     passi: e('passi.mp3', 0.45),
+    allarme: e('campanello.mp3', 0.7, 2.5),
   },
 };
 export const SUONI = Object.keys(CONFIG_SUONI_DEFAULT.effetti) as Suono[];

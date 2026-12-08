@@ -24,6 +24,8 @@ export type Luogo = 'nord' | 'ovest' | 'sud' | 'riva' | 'bosco' | 'palazzo' | 'p
   | 'granaio' | 'mercato' | 'chiesa' | 'mulino' | 'case' | 'campi'
   /** sulla strada del nord, appena fuori dalle mura esterne (le soglie stanno fra le due cerchie) */
   | 'fuori-nord'
+  /** un passo oltre la porta nord più esterna: chi ci arriva è uscito dalla città */
+  | 'oltre-porta-nord'
   /** la macchia dove si nascondono i briganti: oltre le mura, a nord-est della strada */
   | 'macchia'
   /** la caserma di Spade e castelli (senza: il palazzo) */
@@ -44,8 +46,12 @@ export interface Gruppo {
   torce?: boolean;
   /** lascia cadere monete mentre corre (il ciambellano) */
   scia?: boolean;
+  /** l'omino da prendere con un clic prima che arrivi (il ciambellano in fuga): la città avvisa chi aspetta (cacciaPreda) */
+  preda?: boolean;
   /** secondi prima di muoversi */
   attesa?: number;
+  /** secondi per arrivare: si parte lungo la strada, a quella distanza dalla meta (la preda che deve uscire in fretta) */
+  durata?: number;
 }
 
 export interface Scena {
@@ -106,6 +112,19 @@ const EVENTI: Record<number, Copione> = {
   101: { gruppi: [g('cavaliere-pesante', 1, 'nord', 'soglia-nord', 2), g('soldato', 4, 'nord', 'soglia-nord', 2, 'arriva', { attesa: 1 })] },
   102: { tinta: 'notte', folla: 0.3, gruppi: [g('brigante', 1, 'bosco', 'palazzo', 1.6)] },
   103: { gruppi: [g('monaco', 4, 'nord', 'piazza', 1.3)] },
+  // Vie dei mercanti, le richieste: le nozze (corteo alla chiesa, festa), la cattedrale (i monaci e il carro dei manufatti,
+  // polvere di cantiere), il legato del papa (a cavallo, con i monaci, al palazzo)
+  111: { festa: true, gruppi: [g('dama', 1, 'palazzo', 'chiesa', 1), g('signore', 1, 'palazzo', 'chiesa', 1, 'arriva', { attesa: 0.8 }), g('contadina', 3, 'case', 'chiesa', 1.3, 'arriva', { attesa: 1.5 })] },
+  112: { polvere: 'chiesa', gruppi: [g('monaco', 3, 'nord', 'chiesa', 1.2), g('carretto', 1, 'nord', 'chiesa', 1.1, 'arriva', { attesa: 3 })] },
+  113: { gruppi: [g('cavaliere', 1, 'nord', 'palazzo', 1.6), g('monaco', 2, 'nord', 'palazzo', 1.6, 'arriva', { attesa: 1 })] },
+  // le imprese mercantili: il vino annacquato (di notte, il carro dell'oste al mercato), il contrabbando (vele e muli alla
+  // riva, di notte), il console comprato (le monete vanno a lui), il mercante fallito (il suo carro vuoto lascia la città)
+  121: { tinta: 'notte', folla: 0.3, gruppi: [g('carretto', 1, 'case', 'mercato', 1)] },
+  122: { tinta: 'notte', folla: 0.3, barca: true, gruppi: [g('mercante-asino', 2, 'riva', 'mercato', 1.4)] },
+  123: { gruppi: [g('mercante-asino', 1, 'nord', 'palazzo', 1.5)], monete: { dove: 'palazzo', verso: 'nord' } },
+  124: { folla: 0.6, gruppi: [g('carretto-vuoto', 1, 'mercato', 'sud', 1.1, 'va'), g('mercante-asino', 1, 'mercato', 'sud', 1.2, 'va', { attesa: 1.5 })] },
+  // le vocazioni: il superiore rifiutato manda a chiedere conto (un cavaliere coi suoi armati al palazzo)
+  131: { gruppi: [g('cavaliere-pesante', 1, 'nord', 'palazzo', 1.8), g('soldato', 3, 'nord', 'palazzo', 1.8, 'arriva', { attesa: 1 })] },
 };
 for (const [id, f] of Object.entries(FAZIONE_DI)) EVENTI[Number(id)] = fazione(f);
 
@@ -150,7 +169,52 @@ function colonnaGuerra(st: GameState, i: number, q: number): Gruppo[] {
   return out;
 }
 
+/**
+ * Spade e castelli: le schiere tornate a casa all'inizio del turno del signore `i` (dalle guerre, dalle condotte delle potenze,
+ * dalla leva dei Franchi) entrano in città dalla porta più vicina alla caserma e vi rientrano: è la colonna della guerra al
+ * contrario, con tanti omini quanti ne avrebbe sul campo una schiera di quei soldati, e i trabucchi in coda.
+ */
+export function ritornoSoldati(st: GameState, i: number): Gruppo[] {
+  const s = subExt<SpadeState>(st, SPADE);
+  if (!s || st.current !== i) return [];
+  let n = 0, cat = 0;
+  for (const d of s.inbox ?? []) {
+    if (d.k === 'returned') {
+      n += d.n;
+      cat += d.cat ?? 0;
+    } else if (d.k === 'condottaTornata') n += d.n;
+  }
+  if (!n && !cat) return [];
+  const aoe = graficaAoe(), V = 1.3, FILA = 0.85;
+  const k = schieraGuerra(n, 0, 0, Math.min(cat, 3));
+  const out: Gruppo[] = [];
+  let attesa = 0.8;
+  for (const [sprite, q] of [[aoe ? 'fante' : 'soldato', k.fanti], [aoe ? 'arciere' : 'soldato', k.arcieri]] as const) {
+    if (!q) continue;
+    out.push(g(sprite, q, 'uscita-caserma', 'caserma', V, 'va', { attesa }));
+    attesa += (Math.ceil(q / 2) * FILA) / V + 0.3;
+  }
+  for (let t = 0; t < k.trabucchi; t++) {
+    out.push(g(aoe ? 'trabucco-carro' : 'carretto', 1, 'uscita-caserma', 'caserma', V, 'va', { attesa: attesa + 0.4 }));
+    attesa += 2.2 / V;
+  }
+  return out;
+}
+
 /** Fatti del reame (src/domain/fatti.ts) che hanno qualcosa da far vedere. */
+/** Secondi che ha chi gioca per cliccare il ciambellano prima che passi la porta. */
+export const CACCIA_SECONDI = 2;
+
+/**
+ * Il ciambellano infedele con la città (Game.inseguiCiambellano): con le sue vesti da signore corre verso la porta nord
+ * perdendo monete, e in CACCIA_SECONDI è fuori; preso, le guardie lo riportano al palazzo; fuggito, il tesoro se ne va con lui.
+ */
+const CACCIA: Record<'fuga' | 'preso' | 'fuggito', Copione> = {
+  fuga: { gruppi: [g('signore', 1, 'palazzo', 'oltre-porta-nord', 4, 'va', { preda: true, scia: true, durata: CACCIA_SECONDI })] },
+  preso: { gruppi: [g('soldato', 2, 'piazza', 'palazzo', 1.1, 'arriva'), g('signore', 1, 'piazza', 'palazzo', 1.1, 'arriva', { attesa: 0.4 })], monete: { dove: 'palazzo' } },
+  fuggito: { folla: 0.6, monete: { dove: 'palazzo', verso: 'nord' } },
+};
+
 const FATTI: Record<string, Copione> = {
   ciambellano: EVENTI[8],
   immigrati: { gruppi: [g('contadino', 3, 'nord', 'piazza', 1.5), g('contadina', 3, 'nord', 'piazza', 1.5, 'arriva', { attesa: 1.5 })] },
@@ -162,6 +226,10 @@ const FATTI: Record<string, Copione> = {
   mulino: { polvere: 'mulino' },
   mulinoGuasto: { polvere: 'mulino' },
   piogge: { alluvione: true },
+  // le cavallette: una nube sui campi, e i contadini che scappano a casa
+  cavallette: { polvere: 'campi', folla: 0.6, gruppi: [g('contadino', 3, 'campi', 'case', 2.4), g('contadina', 2, 'campi', 'case', 2.4, 'arriva', { attesa: 0.6 })] },
+  // la muffa nei granai: il grano guasto esce sul carro, verso sud
+  muffa: { polvere: 'granaio', gruppi: [g('carretto', 1, 'granaio', 'sud', 1, 'va'), g('contadino', 2, 'granaio', 'case', 1.2, 'va', { attesa: 2 })] },
 };
 
 /**
@@ -263,10 +331,12 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
       else strascichi.delete(`${i}|${k}`);
     };
     if (ph.kind === 'evento') {
-      const base = ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : EVENTI[ph.eventId] ?? {};
+      // il ciambellano con la città: prima fugge fra la gente (da prendere con un clic), poi è preso o è fuggito
+      const caccia = ph.eventId === 8 && (ph.caccia || ph.outcome?.preso !== undefined);
+      const base = caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : EVENTI[ph.eventId] ?? {};
       const esito = base.nemici && !ph.awaitingChoice ? esitoOf(ph.outcome) : null;
       c = esito ? conEsito(base, esito) : base;
-      tag = `${ph.eventId}:${ph.faction ?? ''}:${esito ?? 'arrivo'}`;
+      tag = `${ph.eventId}:${ph.faction ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;
       ricorda('evento');
     } else if (ph.kind === 'fatto') {
       c = FATTI[ph.id] ?? {};
@@ -284,6 +354,14 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
         : ph.kind === 'fine' && ph.winner === i ? { festa: true, gruppi: [g('dama', 1, 'piazza', 'palazzo', 1, 'arriva'), g('signore', 1, 'piazza', 'palazzo', 1, 'arriva', { attesa: 1 })] }
         : {};
       c = { ...c, ...proprio, gruppi: [...(c.gruppi ?? []), ...(proprio.gruppi ?? [])] };
+      // Spade e castelli: all'inizio del turno, mentre si contano le rendite, le schiere tornate entrano in città
+      if (ph.kind === 'rendite') {
+        const reduci = ritornoSoldati(st, i);
+        if (reduci.length) {
+          c.gruppi = [...(c.gruppi ?? []), ...reduci];
+          tag += `:reduci${reduci.reduce((a, x) => a + x.n, 0)}`;
+        }
+      }
       if (ph.kind === 'commercio' || ph.kind === 'signori') {
         vita.mercato = true;
         // Vie dei mercanti: le carovane partite quest'anno escono dal mercato verso sud, in primo piano
@@ -361,6 +439,10 @@ export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
     case 'soglia-sud': return [ROAD_X, C + RING_1 + 2];
     case 'soglia-est': return [C + RING_1 + 2, ROAD_Y];
     case 'fuori-nord': return [ROAD_X, C - RING_2 - 3];
+    case 'oltre-porta-nord': {
+      const porta = m.objects.filter(o => o.kind === 'porta' && o.gx === ROAD_X && o.gy < C).sort((a, b) => a.gy - b.gy)[0];
+      return porta ? [porta.gx, porta.gy - 1] : placeOf(m, 'soglia-nord');
+    }
     case 'macchia': return [ROAD_X + 4, C - RING_2 - 6];
     case 'caserma': return at('caserma', [C, C + 2]);
     case 'lazzaretto': return at('lazzaretto', placeOf(m, 'sud'));
@@ -383,3 +465,6 @@ export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
     }
   }
 }
+
+/** Per i test: i copioni degli imprevisti e dei fatti (ognuno deve avere il suo). */
+export { EVENTI as SCENE_EVENTI, FATTI as SCENE_FATTI };

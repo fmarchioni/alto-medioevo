@@ -21,7 +21,7 @@ import type { ExpansionView, ExtActionResult, ExtCard, ExtUi, YearScene } from '
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
-  awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, driveBrigands,
+  awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, canDriveBrigands, driveBrigands,
   costoMura, LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
   RECLUTA_BORGO_COST, recruitBorghi, recluteBorghiRoom,
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
@@ -1014,6 +1014,16 @@ export const view: ExpansionView = {
       <div class="btns"><button data-act="extClose" class="primary">${back}</button></div>`;
   },
 
+  // con le battaglie animate i briganti accampati nel feudo si scacciano sul campo: la banda è BRIGAND_BAND
+  campo(g, op) {
+    if (op !== 'drive' || !canDriveBrigands(g).ok) return null;
+    return {
+      briganti: BRIGAND_BAND, titolo: 'Scacciare i briganti',
+      sottotitolo: 'La banda accampata nei boschi del feudo vi sottrae un quarto delle rendite.',
+      didascalia: `I vostri ${ss(g).soldati[g.state.current]} soldati escono a snidarla.`,
+    };
+  },
+
   act(g, op, data, field): ExtActionResult {
     const p = g.player, st = ss(g), me = g.state.current;
     switch (op) {
@@ -1243,7 +1253,9 @@ export const view: ExpansionView = {
       case 'truce':
         return { say: reaction(invokeTruce(g), `Il vescovo ha proclamato la tregua di Dio sul nostro feudo, ${h(p)}: per quest'anno nessuno ci assalirà.`, p) };
       case 'drive': {
-        const r = driveBrigands(g);
+        // con le battaglie animate la banda si è combattuta sul campo (src/ui/app.ts): data.campo = "vinta:caduti"
+        const [vinta, caduti] = (data.campo ?? '').split(':').map(Number);
+        const r = driveBrigands(g, data.campo ? { win: vinta === 1, caduti } : undefined);
         const persi = plural(r.lost ?? 0, 'uomo', 'uomini');
         // l'esito in una pergamena: con la vittoria il pannello si chiude, e la frase di Ser Ardengo sparirebbe con lui
         const notice = !r.ok ? undefined : r.win

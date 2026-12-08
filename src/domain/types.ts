@@ -181,6 +181,10 @@ export interface Scalars {
   scorta?: number;
   /** coloni già arrivati quest'anno (solo con `commercio`) */
   coloni?: number;
+  /** moltiplicatore di tutte le voci della rendita (opzione `rendita`, RENDITA in economy.ts); assente: 1, come nel listato */
+  rendita?: number;
+  /** grano comprato quest'anno e non ancora rivenduto: si rivende senza la rendita maggiorata (solo con `rendita`) */
+  comprato?: number;
 }
 
 export interface Options {
@@ -248,6 +252,8 @@ export interface Options {
   sazieta?: boolean;
   /** i borghi vicini: chiedono grano nelle loro carestie, lo pagano con scudi e gente, e aiutano chi è stato generoso (src/domain/borghi.ts) */
   borghi?: boolean;
+  /** la rendita maggiorata: tutte le voci della rendita (bevere, macina, mercati, opifici) per RENDITA.moltiplicatore (src/domain/economy.ts) */
+  rendita?: boolean;
 }
 
 /**
@@ -296,6 +302,7 @@ export const GAME_OPTIONS: Options = {
   consigliere: true,
   sazieta: true,
   borghi: true,
+  rendita: true,
 };
 
 export type Phase =
@@ -310,7 +317,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string }
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
   | { kind: 'investimenti' }
@@ -401,6 +408,8 @@ export interface EventOutcome {
   lazzaretto?: true;
   /** la resa sul campo (battaglie animate) e le condizioni pagate */
   resa?: import('./fazioni').Resa;
+  /** il ciambellano infedele: preso (true) o fuggito col tesoro (false); assente senza inseguimento */
+  preso?: boolean;
 }
 
 export interface GameState {

@@ -65,10 +65,10 @@ import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
 import { growPerPlayer, type BotCtx, type ExpansionRules } from '../../domain/expansion';
 import { borders } from '../../domain/geography';
-import { haOpera } from '../../domain/ere';
+import { haOpera, prossimaOpera, RISPARMIO_DA } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
 import { ACRI_PER_ACQUISTO, CANTIERI, COSTS, MAX_ACRI } from '../../domain/investments';
-import { wealthIndex } from '../../domain/rank';
+import { RANK_THRESHOLDS, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
@@ -2285,8 +2285,8 @@ export function moveBrigands(g: Game, target: number): ActionResult {
   return { ok: true };
 }
 
-/** Scacciare i briganti con i soldati: una volta l'anno, con almeno WAR_MIN uomini. */
-export function driveBrigands(g: Game): ActionResult & { win?: boolean; lost?: number } {
+/** Si possono scacciare adesso i briganti? (driveBrigands; con le battaglie animate, prima di aprire il campo) */
+export function canDriveBrigands(g: Game): ActionResult {
   const no = phaseIs(g, 'commercio', 'investimenti');
   if (no) return no;
   const st = ss(g), me = g.state.current;
@@ -2294,10 +2294,24 @@ export function driveBrigands(g: Game): ActionResult & { win?: boolean; lost?: n
   if (appestata(g, me)) return { ok: false, reason: FORTINO_CHIUSO };
   if (st.lastDrive[me] === g.state.q) return { ok: false, reason: 'ci avete già provato quest\'anno' };
   if (st.soldati[me] < WAR_MIN) return { ok: false, reason: `servono almeno ${WAR_MIN} soldati` };
+  return { ok: true };
+}
+
+/**
+ * Scacciare i briganti con i soldati: una volta l'anno, con almeno WAR_MIN uomini. `campo`: la battaglia combattuta sul campo
+ * (battaglie animate) al posto dei dadi, con chi ha vinto e i soldati caduti; i numeri a sorte si consumano lo stesso.
+ */
+export function driveBrigands(g: Game, campo?: { win: boolean; caduti: number }): ActionResult & { win?: boolean; lost?: number } {
+  const si = canDriveBrigands(g);
+  if (!si.ok) return si;
+  const st = ss(g), me = g.state.current;
   const rnd = roll(st);
   st.lastDrive[me] = g.state.q;
-  const win = st.soldati[me] * (0.7 + 0.6 * rnd()) > BRIGAND_BAND * (0.7 + 0.6 * rnd());
-  const lost = INT(st.soldati[me] * (win ? 0.03 + 0.1 * rnd() : 0.15 + 0.2 * rnd()));
+  const dadi = st.soldati[me] * (0.7 + 0.6 * rnd()) > BRIGAND_BAND * (0.7 + 0.6 * rnd()), perdite = rnd();
+  const win = campo ? campo.win : dadi;
+  const lost = campo
+    ? Math.min(st.soldati[me], Math.max(0, Math.round(campo.caduti)))
+    : INT(st.soldati[me] * (win ? 0.03 + 0.1 * perdite : 0.15 + 0.2 * perdite));
   st.soldati[me] -= lost;
   if (win) st.brigands = null;
   note(g, me, 'brigandsDriven', { win: win ? 1 : 0, lost });
@@ -2399,10 +2413,14 @@ function botDefend(c: BotCtx): void {
   const rich = p.scudi - MURA_COST >= reserve + RICH_WALLS;
   // le cerchie in costruzione contano: saranno pronte a fine anno
   const muri = muraTotaliOf(st, me);
-  const wantWalls = muraNuoveOf(st, me) === 0 && (
+  // le ere: vicini alla soglia del rango, le cerchie che l'opera chiede (il facile non ci pensa)
+  const opera = level !== 'facile' && g.state.options.ere ? prossimaOpera(p, muri) : null;
+  const soglia = RANK_THRESHOLDS[p.era ?? 0];
+  const perOpera = !!opera && soglia !== undefined && muri < opera.mura && wealthIndex(p) >= soglia * RISPARMIO_DA;
+  const wantWalls = muraNuoveOf(st, me) === 0 && (perOpera || (
     level === 'difficile' ? defense < threat * (hit ? 1.3 : 0.9) || (rich && muri < 4)
     : level === 'medio' ? (hit > 0 && muri < 3) || (defense < threat * 0.6 && muri < 2) || (rich && muri < 3)
-    : (hit > 0 ? rnd() < 0.4 : rnd() < 0.05) || (rich && muri < 1));
+    : (hit > 0 ? rnd() < 0.4 : rnd() < 0.05) || (rich && muri < 1)));
   if (wantWalls && muri < MURA_MAX && p.scudi - MURA_COST >= reserve && buildWall(g).ok) log.push(`innalza la ${muraTotaliOf(st, me)}ª cerchia di mura`);
   // torri di guardia: il medio ne tiene una, il difficile due, quando il tesoro lo consente
   const wantTowers = level === 'difficile' ? 2 : level === 'medio' ? 1 : rnd() < 0.05 ? 1 : 0;
@@ -2947,6 +2965,9 @@ export const rules: ExpansionRules = {
   perdeSoldati(g, n) {
     ss(g).soldati[g.state.current] -= n;
   },
+
+  // le ere: le cerchie contano per l'opera, anche quelle che si stanno costruendo quest'anno
+  cerchieOpera: (g, i) => muraTotaliOf(ss(g), i),
 
   factionDefense(g) {
     const st = ss(g), me = g.state.current;

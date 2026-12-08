@@ -30,9 +30,28 @@ export const voltoSrc = (gender: Gender, eta: number, seme: number) => `${BASE}s
 /** Il volto di una persona della Dinastia, all'età che aveva (da morta: l'ultima). */
 export const voltoPersona = (x: Persona, q: number) => voltoSrc(x.gender, etaP(x, x.morto ?? q), x.id);
 
-/** Il volto del signore in gioco: con la Dinastia è il suo, senza un volto adulto fisso per nome e feudo. */
-export function voltoSignore(st: GameState, i: number): string {
+/** Foglio e numero del volto del signore in gioco: con la Dinastia è il suo, senza un volto adulto fisso per nome e feudo. */
+function voltoDi(st: GameState, i: number): { fascia: string; n: number } {
   const d = st.dinastia, p = st.players[i];
-  if (d?.persone?.length && d.casate[i]?.generazioni.at(-1)?.persona !== undefined) return voltoPersona(signoreP(d, i), st.q);
-  return voltoSrc(p.gender, 30, hashOf(`${p.name}/${p.feudo}`));
+  if (d?.persone?.length && d.casate[i]?.generazioni.at(-1)?.persona !== undefined) {
+    const x = signoreP(d, i);
+    return { fascia: fascia(x.gender, etaP(x, x.morto ?? st.q)), n: voltoN(x.id) };
+  }
+  return { fascia: fascia(p.gender, 30), n: voltoN(hashOf(`${p.name}/${p.feudo}`)) };
+}
+
+/**
+ * I volti dei signori `idx` sulla carta del regno, tutti diversi. Ognuno ha il suo volto (voltoDi); se un signore che
+ * viene prima lo ha già, prende il primo libero dopo di quello, nello stesso foglio. I volti sono dieci per foglio e i
+ * signori al più nove, così non si ripetono mai.
+ */
+export function voltiSignori(st: GameState, idx: number[]): string[] {
+  const presi = new Set<string>();
+  return idx.map(i => {
+    const v = voltoDi(st, i);
+    let n = v.n;
+    for (let k = 0; k < VOLTI && presi.has(`${v.fascia}-${n}`); k++) n = (n % VOLTI) + 1;
+    presi.add(`${v.fascia}-${n}`);
+    return `${BASE}sprites/volti/${v.fascia}-${n}.png`;
+  });
 }

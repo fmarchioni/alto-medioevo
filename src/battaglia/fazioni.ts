@@ -17,7 +17,7 @@ import { illustrationUrl } from '../ui/citta/assets';
 import { crest, INFO, optionText, testoResa } from '../ui/fazioni';
 export { breveResa, testoResa } from '../ui/fazioni';
 import { C, RING_2 } from '../ui/citta/layout';
-import { apri, portaVicina, type Assalto, type Setup, type Struttura } from './sim';
+import { apri, portaVicina, STRATEGIA_SIGNORI, type Assalto, type Setup, type Strategia, type Struttura } from './sim';
 
 type Rgb = [number, number, number];
 /** i numeri della vignetta, all'italiana */
@@ -38,6 +38,8 @@ export interface Fazione {
   pazienza: number;
   ondate: number;
   piano: Piano;
+  /** il suo modo di combattere: lo schieramento degli arcieri, la formazione dei fanti, la carica, il trabucco (Strategia) */
+  strategia: Strategia;
   /** a mani vuote per la porta che non cede, prima di andarsene bruciano tante zolle di campo fuori dalle mura */
   ritorsione?: number;
   /** com'è fatto e come combatte, per il pannello */
@@ -48,26 +50,36 @@ export const FAZIONI: Record<FactionId, Fazione> = {
   ungari: {
     colore: [184, 50, 30], arcieri: 0.6, cavalli: { fanti: 1, arcieri: 1 }, arieti: 0, catapulte: 0, aspetto: { cavaliere: 'cav-huszar', arciereACavallo: 'cav-arciere' },
     perdite: 0.2, pazienza: 150, ondate: 1, piano: 'scorreria', ritorsione: 8,
+    // arcieri a cavallo sui due fianchi, la fila lunga dei predoni, la carica appena il nemico è a tiro
+    strategia: { arcieri: 'avanti', formazione: 'lunga', cavalleria: 'subito', trabucco: 'unita' },
     descrizione: 'Tutti a cavallo, senza macchine: gli arcieri tirano sulle mura, i cavalieri sfondano la porta. Non assediano: se la porta non cede presto bruciano i campi fuori dalle mura e se ne vanno (prima, se le frecce li colpiscono); con un quinto di perdite rinunciano. Una sola ondata di bottino.',
   },
   saraceni: {
     colore: [47, 107, 58], arcieri: 0.4, cavalli: { fanti: 0.5 }, arieti: 1, catapulte: 0, aspetto: { fante: 'fante-lanciere', cavaliere: 'cav-cammello' },
     perdite: 0.25, pazienza: 150, ondate: 1, piano: 'sbarco',
+    // di corsa, stretti dietro l'ariete; gli arcieri da una parte sola, sulla sinistra
+    strategia: { arcieri: 'sinistra', formazione: 'compatta', cavalleria: 'subito', trabucco: 'unita' },
     descrizione: "Sbarcati di corsa: un ariete, i fanti e i cammelli dietro, tutti dentro appena la porta cede. Prendono la prima ondata e tornano alle navi; con un quarto di perdite rinunciano.",
   },
   franchi: {
     colore: [227, 187, 79], arcieri: 0.3, cavalli: { fanti: 0.35 }, arieti: 2, catapulte: 0, aspetto: { cavaliere: 'cav-cavaliere' },
     perdite: 0.4, pazienza: 220, ondate: 2, piano: 'ariete',
+    // ordinati: gli arcieri dietro i fanti a coprirli, la cavalleria aspetta quella nemica per colpire doppio
+    strategia: { arcieri: 'dietro', formazione: 'compatta', cavalleria: 'risposta', trabucco: 'mura' },
     descrizione: 'Ordinati: due arieti alla porta, gli arcieri a coprirli, fanti e cavalieri fuori tiro finché la porta cede. Due ondate di bottino; reggono fino a quattro uomini su dieci perduti.',
   },
   longobardi: {
     colore: [139, 42, 30], arcieri: 0.25, cavalli: { fanti: 0.15 }, arieti: 2, catapulte: 0, aspetto: { fante: 'fante-huskarl', cavaliere: 'cav-cavaliere' },
     perdite: 0.5, pazienza: 260, ondate: 3, piano: 'urto',
+    // la massa dei fanti, gli arcieri sulla destra; la cavalleria quando si è già nella mischia
+    strategia: { arcieri: 'destra', formazione: 'compatta', cavalleria: 'mischia', trabucco: 'mura' },
     descrizione: "Fanteria in massa: i fanti aspettano fuori tiro mentre gli arieti battono, e quando la porta è a metà vanno a finirla con loro sotto le frecce. Testardi: restano finché hanno preso tutto il bottino, e cedono solo a metà degli uomini.",
   },
   bizantini: {
     colore: [91, 42, 110], arcieri: 0.35, cavalli: { fanti: 0.35 }, arieti: 0, catapulte: 2, aspetto: { fante: 'fante-variago', cavaliere: 'cav-catafratto' },
     perdite: 0.35, pazienza: 260, ondate: 2, piano: 'breccia',
+    // la fila lunga e disciplinata, gli arcieri sui due fianchi, i catafratti in risposta; i trabucchi alle mura
+    strategia: { arcieri: 'avanti', formazione: 'lunga', cavalleria: 'risposta', trabucco: 'mura' },
     descrizione: 'Ingegneri: due trabucchi aprono una breccia nelle mura accanto alla porta, poi entrano variaghi e catafratti. Pazienti; due ondate di bottino, e se ne vanno a un terzo di perdite.',
   },
 };
@@ -79,6 +91,8 @@ export interface Api {
   chiudi: () => void;
   /** la fine senza battaglia: titolo e testo */
   esito: (titolo: string, testo: string) => void;
+  /** rischiera il campo con questi numeri (i servi scelti nella vignetta dei briganti): la vignetta si riapre */
+  rifai: (x: Partial<import('./sim').Setup>) => void;
 }
 
 export interface ModoFazioni {
@@ -158,7 +172,7 @@ export function modo(q: URLSearchParams): ModoFazioni {
       return {
         // terre abbastanza da avere campi anche davanti alla porta, dove la ritorsione si vede (e le frecce arrivano)
         acri: q.has('acri') ? Number(q.get('acri')) : 1200,
-        soldati, arcieri: Math.round(soldati * F.arcieri), catapulte: F.catapulte, arieti: F.arieti, cavalli: F.cavalli, aspetto: F.aspetto,
+        soldati, arcieri: Math.round(soldati * F.arcieri), catapulte: F.catapulte, arieti: F.arieti, cavalli: F.cavalli, aspetto: F.aspetto, strategia: F.strategia, strategiaDif: STRATEGIA_SIGNORI,
         ...(totale ? { incendio: true } : {}),
       };
     },

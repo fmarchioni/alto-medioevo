@@ -1,0 +1,71 @@
+{
+  "unita": {
+    "fante": { "hp": 100, "attacco": 12, "difesa": 12, "forza": 1.0 },
+    "arciere": { "hp": 65, "attacco": 4, "distanza": 10, "difesa": 5, "precisione": 0.75, "forza": 0.7 },
+    "cavaliere": { "hp": 140, "attacco": 18, "difesa": 10, "forza": 1.5 },
+    "milizia": { "difesa": 0, "forza": 0.4 }
+  },
+  "scala": { "hp": 0.26, "danno": 0.2987 },
+  "matrice": {
+    "A": { "A": 0, "B": -1, "C": -1, "D": 2 },
+    "B": { "A": 1, "B": 0, "C": 2, "D": -1 },
+    "C": { "A": 1, "B": -2, "C": 0, "D": -1 },
+    "D": { "A": -2, "B": 1, "C": 1, "D": 0 }
+  },
+  "passoTattico": 0.08,
+  "arcieri": {
+    "fianchi": { "precisione": 0.85, "protezione": 0.7, "bonusFanteria": 0.1, "vicino": 3, "danniVicino": 1.15 },
+    "retrovie": { "precisione": 0.65, "protezione": 1.0, "bonusFanteria": 0.0, "vicino": 3, "danniVicino": 1.0 }
+  },
+  "carica": {
+    "moltiplicatori": {
+      "frontale": { "linea": 1.25, "quadrato": 0.7, "fianchi": 1.3, "retrovie": 0.9, "cavalieri": 1.0 },
+      "laterale": { "linea": 1.5, "quadrato": 1.1, "fianchi": 1.7, "retrovie": 1.2, "cavalieri": 1.2 }
+    },
+    "costoCoesione": 10,
+    "intercettazione": { "base": 0.05, "perRapporto": 0.35, "max": 0.6, "frontale": 0.8, "laterale": 1.2, "coesione": 15 },
+    "quadrato": { "sogliaCoesione": 40, "contraccolpo": 0.5, "coesioneCavalleria": 20, "laterale": 0.5 },
+    "sfondamento": 1.25,
+    "urto": { "morale": 4, "moralePerdite": 1.5, "coesione": { "frontale": 8, "laterale": 14 }, "efficace": 0.04, "moraleEfficace": 3 }
+  },
+  "coesione": {
+    "perdite": 1.2,
+    "prolungato": 0.04,
+    "recupero": 0.5,
+    "pressione": 0.6,
+    "rottura": 30,
+    "penalitaFanteria": 0.9,
+    "penalitaArcieri": 0.8,
+    "moraleRotta": 20
+  },
+  "morale": {
+    "perdite": 3.0,
+    "soglie": [
+      { "sotto": 40, "attacco": 0.85, "difesa": 0.85 },
+      { "sotto": 60, "attacco": 0.95, "difesa": 1.0 }
+    ],
+    "rotta": [
+      { "morale": 25, "p": 0.05 },
+      { "morale": 20, "p": 0.15 },
+      { "morale": 15, "p": 0.3 },
+      { "morale": 10, "p": 0.6 }
+    ],
+    "fugaObbligatoria": 10,
+    "controllo": 5,
+    "repartoDistrutto": 10
+  },
+  "pressione": {
+    "fasce": [
+      { "sotto": 0.5, "valore": -0.35 },
+      { "sotto": 0.7, "valore": -0.25 },
+      { "sotto": 0.85, "valore": -0.12 },
+      { "sotto": 1.15, "valore": 0 },
+      { "sotto": 1.3, "valore": 0.05 },
+      { "sotto": 1.5, "valore": 0.08 },
+      { "sotto": 999, "valore": 0.12 }
+    ],
+    "formazione": 0.25
+  },
+  "campoAperto": { "tornano": 0.5 },
+  "cambioFormazione": { "durata": 8, "coesione": 12, "attacco": 0.85 }
+}

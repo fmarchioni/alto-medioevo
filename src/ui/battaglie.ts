@@ -7,6 +7,9 @@ import { graficaAoe } from './citta/atlanti';
 import { cityExtra } from './citta/stato';
 import type { Assalto, Fine } from '../battaglia/sim';
 import type { VignettaGioco } from '../battaglia/fazioni';
+import type { GiocoBriganti } from '../battaglia/briganti';
+import type { PugnaCombattuta } from '../domain/events';
+import type { AssaltoCombattuto } from '../domain/borghi';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
 import type { Game } from '../domain/turn';
 import type { EsitoScontro, Scontro } from '../domain/types';
@@ -14,7 +17,8 @@ import type { EsitoScontro, Scontro } from '../domain/types';
 /** Il campo di battaglia, caricato solo alla prima battaglia (è un pezzo a sé del pacchetto, con la sua grafica). */
 async function apriBattaglia(cfg: Config): Promise<Assalto> {
   const { apriBattaglia: apri } = await import('../battaglia/campo');
-  return apri(cfg);
+  // il consigliere di guerra, se chi gioca non l'ha spento (l'opzione "Aiuto in battaglia")
+  return apri({ aiuto: aiutoScelto(), ...cfg });
 }
 
 /** chi difende ha vinto: il nemico è fuggito, s'è ritirato o è calata la notte */
@@ -83,6 +87,66 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
 }
 
 /**
+ * L'imprevisto dei briganti, con le battaglie animate: la banda esce dal bosco e i tuoi le vanno incontro in campo aperto,
+ * davanti alla porta (src/battaglia/briganti.ts). La vignetta a destra offre la pugna (coi soldati del fortino, o coi servi che
+ * si sceglie di armare) e il riscatto, che chiude il campo e lo conta il gioco coi suoi dadi. La pugna torna combattuta, per
+ * Game.chooseEvent: chi ha vinto e i caduti veri. Anche per scacciare i briganti accampati nel feudo (Spade e Castelli): allora
+ * `banda` è la loro forza e la vignetta non ha il riscatto (si paga col suo pulsante).
+ */
+export async function battagliaBriganti(g: Game, testi: GiocoBriganti, forze: ForzeBriganti = {}): Promise<{ scelta: 'pugna' | 'riscatto'; campo?: PugnaCombattuta; fine?: Fine | null }> {
+  const p = g.player, i = g.state.current;
+  const extra = { ...cityExtra(g.state, i, 'estate'), breccia: false, accampamento: false };
+  const soldati = Math.max(0, forze.soldati ?? extra.soldati ?? 0), mura = Math.max(0, extra.mura ?? 0);
+  const seme = (g.state.q * 7919 + p.feudo * 104729 + 7) >>> 0;
+  const { modoBriganti, bandaBriganti } = await import('../battaglia/briganti');
+  const q = new URLSearchParams({ briganti: String(forze.banda ?? bandaBriganti(seme)), difensori: String(soldati), servi: String(Math.max(0, p.servi)),
+    ...(forze.milizia !== undefined ? { milizia: String(Math.max(0, Math.round(forze.milizia))), fissa: '1' } : {}) });
+  const B = modoBriganti(q);
+  B.gioco = testi;
+  const a = await apriBattaglia({
+    setup: {
+      servi: Math.max(0, p.servi), mura, feudo: p.feudo, seme,
+      scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano),
+      citta: { signore: p, extra },
+      ...B.setup(q),
+      difensori: soldati,
+    },
+    ruolo: 'difesa', fazione: B,
+    tinte: { aoe: true, feudo: p.feudo, fazione: B.colore },
+    titolo: `${p.name}: i briganti`,
+  });
+  if (B.scelta !== 'pugna') return { scelta: 'riscatto' };
+  const morti = caduti(a, soldati);
+  return { scelta: 'pugna', campo: { win: vinceDifesa(a.fine), servi: morti.servi, soldati: morti.soldati }, fine: a.fine };
+}
+
+/** Chi va sul campo contro i briganti, quando non è chi sta nel fortino (battagliaBriganti). */
+export interface ForzeBriganti {
+  /** i briganti (assente: una banda dell'imprevisto, bandaBriganti) */
+  banda?: number;
+  /** i soldati che escono (assente: quelli del fortino) */
+  soldati?: number;
+  /** i servi armati insieme ai soldati (assente: senza soldati li si sceglie nella vignetta, coi soldati nessuno) */
+  milizia?: number;
+}
+
+/**
+ * L'assalto al covo dei briganti di un borgo (i borghi), con le battaglie animate: la milizia del feudo (forzeCovo: i servi
+ * della leva e i soldati) contro la banda del covo. I briganti in rotta danno la vittoria, il tramonto la vittoria a metà (la
+ * banda si disperde), i tuoi sbaragliati la sconfitta. Ritorna l'esito per Game.assaltaCovo; null se non si può assalire.
+ */
+export async function battagliaCovo(g: Game, i: number): Promise<AssaltoCombattuto | null> {
+  const f = g.covo(i), nome = g.player.borghi?.[i]?.nome ?? '';
+  if (!f || f.servi + f.soldati <= 0) return null;
+  const r = await battagliaBriganti(g, {
+    titolo: `Il covo di ${nome}`, sottotitolo: 'La milizia del feudo marcia contro i briganti del borgo.',
+    didascalia: `Vanno ${f.soldati ? `${f.soldati} soldati e ` : ''}${f.servi} servi armati.`, riscatto: null,
+  }, { banda: f.briganti, soldati: f.soldati, milizia: f.servi });
+  const c = r.campo ?? { win: false, servi: 0, soldati: 0 };
+  return { esito: r.fine === 'rotta' ? 'vittoria' : r.fine === 'tramonto' ? 'mezza' : 'sconfitta', servi: c.servi, soldati: c.soldati };
+}
+
+/**
  * Uno scontro di guerra fra signori (Spade e Castelli): chi gioca assale, o difende se ad assalire è il computer.
  * La grafica è quella scelta per la città (?grafica=aoe).
  */
@@ -98,8 +162,11 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
       scudi: s.scudi, grano: s.grano, acri: Math.max(0, d.acri),
       citta: { signore: d, extra },
       ...(s.goal === 'distruzione' ? { incendio: true } : {}),
+      // la cavalleria, da provare (2026-12-07): metà degli arcieri (45 soldati su cento), presa dai fanti, per tutte e due le parti
+      cavalleria: { att: Math.round((s.n * 0.45) / 2), dif: Math.round((difensori * 0.45) / 2) },
     },
-    ruolo, subito: true,
+    // chi difende non ha niente da schierare: si comincia subito; chi assale schiera i suoi e dà il via
+    ruolo, subito: ruolo === 'difesa',
     // "All'attacco": chi gioca e assale decide sul campo se dar fuoco alla città
     ...(s.fuoco && ruolo === 'attacco' ? { fuoco: true } : {}),
     tinte: { aoe: graficaAoe(), feudo: d.feudo },
@@ -141,6 +208,23 @@ export function battaglieScelte(): boolean {
 export function ricordaBattaglie(on: boolean): void {
   try {
     localStorage.setItem(SCELTA, on ? 'si' : 'no');
+  } catch {
+    // senza memoria del browser vale per questa volta
+  }
+}
+
+/** L'opzione "Aiuto in battaglia" (il consigliere di guerra sul campo), ricordata come l'altra: accesa, finché non la si spegne. */
+const AIUTO = 'alto-medioevo/aiuto-battaglia';
+export function aiutoScelto(): boolean {
+  try {
+    return localStorage.getItem(AIUTO) !== 'no';
+  } catch {
+    return true;
+  }
+}
+export function ricordaAiuto(on: boolean): void {
+  try {
+    localStorage.setItem(AIUTO, on ? 'si' : 'no');
   } catch {
     // senza memoria del browser vale per questa volta
   }

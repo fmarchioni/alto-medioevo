@@ -2,7 +2,7 @@
  * Fase "Delibera": il consigliere propone e il signore decide.
  * Solo presentazione: le regole restano in src/domain/economy.ts.
  */
-import { CRESCITA_CERTA, INT, NATI_MAX, SELL_DEBT_LIMIT } from '../domain/economy';
+import { CRESCITA_CERTA, granoMaggiorato, INT, NATI_MAX, SELL_DEBT_LIMIT } from '../domain/economy';
 import { FAMINE_MAX_DEATHS, HABIT_GAIN, HABIT_KEEP, HABIT_MAX, SETTLER_MEDIA_PRICE, settlersFor } from '../domain/gabelle';
 import { maxBuyable } from '../domain/strategy';
 import type { Game } from '../domain/turn';
@@ -79,7 +79,7 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
     return `Costo <b>${n(Math.ceil(cost))}</b> scudi · tesoro <b>${n(Math.floor(p.scudi - cost))}</b> · granaio <b>${n(p.grano + qty)}</b>${granaryNote(sc, p.grano + qty - sc.domanda)}`;
   }
   if (mode === 'sell') {
-    const gain = (qty * (sc.prezzoVendita ?? sc.prezzo)) / 1000;
+    const gain = (granoMaggiorato(sc, qty, false) * (sc.prezzoVendita ?? sc.prezzo)) / 1000;
     const left = p.grano - qty;
     const warn = left < sc.domanda ? ` · <span class="warn">resteranno meno misure della domanda (${n(sc.domanda)})</span>` : '';
     // commercio del grano: in carestia le scorte vendute attirano coloni

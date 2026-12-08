@@ -5,8 +5,9 @@
  */
 import { C, cityModel, hash, isWater, RING_2, tileKey, type CityExtra, type CityModel, type CityObject } from '../ui/citta/layout';
 import type { Player } from '../domain/types';
+import COMBATTIMENTO from './combat_config.json';
 
-export type Gruppo = 'arcieri' | 'fanti' | 'catapulte';
+export type Gruppo = 'arcieri' | 'fanti' | 'catapulte' | 'cavalieri';
 
 /** Soldati per omino: una battaglia ha al più 36 omini per parte (contando la milizia di chi difende), e ognuno vale almeno 5 uomini. */
 export const perOmino = (soldati: number, difesa: number) => Math.max(5, Math.ceil(Math.max(soldati, difesa) / 36));
@@ -59,6 +60,13 @@ export interface Setup {
   arieti?: number;
   aspetto?: Partial<Record<'fante' | 'arciere' | 'cavaliere' | 'arciereACavallo' | 'ariete', string>>;
   incendio?: boolean;
+  /** il modo di combattere di chi assale (Strategia): per la fazione, i briganti o il signore guidati dal computer */
+  strategia?: Strategia;
+  /**
+   * il modo di combattere di chi difende: la formazione dei fanti, quando carica la cavalleria e, senza mura, dove stanno gli
+   * arcieri (senza mura metà della guarnigione combatte a terra con l'arco, come sulle mura); il trabucco non conta
+   */
+  strategiaDif?: Strategia;
   /** rango medio dei soldati di ciascuna parte (RANGHI: 0 recluta, 1 medio, 2 veterano; anche fra due); se manca, medio */
   rango?: { att?: number; dif?: number };
   /** nel gioco: la città vera del signore assalito (il suo feudo e cityExtra); se manca, una città di prova coi mercati e gli opifici pieni */
@@ -69,6 +77,8 @@ export interface Setup {
    * Niente saccheggio né resa: vince chi resta in campo.
    */
   campale?: { milizia: number; arcieri?: number };
+  /** la cavalleria di ciascuna parte (uomini, presi dai fanti): vedi CAVALLERIA */
+  cavalleria?: { att?: number; dif?: number };
 }
 
 export interface Unita {
@@ -111,6 +121,10 @@ export interface Unita {
   /** fuori dalla battaglia: tornato al campo, o chiuso nel palazzo */
   via?: boolean;
   slot?: [number, number];
+  /** con gli arcieri ai fianchi (Assalto.schema), il fianco: ognuno va in rotta per conto suo */
+  blocco?: number;
+  /** della cavalleria (Setup.cavalleria): un fante a cavallo che aspetta la carica (Assalto.caricaCavalleria) */
+  squadrone?: boolean;
   /** in campo aperto: il suo posto nella schiera di chi difende */
   linea?: [number, number];
   /** arrivato al posto: ci resta anche se lo spingono un poco */
@@ -146,6 +160,8 @@ export interface Proiettile {
   verso?: Unita;
   danno: number;
   struttura?: Struttura;
+  /** la pietra del trabucco tirata agli uomini (Mirino 'unita'): ferisce chi le cade vicino */
+  uomini?: boolean;
 }
 
 export interface Ordine {
@@ -155,12 +171,14 @@ export interface Ordine {
   s?: Struttura;
   /** dato da solo, al via: caduta la porta, gli arcieri seguono i fanti */
   auto?: boolean;
+  /** messo dagli schemi (Assalto.schema): si ricalcola seguendo i fanti, non con traccia */
+  schema?: boolean;
   campo: Float32Array;
   versione: number;
 }
 
 export type Fine = 'bottino' | 'conquista' | 'rotta' | 'tramonto' | 'ritirata' | 'resa' | 'sbaragliati';
-export type Evento = { tipo: 'crollo' | 'colpo' | 'scheggia' | 'incendio' | 'olio' | 'ariete' | 'campo' | 'rotta' | 'sacco' | 'ondata' | 'vita' | 'schermaglia' | 'incursione'; gx: number; gy: number; s?: Struttura; chi?: Gruppo | 'difensori'; z?: number };
+export type Evento = { tipo: 'crollo' | 'colpo' | 'scheggia' | 'incendio' | 'olio' | 'ariete' | 'campo' | 'rotta' | 'sacco' | 'ondata' | 'vita' | 'schermaglia' | 'incursione' | 'carica'; gx: number; gy: number; s?: Struttura; chi?: Gruppo | 'difensori'; z?: number };
 
 export const DURATA = 300;
 /** secondi da tenere la piazza del palazzo per cominciare il saccheggio */
@@ -185,7 +203,7 @@ const ULTIMI = 0.1, SERVI = 0.1, CEDONO = 0.7;
 /** chi combatte per la vita non ha più niente da perdere: il morale è al massimo e colpisce più forte */
 const FURIA = 1.3;
 /** il computer manda i suoi in schermaglia solo se gli assalitori sono pochi (disperazione oltre questa soglia), altrimenti li tiene per l'ultima difesa */
-const POCHI = 0.6;
+export const POCHI = 0.6;
 /** chi assalta il fortino trova i difensori al riparo: quanto resistono di più */
 const FORTINO = 1.4;
 /** bottino di ciascun superstite, come nelle regole del gioco (LOOT_SCUDI e LOOT_GRANO) */
@@ -235,18 +253,21 @@ const GITTATA_MURA = 6.4, COPERTI = 0.27, SCOPERTI = 0.45, DA_VICINO = 0.65;
  * Le frecce fanno alle macchine `macchine` del danno (i serventi si riparano dietro il legno).
  */
 const LUNGA = { gittata: 8.5, mira: 0.08, macchine: 0.5 };
-/** l'arciere raggiunto dal nemico non tira più: si difende col coltello, e ogni colpo gli fa più male */
-const CORPO = 0.95, COLTELLO = 1.2, INDIFESO = 1.4;
+/** l'arciere raggiunto dal nemico non tira più: si difende col coltello (a `CORPO` tessere), un colpo ogni `COLTELLO` secondi */
+const CORPO = 0.95, COLTELLO = 1.4;
 /** chi è sui merli sotto tiro si ripara: ogni freccia gli ritarda il colpo (secondi); lo scudo dei fanti para parte delle frecce */
 const RIPARATI = 0.5, SCUDO = 0.6;
-/** un gruppo che perde questa parte dei suoi uomini va in rotta */
-export const ROTTA = { att: 0.4, dif: 0.45 };
-/** con la piazza in mano si resiste di più */
-const ROTTA_SACCO = 0.5;
 /** la catapulta aggiusta il tiro: parte imprecisa e migliora insistendo sullo stesso bersaglio */
 const MIRA = { primo: 0.35, ogni: 0.1, max: 0.75 };
 /** le catapulte non entrano in città */
 /** fuori dalle mura, almeno `m` tessere oltre la cerchia (le macchine ne stanno una; l'ariete va fin sotto la porta, 0) */
+/** il centro di un gruppo */
+const centro = (us: Unita[]) => ({ x: us.reduce((k, u) => k + u.x, 0) / us.length, y: us.reduce((k, u) => k + u.y, 0) / us.length });
+/** la direzione verso il centro della città, da (x, y) */
+function versoCitta(x: number, y: number): [number, number] {
+  const dx = C + 0.5 - x, dy = C + 0.5 - y, d = Math.hypot(dx, dy) || 1;
+  return [dx / d, dy / d];
+}
 const fuori = (gx: number, gy: number, m = 1) => Math.max(Math.abs(gx - C), Math.abs(gy - C)) > RING_2 + m;
 /** chi sta proprio sotto le mura prende anche i sassi */
 const SASSI = 1.6;
@@ -264,6 +285,99 @@ export const CAVALLO = { vel: 1.8, hp: { fante: 1.6, arciere: 1.3 } as Record<st
 export const ARIETE = { hp: 160, vel: 0.5, danno: 70, ogni: 3, frecce: 0.15, olio: 0.5, contatto: 0.35 };
 /** di quante tessere gli arcieri mandati coi fanti verso lo stesso punto si fermano dietro di loro (Assalto.dietro) */
 export const DIETRO = 2.5;
+/**
+ * Gli schemi di chi assale guidato dal giocatore (Assalto.schema). Gli arcieri "dietro" (le retrovie del motore) stanno a
+ * `distanza` tessere alle spalle dei fanti e non entrano in città (si fermano a `fuori` tessere dal centro). "Avanti", a destra
+ * o a sinistra (i fianchi del motore) si mettono ai fianchi dei fanti, a `lato` tessere oltre l'ultimo, e li seguono ovunque.
+ * Mira ed esposizione le dà il motore (COMBAT.arcieri).
+ */
+export const SCHIERE = {
+  dietro: { distanza: 3, fuori: RING_2 + 2.5 },
+  avanti: { lato: 1 },
+};
+/**
+ * La formazione dei fanti (la fanteria del motore: lunga = in linea, compatta = in quadrato). Lunga: larghi, le frecce ne
+ * prendono meno (`frecce`). Compatta: stretti al centro, un bersaglio facile per frecce e trabucchi. Chi batte chi lo dice la
+ * matrice del motore (COMBAT.matrice). `aCella`: fanti per tessera quando vanno al posto; `largo`: fanti per fila nello
+ * schieramento.
+ */
+export const FORMAZIONI = {
+  lunga: { frecce: 0.8, aCella: 2, largo: 18, passo: 0.55 },
+  compatta: { frecce: 1.25, aCella: 4, largo: 6, passo: 0.5 },
+};
+export type Formazione = keyof typeof FORMAZIONI;
+/** il trabucco tira alle mura (e alle case) che gli si indicano, o da sé ai nemici a tiro */
+export type Mirino = 'mura' | 'unita';
+/** il trabucco contro gli uomini: il danno a chi è entro `raggio` dal punto di caduta, la probabilità di cadere giusto */
+export const PIETRE = { raggio: 0.85, danno: 34, centro: 0.5 };
+/**
+ * Con le mura chi assale con gli schemi si schiera al riparo: i trabucchi davanti (alla riga `trabucchi`, fuori dal tiro mirato
+ * delle mura), gli uomini dietro dalla riga `y` (fuori anche dal tiro alla cieca), con le file strette (`fila`).
+ */
+export const RIPARO = { y: 29, fila: 0.55, trabucchi: 27.4 };
+/** il tiro fortunato: dalle mura gli arcieri tirano anche al trabucco lontano, fino a `gittata`; di rado prendono i serventi */
+export const FORTUNA = { gittata: 11, mira: 0.08, danno: 4 };
+/**
+ * Quando carica la cavalleria guidata dal computer: subito (appena il nemico è a tiro di carica), quando i fanti sono nella
+ * mischia, o in risposta alla cavalleria nemica (CAVALLERIA.dopo secondi dopo, per il colpo doppio).
+ */
+export type TempoCavalleria = 'subito' | 'mischia' | 'risposta';
+/**
+ * Il modo di combattere di chi assale: lo schieramento degli arcieri, la formazione dei fanti, il momento della carica e il
+ * mirino del trabucco. Ogni fazione (e i briganti, e i signori) ha il suo (Setup.strategia); chi gioca parte da quello dei
+ * signori e lo cambia dalla pulsantiera.
+ */
+export interface Strategia { arcieri: Exclude<SchemaArcieri, 'assalto'>; formazione: Formazione; cavalleria: TempoCavalleria; trabucco: Mirino }
+/** la strategia dei signori nelle guerre fra loro (e da qui parte chi gioca) */
+export const STRATEGIA_SIGNORI: Strategia = { arcieri: 'dietro', formazione: 'compatta', cavalleria: 'mischia', trabucco: 'mura' };
+/**
+ * La cavalleria (Setup.cavalleria): uomini a cavallo presi dai fanti. Aspetta ferma, e si difende solo se la toccano, finché non
+ * riceve l'ordine di carica (il computer la lancia da sé quando il nemico è a `vicino` tessere di strada): una volta sola. Gira
+ * largo, a `largo` tessere sul fianco del nemico più vicino (al più per `giro` secondi), poi gli piomba addosso di lato (la carica
+ * laterale del motore); in risposta alla cavalleria nemica partita da almeno `dopo` secondi, o senza un fianco libero, carica
+ * dritta (la carica frontale). Per `slancio` secondi ogni colpo vale il moltiplicatore della carica (COMBAT.carica). Poi resta in
+ * mischia fino alla fine; chi assale, se non ha nessuno addosso, va a prendersi la piazza del palazzo.
+ */
+export const CAVALLERIA = { largo: 4, giro: 9, slancio: 5, dopo: 5, vicino: 9 };
+
+/**
+ * Il motore matematico del combattimento (combat-engine.md): i valori stanno in combat_config.json. Le statistiche delle unità
+ * sono quelle del documento, riportate alla scala del campo con `scala` (il fante del documento vale il fante di prima: 26 di
+ * vita, 3,2 di danno dopo la difesa). Mura, macchine, olio e milizia restano fuori dal motore.
+ */
+export const COMBAT = COMBATTIMENTO;
+/** Le quattro formazioni del motore: la fanteria in linea (lunga) o in quadrato (compatta), gli arcieri sui fianchi o dietro. */
+export type FormazioneMotore = 'A' | 'B' | 'C' | 'D';
+const FORMAZIONE_MOTORE = { linea: { fianchi: 'A', retrovie: 'C' }, quadrato: { fianchi: 'B', retrovie: 'D' } } as const;
+/** CohesionFactor = 0,65 + 0,35 · coesione / 100 */
+export const fattoreCoesione = (c: number): number => 0.65 + 0.35 * (Math.max(0, Math.min(100, c)) / 100);
+/** La probabilità di rotta a un controllo (ogni COMBAT.morale.controllo secondi), interpolata sulla tabella; sotto la soglia, certa. */
+export function probabilitaRotta(morale: number): number {
+  const m = COMBAT.morale, t = m.rotta;
+  if (morale < m.fugaObbligatoria) return 1;
+  if (morale > t[0].morale) return 0;
+  for (let i = 1; i < t.length; i++) if (morale >= t[i].morale) return t[i].p + ((t[i - 1].p - t[i].p) * (morale - t[i].morale)) / (t[i - 1].morale - t[i].morale);
+  return t[t.length - 1].p;
+}
+/**
+ * L'animo di una parte (il motore): coesione e morale da 0 a 100, la coesione della cavalleria; la forza ponderata di partenza
+ * e quella persa dall'ultimo conto; l'ultimo colpo preso; fino a quando dura il cambio di formazione; i reparti ancora in piedi.
+ */
+export interface Animo {
+  coesione: number;
+  morale: number;
+  coesioneCav: number;
+  rotto: boolean;
+  potenza0: number;
+  perso: number;
+  colpito: number;
+  cambio: number;
+  reparti: Record<'fanti' | 'arcieri' | 'cavalieri', boolean>;
+}
+/** gli arcieri dietro i fanti, ai fianchi, o da soli alla piazza del palazzo (quando i fanti non ci sono più) */
+export type SchemaArcieri = 'dietro' | 'avanti' | 'destra' | 'sinistra' | 'assalto';
+/** i fanti aspettano l'ordine (fermi), caricano verso il palazzo, o tornano davanti agli arcieri a coprirli */
+export type SchemaFanti = 'fermi' | 'carica' | 'arretra';
 /** le tessere di campo che bruciano */
 const CAMPO = new Set(['grano-verde', 'grano-maturo', 'arato', 'maggese', 'legumi']);
 /** la distruzione totale: chi è entrato dà fuoco a una casa vicina ogni `ogni` secondi */
@@ -322,6 +436,40 @@ export class Assalto {
   fine: Fine | null = null;
   /** in campo aperto (Setup.campale): chi difende tiene la linea o carica */
   postura: Postura = 'linea';
+  /**
+   * Gli schemi di chi assale, quando lo guida il giocatore (null: il computer e le prove automatiche, coi vecchi ordini). Con lo
+   * schema gli arcieri seguono i fanti (seguiFanti), al via i fanti aspettano la carica, e quando i difensori vanno in rotta
+   * tutti corrono al palazzo da soli.
+   */
+  schema: { arcieri: SchemaArcieri; fanti: SchemaFanti; formazione?: Formazione } | null = null;
+  /** dove tira il trabucco di chi assale quando non ha un bersaglio fra le mura (Mirino) */
+  mirino: Mirino = 'mura';
+  /**
+   * Il pilota: chi assale con gli schemi lo guida il computer, con la sua strategia (le prove, la taratura): i fanti caricano
+   * quando comincia la mischia (con le mura quando cade un pezzo di cerchia), e la cavalleria parte da sé.
+   */
+  pilota = false;
+  /** dove sono stati mandati gli arcieri l'ultima volta (per non ricalcolare la strada se i fanti non si sono mossi) */
+  private dove = '';
+  /** la carica della cavalleria di ciascuna parte: pronta, mentre aggira il nemico, addosso (da `t`) */
+  cavalleria: Partial<Record<Parte, {
+    fase: 'pronta' | 'aggira' | 'addosso'; t: number; campo?: Float32Array; partita?: number;
+    /** la carica del motore: di lato se ha aggirato il nemico, dritta se no */
+    tipo?: 'frontale' | 'laterale';
+    /** intercettata dalla cavalleria nemica in riserva: niente moltiplicatore */
+    intercettata?: boolean;
+    /** l'urto è arrivato (la coesione nemica è già scesa), il quadrato ha già risposto, l'urto è già stato contato nel morale */
+    urto?: boolean;
+    contraccolpo?: boolean;
+    contata?: boolean;
+    /** la forza ponderata uccisa durante lo slancio */
+    uccisi?: number;
+  }>> = {};
+  /** coesione e morale delle due parti (il motore, COMBAT) */
+  animo: Record<Parte, Animo> = { att: this.animoNuovo(), dif: this.animoNuovo() };
+  private controllo = 0;
+  /** la strada per la piazza del palazzo (per la cavalleria di chi assale, a carica finita) */
+  private campoPiazza: Float32Array = new Float32Array(0);
   /** in campo aperto: da quanti secondi nessuno di chi difende combatte più */
   private sgominati = 0;
   /** la resa chiesta, in attesa della risposta: la battaglia è ferma */
@@ -357,6 +505,7 @@ export class Assalto {
 
   constructor(readonly setup: Setup) {
     this.seme = (setup.seme ?? 1) >>> 0;
+    this.mirino = setup.strategia?.trabucco ?? 'mura';
     const p = { feudo: setup.feudo ?? 0, servi: setup.servi, acri: setup.acri ?? 500, mercato: 9, opificio: 4, palazzo: 4, granai: 2 };
     this.model = setup.citta
       ? cityModel(setup.citta.signore, { ...setup.citta.extra, stagione: 'estate', mura: setup.mura, soldati: setup.difensori })
@@ -373,7 +522,8 @@ export class Assalto {
     }
     // i popolani prendono le armi solo se il feudo non ha soldati (il mercante senza milizia): altrimenti intralciano
     const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : miliziaDi(setup.difensori, setup.servi);
-    this.difesa = setup.difensori || milizia;
+    // in campo aperto i servi armati possono uscire insieme ai soldati (l'assalto al covo dei borghi): contano tutti
+    this.difesa = setup.campale ? setup.difensori + milizia : setup.difensori || milizia;
     this.per = perOmino(setup.soldati, setup.difensori + milizia);
     const n = (k: number) => Math.max(k > 0 ? 1 : 0, Math.round(k / this.per));
     this.inizio = { att: n(setup.soldati), dif: n(this.difesa) };
@@ -384,6 +534,181 @@ export class Assalto {
     this.aggiorna();
     this.coraggio = 0.8 + 0.4 * hash(this.seme, 7, 7);
     this.ardire = hash(this.seme, 9, 9);
+    for (const q of ['att', 'dif'] as const) this.animo[q].potenza0 = this.potenzaViva(q);
+  }
+
+  // ------------------------------------------------------------ il motore (COMBAT)
+
+  private animoNuovo(): Animo {
+    return { coesione: 100, morale: 100, coesioneCav: 100, rotto: false, potenza0: 0, perso: 0, colpito: -9, cambio: 0, reparti: { fanti: true, arcieri: true, cavalieri: true } };
+  }
+
+  /** Quanto vale un uomo nella forza ponderata (ArmyPower): fante 1, arciere 0,7, cavaliere 1,5; la milizia, le macchine nulla. */
+  private forzaMotore(u: Unita): number {
+    const k = COMBAT.unita;
+    return u.squadrone ? k.cavaliere.forza : u.tipo === 'arciere' ? k.arciere.forza : u.tipo === 'fante' ? k.fante.forza : u.tipo === 'milizia' ? k.milizia.forza : 0;
+  }
+
+  /** La forza ponderata di chi combatte ancora per la parte `p` (vivo, non in rotta, non fuori). */
+  potenzaViva(p: Parte): number {
+    let k = 0;
+    for (const u of this.unita) if (u.parte === p && u.morto === undefined && !u.rotta && !u.via) k += this.forzaMotore(u);
+    return k;
+  }
+
+  /** La fanteria della parte nel motore: lunga in linea, compatta in quadrato (se ha una formazione). */
+  private fanteriaMotore(p: Parte): 'linea' | 'quadrato' | undefined {
+    const f = this.formazioneDi(p);
+    return f ? (f === FORMAZIONI.compatta ? 'quadrato' : 'linea') : undefined;
+  }
+
+  /** Gli arcieri a terra della parte nel motore: dietro nelle retrovie, gli altri schieramenti sui fianchi. */
+  private arcieriMotore(p: Parte): 'fianchi' | 'retrovie' | undefined {
+    const a = this.arcieriDi(p);
+    return a ? (a === 'dietro' ? 'retrovie' : 'fianchi') : undefined;
+  }
+
+  /** La formazione del motore (A-D), quando la parte ha sia la formazione dei fanti sia lo schieramento degli arcieri. */
+  formazioneMotore(p: Parte): FormazioneMotore | undefined {
+    const f = this.fanteriaMotore(p), a = this.arcieriMotore(p);
+    return f && a ? FORMAZIONE_MOTORE[f][a] : undefined;
+  }
+
+  /** TacticalMultiplier = 1 + punteggio · 0,15 (la matrice), e la penalità mentre si cambia formazione. */
+  tattico(p: Parte): number {
+    const a = this.formazioneMotore(p), b = this.formazioneMotore(p === 'att' ? 'dif' : 'att');
+    const m = a && b ? 1 + COMBAT.matrice[a][b] * COMBAT.passoTattico : 1;
+    return m * (this.t < this.animo[p].cambio ? COMBAT.cambioFormazione.attacco : 1);
+  }
+
+  /** Gli effetti del morale (le soglie): l'attacco e la difesa. */
+  private soglia(p: Parte): { attacco: number; difesa: number } {
+    const m = this.animo[p].morale;
+    return COMBAT.morale.soglie.find(s => m < s.sotto) ?? { attacco: 1, difesa: 1 };
+  }
+
+  /** ArcherProtection = base · (0,5 + 0,5 · coesione / 100): gli arcieri dietro una fanteria sbandata sono meno protetti. */
+  private protezione(p: Parte): number {
+    const a = this.arcieriMotore(p);
+    return a ? COMBAT.arcieri[a].protezione * (0.5 + 0.5 * this.animo[p].coesione / 100) : 1;
+  }
+
+  /**
+   * La difesa del bersaglio: FinalDamage = Raw · 100 / (100 + Defense). Gli arcieri esposti prendono di più; quelli sui fianchi
+   * ancora di più quando il colpo viene da vicino (`distanza` tessere: la mischia, o una freccia tirata da sotto
+   * COMBAT.arcieri.*.vicino), perché nessuno li copre.
+   */
+  private subito(b: Unita, raw: number, distanza = 0): number {
+    if (b.tipo === 'catapulta') return raw;
+    const k = COMBAT.unita, d = b.squadrone ? k.cavaliere.difesa : b.tipo === 'milizia' ? k.milizia.difesa : k[b.tipo].difesa;
+    const pa = b.tipo === 'arciere' && b.posto === undefined ? this.arcieriMotore(b.parte) : undefined;
+    const esposto = pa ? (1 / this.protezione(b.parte)) * (distanza < COMBAT.arcieri[pa].vicino ? COMBAT.arcieri[pa].danniVicino : 1) : 1;
+    return (raw * esposto * 100) / (100 + d * this.soglia(b.parte).difesa);
+  }
+
+  /** Il moltiplicatore della carica sul bersaglio (6.1), col quadrato che sotto la soglia di coesione cede, e lo sfondamento. */
+  private moltCarica(b: Unita, tipo: 'frontale' | 'laterale'): number {
+    const c = COMBAT.carica, m = c.moltiplicatori[tipo], a = this.animo[b.parte];
+    let k: number;
+    if (b.squadrone) k = m.cavalieri;
+    else if (b.tipo === 'arciere') k = m[this.arcieriMotore(b.parte) ?? 'fianchi'];
+    else if (this.fanteriaMotore(b.parte) !== 'quadrato') k = m.linea;
+    else {
+      const s = c.quadrato.sogliaCoesione;
+      k = a.coesione >= s ? m.quadrato : m.quadrato + (m.linea - m.quadrato) * (1 - a.coesione / s);
+    }
+    return a.coesione < COMBAT.coesione.rottura ? k * c.sfondamento : k;
+  }
+
+  /**
+   * Il colpo corpo a corpo di `u` su `b`, col motore: attacco del documento (alla scala del campo, per colpo ogni `ogni`
+   * secondi), rango, caso, matrice, coesione, morale, la carica della cavalleria; poi la difesa di `b`.
+   */
+  private colpoMischia(u: Unita, b: Unita, attacco: number, ogni: number): number {
+    const a = this.animo[u.parte], c = this.cavalleria[u.parte], st = STAT[u.tipo];
+    if (b.tipo === 'catapulta') return st.danno * this.forza(u.parte, u.tipo) * (0.6 + this.rnd() * 0.8);
+    let raw = attacco * COMBAT.scala.danno * (ogni / STAT.fante.ogni) * this.forza(u.parte, u.tipo) * (0.6 + this.rnd() * 0.8);
+    raw *= this.tattico(u.parte) * this.soglia(u.parte).attacco * (u.parte === 'dif' && this.vita ? FURIA : 1);
+    if (u.squadrone) {
+      raw *= fattoreCoesione(a.coesioneCav);
+      if (c?.fase === 'addosso' && this.t - c.t < CAVALLERIA.slancio && !c.intercettata) raw *= this.moltCarica(b, c.tipo ?? 'frontale');
+    } else {
+      raw *= fattoreCoesione(a.coesione) * (a.coesione < COMBAT.coesione.rottura && u.tipo === 'fante' ? COMBAT.coesione.penalitaFanteria : 1);
+      if (u.cavallo) raw *= CAVALLO.danno * (u.colpi === 1 ? CAVALLO.carica : 1);
+    }
+    return this.subito(b, raw);
+  }
+
+  /** Il quadrato integro risponde alla carica: il cavaliere prende il contraccolpo, la cavalleria perde coesione (6.3). */
+  private quadratoRisponde(u: Unita, b: Unita): void {
+    const c = this.cavalleria[u.parte];
+    if (!c || c.fase !== 'addosso' || this.t - c.t >= CAVALLERIA.slancio || b.squadrone || b.tipo !== 'fante' || this.fanteriaMotore(b.parte) !== 'quadrato') return;
+    const q = COMBAT.carica.quadrato, d = this.animo[b.parte];
+    const forza = Math.max(0, Math.min(1, d.coesione / q.sogliaCoesione)) * (c.tipo === 'laterale' ? q.laterale : 1);
+    if (forza <= 0) return;
+    const raw = COMBAT.unita.fante.attacco * COMBAT.scala.danno * q.contraccolpo * fattoreCoesione(d.coesione) * forza * this.forza(b.parte, 'fante');
+    this.ferisci(u, this.subito(u, raw));
+    if (!c.contraccolpo) {
+      c.contraccolpo = true;
+      const a = this.animo[u.parte];
+      a.coesioneCav = Math.max(0, a.coesioneCav - q.coesioneCavalleria * forza);
+    }
+  }
+
+  /** L'urto della carica arriva sulla parte `p` (il primo colpo): la coesione cala, il morale anche (ChargeShock). */
+  private urto(p: Parte, tipo: 'frontale' | 'laterale'): void {
+    const a = this.animo[p], u = COMBAT.carica.urto;
+    a.coesione = Math.max(0, a.coesione - u.coesione[tipo]);
+    a.morale = Math.max(0, a.morale - u.morale);
+  }
+
+  /**
+   * Ogni mezzo secondo: coesione e morale delle due parti (8, 9, 11). Calano con le perdite (in forza ponderata), coi reparti
+   * distrutti, con la mischia che dura e con la pressione del numero (attenuata o aggravata dalla matrice); la coesione torna
+   * piano quando non si è colpiti. Ogni COMBAT.morale.controllo secondi si tira la rotta.
+   */
+  private animi(dt: number): void {
+    const cfg = COMBAT, mischia = this.mischiaInCorso(), pot = { att: this.potenzaViva('att'), dif: this.potenzaViva('dif') };
+    for (const p of ['att', 'dif'] as const) {
+      const a = this.animo[p], n = p === 'att' ? 'dif' : 'att', o = this.animo[n];
+      const persa = a.perso / Math.max(1, a.potenza0);
+      a.perso = 0;
+      a.morale -= cfg.morale.perdite * persa * 100;
+      a.coesione -= cfg.coesione.perdite * persa * 100;
+      // un reparto distrutto (non quelli in rotta: quelli li conta la rotta)
+      const reparti = { fanti: false, arcieri: false, cavalieri: false };
+      for (const u of this.unita) {
+        if (u.parte !== p || u.morto !== undefined || u.via || u.tipo === 'catapulta') continue;
+        reparti[u.squadrone ? 'cavalieri' : u.tipo === 'arciere' ? 'arcieri' : 'fanti'] = true;
+      }
+      for (const r of ['fanti', 'arcieri', 'cavalieri'] as const) {
+        if (a.reparti[r] && !reparti[r]) {
+          a.morale -= cfg.morale.repartoDistrutto;
+          o.morale += cfg.morale.repartoDistrutto / 2;
+        }
+        a.reparti[r] = reparti[r];
+      }
+      if (mischia) {
+        a.coesione -= cfg.coesione.prolungato * dt;
+        // la pressione del numero: il rapporto di forza di adesso
+        const r = Math.max(0.5, Math.min(1.5, pot[p] / Math.max(1e-9, pot[n])));
+        let k = cfg.pressione.fasce.find(f => r < f.sotto)!.valore;
+        const fa = this.formazioneMotore(p), fb = this.formazioneMotore(n);
+        if (k < 0 && fa && fb) k *= Math.max(0.2, 1 - cfg.pressione.formazione * cfg.matrice[fa][fb]);
+        a.morale += k * dt;
+        if (k < 0) a.coesione += k * cfg.coesione.pressione * dt;
+      } else if (this.t - a.colpito > 1) a.coesione += cfg.coesione.recupero * dt;
+      if (this.cavalleria[p]?.fase !== 'addosso') a.coesioneCav = Math.min(100, a.coesioneCav + cfg.coesione.recupero * dt);
+    }
+    for (const a of [this.animo.att, this.animo.dif]) {
+      a.morale = Math.max(0, Math.min(100, a.morale));
+      a.coesione = Math.max(0, Math.min(100, a.coesione));
+      // la formazione rotta
+      if (!a.rotto && a.coesione <= 0) {
+        a.rotto = true;
+        a.morale = Math.max(0, a.morale - cfg.coesione.moraleRotta);
+      }
+    }
   }
 
   rnd(): number {
@@ -406,13 +731,43 @@ export class Assalto {
     return out;
   }
 
+  /** Lo schieramento degli arcieri di chi assale: quello scelto da chi gioca, o quello della sua strategia. */
+  private arcieriAtt(): SchemaArcieri | undefined {
+    return this.schema?.arcieri ?? this.setup.strategia?.arcieri;
+  }
+
+  /** La formazione dei fanti di chi assale (FORMAZIONI), se ne ha una. */
+  private formazione(): (typeof FORMAZIONI)[Formazione] | undefined {
+    const f = this.schema?.formazione ?? this.setup.strategia?.formazione;
+    return f ? FORMAZIONI[f] : undefined;
+  }
+
+  /** La formazione dei fanti di una parte (FORMAZIONI), se ne ha una. */
+  private formazioneDi(p: Parte): (typeof FORMAZIONI)[Formazione] | undefined {
+    if (p === 'att') return this.formazione();
+    const f = this.setup.strategiaDif?.formazione;
+    return f ? FORMAZIONI[f] : undefined;
+  }
+
+  /** Lo schieramento degli arcieri a terra di una parte (chi difende ne ha solo senza mura). */
+  private arcieriDi(p: Parte): SchemaArcieri | undefined {
+    return p === 'att' ? this.arcieriAtt() : this.arcieriATerra() ? this.setup.strategiaDif!.arcieri : undefined;
+  }
+
+  /** Chi difende combatte anche con l'arco a terra: senza mura, con una strategia (Setup.strategiaDif). */
+  private arcieriATerra(): boolean {
+    return !!this.setup.strategiaDif && !this.cerchia.length && !this.setup.campale;
+  }
+
   /** il rango cambia danno e resistenza dei soldati */
   private forza(parte: Parte, tipo: Tipo): number {
     return tipo === 'arciere' || tipo === 'fante' ? Math.sqrt(forzaRango(this.setup.rango?.[parte] ?? 1)) : 1;
   }
 
   private nuova(parte: Parte, tipo: Tipo, x: number, y: number): Unita {
-    const hp = STAT[tipo].hp * (parte === 'dif' ? TENACIA : 1) * this.forza(parte, tipo);
+    // l'arciere ha la vita del motore (65 contro i 100 del fante); quello sulle mura la sua di prima (guarnigione)
+    const vita = tipo === 'arciere' ? COMBAT.unita.arciere.hp * COMBAT.scala.hp : STAT[tipo].hp;
+    const hp = vita * (parte === 'dif' ? TENACIA : 1) * this.forza(parte, tipo);
     const u: Unita = {
       id: this.unita.length, parte, tipo, x, y, dx: 0, dy: parte === 'att' ? -1 : 1, hp, max: hp,
       cd: this.rnd() * STAT[tipo].ogni, colpo: 9, colpi: 0, moto: false, passo: this.rnd() * 3, ozio: 0,
@@ -432,7 +787,11 @@ export class Assalto {
     };
     // in campo aperto si parte dal bordo del bosco: fuori tiro dalla schiera di chi difende
     const y = this.setup.campale ? CAMPALE.bosco : 26;
-    fila('fante', fan, y, 10, 0.6);
+    // la cavalleria, presa dai fanti, aspetta sull'ala sinistra
+    const cav = Math.max(0, Math.min(fan - 1, Math.round((this.setup.cavalleria?.att ?? 0) / this.per)));
+    const fz = this.formazione();
+    fila('fante', fan - cav, y, fz?.largo ?? 10, fz?.passo ?? 0.6);
+    for (let i = 0; i < cav; i++) this.cavaliere('att', 5 + (i % 4) * 0.7, y + 0.4 + Math.floor(i / 4) * 0.7);
     fila('arciere', arc, y + 1.6, 10, 0.6);
     fila('catapulta', cat, 29.4, 6, 1.5);
   }
@@ -468,7 +827,7 @@ export class Assalto {
 
   private guarnigione(n: number, milizia: number): void {
     // metà degli uomini sulle mura (senza mura tutti a terra), i più dal lato del nemico
-    const mura = this.cerchia.length ? Math.round(n * 0.5) : 0;
+    const mura = this.cerchia.length ? Math.round(n * 0.5) : 0, aTerraArco = this.arcieriATerra() ? Math.round(n * 0.5) : 0;
     const fronte = 2 * RING_2;
     for (let i = 0; i < mura; i++) {
       const suFronte = i % 4 !== 3;
@@ -476,6 +835,8 @@ export class Assalto {
       const s = this.cerchia[k];
       const u = this.nuova('dif', 'arciere', s.o.gx + 0.5, s.o.gy + 0.5);
       u.posto = k;
+      // le mura restano fuori dal motore: chi ci sta sopra ha la vita di prima
+      u.hp = u.max = STAT.arciere.hp * TENACIA * this.forza('dif', 'arciere');
     }
     const libere: [number, number][] = [];
     for (let gx = 5; gx < 20; gx++) for (let gy = 14; gy < 20; gy++) if (this.libera(gx, gy)) libere.push([gx, gy]);
@@ -484,7 +845,15 @@ export class Assalto {
       const l = libere[Math.floor(this.rnd() * libere.length)];
       this.nuova('dif', tipo, l[0] + 0.3 + this.rnd() * 0.4, l[1] + 0.3 + this.rnd() * 0.4);
     };
-    for (let i = mura; i < n; i++) aTerra('fante');
+    // la cavalleria, presa dai soldati a terra, aspetta in riserva dietro la porta più minacciata (a sud)
+    const cav = Math.max(0, Math.min(n - mura - aTerraArco, Math.round((this.setup.cavalleria?.dif ?? 0) / this.per)));
+    const riserva = [...libere].sort((p, q) => Math.hypot(p[0] - C, p[1] - C - 4) - Math.hypot(q[0] - C, q[1] - C - 4));
+    for (let i = 0; i < cav; i++) {
+      const l = riserva[Math.floor(i / 3) % riserva.length];
+      this.cavaliere('dif', l[0] + 0.25 + (i % 3) * 0.25, l[1] + 0.3 + this.rnd() * 0.4);
+    }
+    for (let i = 0; i < aTerraArco; i++) aTerra('arciere');
+    for (let i = mura + cav + aTerraArco; i < n; i++) aTerra('fante');
     for (let i = 0; i < milizia; i++) aTerra('milizia');
   }
 
@@ -570,6 +939,8 @@ export class Assalto {
   /** I campi comuni: verso gli assalitori entrati, verso i difensori a terra, verso il punto minacciato. */
   private aggiorna(): void {
     const vivi = this.vivi();
+    // la strada per la piazza si rifà quando serve (le porte cadono)
+    if (this.campoPiazza.length) this.campoPiazza = new Float32Array(0);
     const inCitta = (u: Unita) => Math.max(Math.abs(u.x - C - 0.5), Math.abs(u.y - C - 0.5)) <= RING_2 + 1.3;
     const a = vivi.filter(u => u.parte === 'att' && (inCitta(u) || !this.cerchia.length || this.vita > 0 || !!this.setup.campale));
     this.campo(a.map(u => cella(u.x, u.y)), false, this.campoAtt);
@@ -602,8 +973,8 @@ export class Assalto {
   }
 
   di(g: Gruppo): Unita[] {
-    const tipo = g === 'arcieri' ? 'arciere' : g === 'fanti' ? 'fante' : 'catapulta';
-    return this.unita.filter(u => u.parte === 'att' && u.tipo === tipo && u.morto === undefined && !u.rotta);
+    const tipo = g === 'arcieri' ? 'arciere' : g === 'catapulte' ? 'catapulta' : 'fante';
+    return this.unita.filter(u => u.parte === 'att' && u.tipo === tipo && !!u.squadrone === (g === 'cavalieri') && u.morto === undefined && !u.rotta);
   }
 
   // ------------------------------------------------------------ comandi
@@ -646,7 +1017,7 @@ export class Assalto {
       posti.push({ x, y, v: o.tipo === 'muovi' ? d * 10 + via * 0.01 : via + d * 0.6 });
     }
     posti.sort((a, b) => a.v - b.v);
-    const aCella = g === 'catapulte' ? 1 : g === 'fanti' ? 3 : 2;
+    const aCella = g === 'catapulte' ? 1 : g === 'fanti' ? this.formazione()?.aCella ?? 3 : 2;
     const scelti = posti.slice(0, Math.max(1, Math.ceil(us.length / aCella)));
     if (!scelti.length) return;
     const ordinati = [...us].sort((a, b) => a.x - b.x), pp = [...scelti].sort((a, b) => a.x - b.x || a.y - b.y);
@@ -672,10 +1043,354 @@ export class Assalto {
   assaltoGenerale(): void {
     const porta = this.cerchia.filter(s => s?.o.kind === 'porta' && !s.giu).sort((p, r) => r.o.gy - p.o.gy)[0];
     for (const g of ['fanti', 'arcieri', 'catapulte'] as const) {
-      if (this.ordini[g]) continue;
+      // con gli schemi i fanti aspettano la carica e gli arcieri li seguono: va da sé solo il trabucco
+      if (this.ordini[g] || (this.schema && g !== 'catapulte')) continue;
+      // senza mura il trabucco non tira da sé: resta fermo e al riparo finché non gli si dà un bersaglio
+      if (g === 'catapulte' && !porta && this.schema) continue;
       if (g === 'fanti' || !porta) this.ordina(g, C + 2, C + 3);
       else if (this.ordina(g, porta.o.gx, porta.o.gy)) this.ordini[g]!.auto = true;
     }
+  }
+
+  /** Un cavaliere della cavalleria (Setup.cavalleria): un fante a cavallo, più forte e più veloce. */
+  private cavaliere(parte: Parte, x: number, y: number): void {
+    const u = this.nuova(parte, 'fante', x, y);
+    u.cavallo = u.squadrone = true;
+    u.hp = u.max = COMBAT.unita.cavaliere.hp * COMBAT.scala.hp * (parte === 'dif' ? TENACIA : 1) * this.forza(parte, 'fante');
+    u.aspetto = 'cav-cavaliere';
+    this.cavalleria[parte] = { fase: 'pronta', t: 0 };
+  }
+
+  /** La cavalleria della parte `p`, viva e non in rotta. */
+  squadrone(p: Parte): Unita[] {
+    return this.unita.filter(u => u.parte === p && u.squadrone && u.morto === undefined && !u.rotta && !u.via);
+  }
+
+  /** La cavalleria di `p` può caricare adesso? È pronta e c'è un nemico in piedi da raggiungere (come caricaCavalleria). */
+  puoCaricare(p: Parte): boolean {
+    const c = this.cavalleria[p], us = this.squadrone(p);
+    if (!c || c.fase !== 'pronta' || !us.length || this.fine || this.resa) return false;
+    const da = this.campo(us.map(u => cella(u.x, u.y)), false);
+    return this.vivi().some(v => v.parte !== p && v.posto === undefined && !v.rotta && da[cella(v.x, v.y)] < LONTANO);
+  }
+
+  /**
+   * "Carica cavalleria": gira sul fianco del nemico più vicino che si può raggiungere, e poi gli piomba addosso (CAVALLERIA).
+   * Una volta sola; false se non è pronta o non c'è nessuno a portata.
+   */
+  caricaCavalleria(p: Parte): boolean {
+    const c = this.cavalleria[p], us = this.squadrone(p);
+    if (!c || c.fase !== 'pronta' || !us.length || this.fine || this.resa) return false;
+    const m = centro(us), da = this.campo(us.map(u => cella(u.x, u.y)), false);
+    const nemici = this.vivi().filter(v => v.parte !== p && v.posto === undefined && !v.rotta && da[cella(v.x, v.y)] < LONTANO);
+    if (!nemici.length) return false;
+    const primo = nemici.reduce((a, b) => (da[cella(a.x, a.y)] <= da[cella(b.x, b.y)] ? a : b));
+    const t = centro(nemici.filter(v => Math.hypot(v.x - primo.x, v.y - primo.y) < 3));
+    // di lato: la perpendicolare alla strada da qui al nemico, dalla parte più vicina
+    const dx = t.x - m.x, dy = t.y - m.y, d = Math.hypot(dx, dy) || 1, l = CAVALLERIA.largo;
+    const lati = [1, -1].map(k => this.vicinoLibero(t.x - (dy / d) * l * k, t.y + (dx / d) * l * k, da)).filter((x): x is [number, number] => !!x);
+    c.t = c.partita = this.t;
+    const altra = this.cavalleria[p === 'att' ? 'dif' : 'att'];
+    const risposta = altra?.partita !== undefined && this.t - altra.partita >= CAVALLERIA.dopo;
+    // la carica costa coesione alla cavalleria
+    this.animo[p].coesioneCav = Math.max(0, this.animo[p].coesioneCav - COMBAT.carica.costoCoesione);
+    // in risposta non si gira sul fianco: la cavalleria nemica è già nella mischia, le si piomba addosso dritti (frontale)
+    if (!lati.length || risposta) this.addosso(p, 'frontale');
+    else {
+      const [gx, gy] = lati.reduce((a, b) => (da[cella(a[0], a[1])] <= da[cella(b[0], b[1])] ? a : b));
+      c.fase = 'aggira';
+      c.tipo = 'laterale';
+      c.campo = this.campo([cella(gx, gy)], false);
+    }
+    this.eventi.push({ tipo: 'carica', gx: m.x, gy: m.y, chi: p === 'att' ? 'cavalieri' : 'difensori' });
+    return true;
+  }
+
+  /**
+   * La cavalleria di `p` piomba addosso al nemico (carica frontale o laterale). Se la cavalleria nemica è ancora in riserva può
+   * intercettarla (6.2): le va incontro dritta, e la carica perde il suo moltiplicatore e un po' di coesione.
+   */
+  private addosso(p: Parte, tipo: 'frontale' | 'laterale', intercettabile = true): void {
+    const c = this.cavalleria[p];
+    if (!c) return;
+    Object.assign(c, { fase: 'addosso', t: this.t, tipo, intercettata: false, urto: false, contraccolpo: false, contata: false, uccisi: 0 });
+    const o = p === 'att' ? 'dif' : 'att', k = this.cavalleria[o], mie = this.squadrone(p).length, sue = this.squadrone(o).length;
+    if (!intercettabile || k?.fase !== 'pronta' || !sue || !mie) return;
+    const it = COMBAT.carica.intercettazione;
+    if (this.rnd() >= Math.min(it.max, (it.base + it.perRapporto * Math.min(1, sue / mie)) * it[tipo])) return;
+    c.intercettata = true;
+    this.animo[p].coesioneCav = Math.max(0, this.animo[p].coesioneCav - it.coesione);
+    if (this.caricaCavalleria(o) && this.cavalleria[o]!.fase === 'aggira') this.addosso(o, 'frontale', false);
+  }
+
+  /** La tessera libera e raggiungibile (da) più vicina a (x, y), entro due tessere. */
+  private vicinoLibero(x: number, y: number, da: Float32Array): [number, number] | undefined {
+    let best: [number, number] | undefined, bd = 2.5;
+    for (let gx = Math.floor(x) - 2; gx <= Math.floor(x) + 2; gx++) for (let gy = Math.floor(y) - 2; gy <= Math.floor(y) + 2; gy++) {
+      const d = Math.hypot(gx + 0.5 - x, gy + 0.5 - y);
+      if (d < bd && this.libera(gx, gy) && da[cella(gx, gy)] < LONTANO) [best, bd] = [[gx, gy], d];
+    }
+    return best;
+  }
+
+  /**
+   * Senza mura gli arcieri di chi difende (Setup.strategiaDif) stanno coi fanti secondo la strategia: dietro, ai lati, su un
+   * fianco; guardando il nemico, come quelli di chi assale (seguiFanti). Ognuno ha il suo posto (slot), rifatto ogni mezzo secondo.
+   */
+  private arcieriDifesa(): void {
+    if (!this.arcieriATerra() || this.vita) return;
+    const vivi = this.vivi().filter(u => !u.rotta && u.posto === undefined && !u.sortita);
+    const arc = vivi.filter(u => u.parte === 'dif' && u.tipo === 'arciere'), fan = vivi.filter(u => u.parte === 'dif' && u.tipo === 'fante' && !u.squadrone);
+    const nem = vivi.filter(u => u.parte === 'att' && u.tipo !== 'catapulta');
+    if (!arc.length || !fan.length || !nem.length) {
+      for (const u of arc) u.slot = undefined;
+      return;
+    }
+    const m = centro(fan), e = centro(nem), d = Math.hypot(e.x - m.x, e.y - m.y) || 1, ux = (e.x - m.x) / d, uy = (e.y - m.y) / d;
+    // la destra guardando il nemico è (-uy, ux); larghi quanto i fanti, più un passo
+    const l = Math.max(...fan.map(u => Math.abs((u.x - m.x) * -uy + (u.y - m.y) * ux))) + SCHIERE.avanti.lato + 0.6;
+    const sa = this.setup.strategiaDif!.arcieri, dietro = SCHIERE.dietro.distanza;
+    const punti: [number, number][] = sa === 'dietro' ? [[m.x - ux * dietro, m.y - uy * dietro]]
+      : sa === 'destra' ? [[m.x - uy * l, m.y + ux * l]] : sa === 'sinistra' ? [[m.x + uy * l, m.y - ux * l]]
+      : [[m.x + uy * l, m.y - ux * l], [m.x - uy * l, m.y + ux * l]];
+    const per = Math.ceil(arc.length / punti.length);
+    // in fila di traverso rispetto al nemico, quattro per fila
+    [...arc].sort((a, b) => a.id - b.id).forEach((u, i) => {
+      const [px, py] = punti[Math.min(punti.length - 1, Math.floor(i / per))], j = i % per, fila = Math.floor(j / 4), k = (j % 4) - 1.5;
+      u.slot = [px - uy * k * 0.5 - ux * fila * 0.5, py + ux * k * 0.5 - uy * fila * 0.5];
+      u.blocco = punti.length > 1 ? Math.floor(i / per) : undefined;
+    });
+  }
+
+  /** Il pilota (Assalto.pilota): i fanti di chi assale caricano quando la battaglia lo chiede. */
+  private pilotaAssalto(): void {
+    if (!this.pilota || !this.schema || this.schema.fanti !== 'fermi' || this.fine) return;
+    const breccia = this.cerchia.some(s => s?.giu);
+    if (this.cerchia.length ? breccia || this.t > 150 : this.mischiaInCorso() || this.t > 25) this.schemaFanti('carica');
+  }
+
+  /** Ogni mezzo secondo: la cavalleria che ha finito di aggirare carica; quella del computer parte quando il nemico è vicino. */
+  private cavalcate(): void {
+    for (const p of ['att', 'dif'] as const) {
+      const c = this.cavalleria[p], us = this.squadrone(p);
+      if (!c || !us.length) continue;
+      // finito il giro (o a metà strada dal fianco), o presi addosso mentre si gira: si carica da lì
+      const toccati = c.fase === 'aggira' && us.some(u => this.vicino(u, this.vivi(), 1.5, v => v.parte !== p && v.posto === undefined));
+      if (c.fase === 'aggira' && (toccati || this.t - c.t > CAVALLERIA.giro || us.filter(u => c.campo![cella(u.x, u.y)] <= 1.5).length >= us.length / 2)) this.addosso(p, 'laterale');
+      // finito lo slancio: lo choc della carica sul morale nemico, e il premio se è stata efficace
+      if (c.fase === 'addosso' && !c.contata && this.t - c.t >= (c.urto ? CAVALLERIA.slancio : CAVALLERIA.giro)) {
+        c.contata = true;
+        const n = this.animo[p === 'att' ? 'dif' : 'att'], u = COMBAT.carica.urto, persa = (c.uccisi ?? 0) / Math.max(1, n.potenza0);
+        if (c.urto) n.morale = Math.max(0, n.morale - u.moralePerdite * persa * 100);
+        if (persa >= u.efficace) this.animo[p].morale = Math.min(100, this.animo[p].morale + u.moraleEfficace);
+      }
+      // il computer: chi assale se non lo guida il giocatore (senza schemi), chi difende se la difesa è automatica
+      const auto = p === 'att' ? !this.schema || this.pilota : this.difesaAuto;
+      if (c.fase === 'pronta' && auto && this.momentoCarica(p)) this.caricaCavalleria(p);
+    }
+  }
+
+  /**
+   * È il momento di caricare per la cavalleria di `p`, col tempo della sua strategia (o `tempo`)? Così la lancia il computer
+   * (cavalcate), e così la consiglia il consigliere di guerra a chi gioca (consigliere.ts).
+   */
+  momentoCarica(p: Parte, tempo?: TempoCavalleria): boolean {
+    const c = this.cavalleria[p], us = this.squadrone(p);
+    if (!c || c.fase !== 'pronta' || !us.length) return false;
+    const campo = p === 'att' ? this.campoDif : this.campoAtt, altra = this.cavalleria[p === 'att' ? 'dif' : 'att'];
+    // il momento giusto: il nemico è vicino e i fanti sono già nella mischia, o il palazzo è assalito, o il nemico è entrato
+    // in città (il campo di chi assale conta solo chi è dentro), o la cavalleria nemica ha caricato da un po' (la risposta)
+    const dentro_ = p === 'dif' && this.cerchia.length > 0 && !this.setup.campale;
+    const risposta = altra?.partita !== undefined && this.t - altra.partita >= CAVALLERIA.dopo;
+    // la distanza dal cavaliere più vicino al nemico (il centro dello squadrone può cadere su una tessera chiusa)
+    tempo ??= (p === 'att' ? this.setup.strategia : this.setup.strategiaDif)?.cavalleria ?? 'mischia';
+    const d = Math.min(...us.map(u => campo[cella(u.x, u.y)]));
+    // i propri fanti cedono (o sono già in rotta): la cavalleria ancora ferma carica per salvarli, non resta a guardare
+    const aTerra = this.unita.filter(u => u.parte === p && !u.squadrone && u.tipo !== 'catapulta' && u.posto === undefined);
+    const vivi_ = aTerra.filter(u => u.morto === undefined && !u.via);
+    const cedono = aTerra.length > 0 && (vivi_.some(u => u.rotta) || this.animo[p].morale < 50);
+    // subito: appena il nemico è a tiro di carica; in risposta: si aspetta la cavalleria nemica, se ne ha ancora una pronta
+    const aspetta = tempo === 'risposta' && this.t < 90 && altra?.fase === 'pronta' && this.squadrone(p === 'att' ? 'dif' : 'att').length > 0;
+    // la cavalleria nemica è partita da poco: si aspetta il colpo doppio, poi le si risponde ovunque sia
+    const attesa = altra?.partita !== undefined && !risposta && tempo !== 'subito';
+    return risposta || cedono ? d < LONTANO : tempo === 'subito' ? d < CAVALLERIA.vicino * 1.5 : d < CAVALLERIA.vicino && !aspetta && !attesa && (!!this.sacco || dentro_ || this.mischiaInCorso());
+  }
+
+  /** Si combatte corpo a corpo da qualche parte (a terra, fuori dalla cavalleria)? */
+  mischiaInCorso(): boolean {
+    const a = this.vivi().filter(u => u.posto === undefined && !u.squadrone && !u.rotta && u.tipo !== 'catapulta');
+    const att = a.filter(u => u.parte === 'att'), dif = a.filter(u => u.parte === 'dif');
+    return att.some(u => dif.some(v => Math.abs(u.x - v.x) < 1.2 && Math.abs(u.y - v.y) < 1.2));
+  }
+
+  /** Il cavaliere: ferma finché non carica (si difende solo se lo toccano); mentre aggira non si ferma; poi addosso. */
+  private aCavallo(u: Unita, vivi: Unita[]): void {
+    const c = this.cavalleria[u.parte], st = STAT.fante;
+    const b = c?.fase === 'aggira' ? undefined : this.vicino(u, vivi, st.gittata + 0.5, v => v.posto === undefined);
+    if (b) {
+      this.verso(u, b.x, b.y);
+      if (u.cd > 0) return;
+      u.cd = st.ogni * (0.85 + this.rnd() * 0.3);
+      u.colpo = 0;
+      u.colpi++;
+      // il primo colpo della carica è l'urto: la coesione e il morale del nemico calano, e lo slancio comincia da qui
+      if (c?.fase === 'addosso' && !c.urto && !c.intercettata && this.t - c.t < CAVALLERIA.giro) {
+        c.urto = true;
+        c.t = this.t;
+        this.urto(b.parte, c.tipo ?? 'frontale');
+      }
+      this.ferisci(b, this.colpoMischia(u, b, COMBAT.unita.cavaliere.attacco, st.ogni));
+      this.quadratoRisponde(u, b);
+      return;
+    }
+    if (!c || c.fase === 'pronta') return;
+    if (c.fase === 'aggira') {
+      if (c.campo![cella(u.x, u.y)] > 0.5) this.segui(u, c.campo!);
+      return;
+    }
+    const n = this.vicino(u, vivi, 4, v => v.posto === undefined);
+    if (n) this.cammina(u, n.x, n.y);
+    else if (u.parte === 'att' && !this.setup.campale && (this.t - c.t >= CAVALLERIA.slancio || this.campoDif[cella(u.x, u.y)] >= LONTANO)) {
+      // finita la carica, chi assale va a prendersi la piazza del palazzo (sfondando la porta, se serve)
+      if (this.campoPiazza.length !== W * H) this.campoPiazza = this.campo([cella(C + 2, C + 3)], true);
+      const porta = this.segui(u, this.campoPiazza);
+      if (porta && u.cd <= 0 && Math.hypot(porta.o.gx + 0.5 - u.x, porta.o.gy + 0.5 - u.y) < 1.3) {
+        u.cd = st.ogni;
+        u.colpo = 0;
+        u.colpi++;
+        this.danneggia(porta, st.danno * 0.6);
+      }
+    } else this.segui(u, u.parte === 'att' ? this.campoDif : this.campoAtt);
+  }
+
+  /** Cambiare formazione a battaglia iniziata costa tempo (l'attacco cala) e coesione (16); prima del via è gratis. */
+  private cambiaFormazione(): void {
+    if (this.t === 0) return;
+    const a = this.animo.att, k = COMBAT.cambioFormazione;
+    a.coesione = Math.max(0, a.coesione - k.coesione);
+    a.cambio = this.t + k.durata;
+  }
+
+  /** Lo schema degli arcieri; prima del via si schierano subito al loro posto. */
+  schemaArcieri(s: SchemaArcieri): void {
+    if (!this.schema || this.fine) return;
+    if (this.schema.arcieri !== s) this.cambiaFormazione();
+    this.schema.arcieri = s;
+    this.dove = '';
+    this.seguiFanti(this.t === 0);
+  }
+
+  /** La formazione dei fanti: prima del via si rischierano; dopo vale dal prossimo ordine (e subito, se ne hanno uno). */
+  schemaFormazione(f: Formazione): void {
+    if (!this.schema || this.fine) return;
+    if (this.schema.formazione !== f) this.cambiaFormazione();
+    this.schema.formazione = f;
+    const fz = FORMAZIONI[f];
+    if (this.t === 0) {
+      // con le mura al riparo: i trabucchi davanti, gli uomini dietro fuori tiro (RIPARO)
+      const mura = this.cerchia.length > 0 && !this.setup.campale, fila = mura ? RIPARO.fila : 0.7;
+      const fan = this.di('fanti').sort((p, q) => p.id - q.id), y = mura ? RIPARO.y : Math.min(...fan.map(u => u.y));
+      fan.forEach((u, i) => {
+        const r = Math.floor(i / fz.largo), inFila = Math.min(fz.largo, fan.length - r * fz.largo);
+        [u.x, u.y] = [11 + ((i % fz.largo) - (inFila - 1) / 2) * fz.passo, y + r * fila];
+      });
+      if (mura) {
+        const cat = this.di('catapulte').filter(u => !u.ariete), cav = this.di('cavalieri');
+        cat.forEach((u, i) => [u.x, u.y] = [11 + (i - (cat.length - 1) / 2) * 1.5, RIPARO.trabucchi]);
+        cav.forEach((u, i) => [u.x, u.y] = [5.6 + (i % 4) * 0.6, y + 0.2 + Math.floor(i / 4) * fila]);
+      }
+      this.dove = '';
+      this.seguiFanti(true);
+    } else if (this.ordini.fanti && !this.ordini.fanti.schema) this.traccia('fanti');
+  }
+
+  /** Il mirino del trabucco: 'unita' lascia il bersaglio fra le mura e tira da sé ai nemici a tiro. */
+  puntaTrabucco(m: Mirino): void {
+    this.mirino = m;
+    if (m === 'unita') {
+      delete this.ordini.catapulte;
+      for (const u of this.di('catapulte')) u.slot = undefined;
+    }
+  }
+
+  /** Lo schema dei fanti: alla carica verso il palazzo (sfondando la porta), o indietro davanti agli arcieri. */
+  schemaFanti(s: SchemaFanti): void {
+    if (!this.schema || this.fine) return;
+    this.schema.fanti = s;
+    if (s === 'carica') this.ordina('fanti', C + 2, C + 3);
+    else if (s === 'arretra') {
+      // davanti agli arcieri, dalla parte della città: la meta si sceglie adesso e non si sposta più
+      const arc = this.di('arcieri'), m = arc.length ? centro(arc) : { x: 11.5, y: 26.5 }, [ux, uy] = versoCitta(m.x, m.y);
+      const k = arc.length ? 1.5 : 0;
+      if (!this.ordina('fanti', Math.floor(m.x + ux * k), Math.floor(m.y + uy * k))) this.ordina('fanti', 11, 26);
+    } else {
+      delete this.ordini.fanti;
+      for (const u of this.di('fanti')) u.slot = undefined;
+    }
+    this.dove = '';
+  }
+
+  /**
+   * Gli arcieri seguono i fanti secondo lo schema: dietro (fuori dalle mura) o ai fianchi. `subito`: prima del via, si mettono
+   * al posto senza camminare.
+   */
+  private seguiFanti(subito = false): void {
+    const s = this.schema, arc = this.di('arcieri'), fan = this.di('fanti');
+    if (!s || !arc.length) return;
+    if (s.arcieri === 'assalto') {
+      // da soli alla piazza del palazzo: ci restano a tirare
+      if (this.dove === 'assalto') return;
+      this.dove = 'assalto';
+      for (const u of arc) u.blocco = undefined;
+      this.ordina('arcieri', C + 2, C + 3);
+      return;
+    }
+    if (!fan.length) return;
+    const m = centro(fan), [ux, uy] = versoCitta(m.x, m.y);
+    let punti: [number, number][];
+    if (s.arcieri === 'dietro') {
+      const x = SCHIERE.dietro, px = m.x - ux * x.distanza - C - 0.5, py = m.y - uy * x.distanza - C - 0.5;
+      // non in città: si fermano fuori dalle mura, sulla stessa linea
+      const k = Math.max(1, x.fuori / Math.max(0.01, Math.abs(px), Math.abs(py)));
+      punti = [[C + 0.5 + px * k, C + 0.5 + py * k]];
+    } else {
+      // larghi quanto la fila dei fanti (al più dieci per fila, 0,6 l'uno dall'altro); guardando la città, la destra è (-uy, ux)
+      const largo = this.formazione()?.largo ?? 10, l = 0.3 * Math.min(largo, fan.length) + SCHIERE.avanti.lato;
+      const sinistra: [number, number] = [m.x + uy * l, m.y - ux * l], destra: [number, number] = [m.x - uy * l, m.y + ux * l];
+      punti = s.arcieri === 'destra' ? [destra] : s.arcieri === 'sinistra' ? [sinistra] : [sinistra, destra];
+    }
+    const chiave = s.arcieri + punti.map(p => `${Math.floor(p[0])},${Math.floor(p[1])}`).join(';');
+    if (chiave === this.dove && !subito) return;
+    this.dove = chiave;
+    this.posti('arcieri', punti, subito);
+  }
+
+  /** L'ordine di andare intorno a più punti (i fianchi): ognuno ne prende una parte, da sinistra a destra. */
+  private posti(g: Gruppo, punti: [number, number][], subito: boolean): void {
+    const us = this.di(g);
+    if (!us.length) return;
+    const capo = us[0], da = this.campo([cella(capo.x, capo.y)], true);
+    const aCella = 2, per = Math.ceil(us.length / punti.length);
+    const gruppi = punti.map(([px, py]) => {
+      const c: { x: number; y: number; v: number }[] = [];
+      for (let x = Math.floor(px) - 4; x <= Math.floor(px) + 4; x++) for (let y = Math.floor(py) - 4; y <= Math.floor(py) + 4; y++) {
+        if (!this.libera(x, y) || da[cella(x, y)] >= LONTANO) continue;
+        c.push({ x, y, v: Math.hypot(x + 0.5 - px, y + 0.5 - py) });
+      }
+      return c.sort((a, b) => a.v - b.v).slice(0, Math.ceil(per / aCella)).sort((a, b) => a.x - b.x || a.y - b.y);
+    });
+    const ok = gruppi.filter(c => c.length);
+    if (!ok.length) return;
+    ok.sort((a, b) => a[0].x - b[0].x);
+    const ordinati = [...us].sort((a, b) => a.x - b.x), quanti = Math.ceil(us.length / ok.length);
+    ordinati.forEach((u, i) => {
+      const c = ok[Math.min(ok.length - 1, Math.floor(i / quanti))], j = i % quanti, p = c[Math.floor(j / aCella) % c.length], k = j % aCella;
+      u.slot = [p.x + 0.25 + k * 0.5, p.y + 0.35 + (k % 2) * 0.3];
+      if (subito) [u.x, u.y] = u.slot;
+      u.blocco = ok.length > 1 ? Math.min(ok.length - 1, Math.floor(i / quanti)) : undefined;
+    });
+    const primo = ok[0][0];
+    this.ordini[g] = { tipo: 'muovi', gx: primo.x, gy: primo.y, schema: true, campo: this.campo(ok.flat().map(p => cella(p.x, p.y)), true), versione: this.versione };
   }
 
   /** Si lascia il campo. Col bottino sui carri si torna a casa ricchi, ma non mentre i difensori combattono per la vita. */
@@ -700,15 +1415,21 @@ export class Assalto {
 
   /** Le forze di un'ultima difesa contro chi ha invaso la città: oltre 1 il difensore è favorito. */
   disperazione(): number {
-    const dif = this.unita.filter(u => u.parte === 'dif' && u.morto === undefined).length;
+    const vivi = this.unita.filter(u => u.parte === 'dif' && u.morto === undefined);
+    const dif = vivi.filter(u => !u.via).length + vivi.filter(u => u.via).length * this.tornano();
     const att = this.di('fanti').length + this.di('arcieri').length * 0.5;
     return (dif - this.speso + (this.setup.difensori * ULTIMI + this.setup.servi * SERVI * 0.35) / this.per) / Math.max(1, att);
   }
 
+  /** Quanti dei fuggiaschi tornano a combattere per la vita: tutti dietro le mura, una parte senza (COMBAT.campoAperto.tornano). */
+  private tornano(): number {
+    return this.cerchia.length ? 1 : COMBAT.campoAperto.tornano;
+  }
+
   /** Gli omini che uscirebbero adesso a combattere per la vita (prima delle schermaglie): i rifugiati, gli ultimi soldati e i servi. */
   riserva(): number {
-    const rifugiati = this.unita.filter(u => u.parte === 'dif' && u.morto === undefined && u.via).length;
-    return rifugiati + Math.round((this.setup.difensori * ULTIMI) / this.per) + Math.round((this.setup.servi * SERVI) / this.per);
+    const rifugiati = this.unita.filter(u => u.parte === 'dif' && u.morto === undefined && u.via).length * this.tornano();
+    return Math.round(rifugiati) + Math.round((this.setup.difensori * ULTIMI) / this.per) + Math.round((this.setup.servi * SERVI) / this.per);
   }
 
   /** Quanti omini costa una schermaglia alla difesa finale. */
@@ -768,6 +1489,8 @@ export class Assalto {
         debito--;
         continue;
       }
+      // senza mura chi è fuggito s'è sparso per la campagna: ne torna solo una parte (COMBAT.campoAperto.tornano)
+      if (!this.cerchia.length && this.rnd() >= COMBAT.campoAperto.tornano) continue;
       u.via = false;
       if (u.tipo === 'arciere') {
         u.tipo = 'fante';
@@ -871,6 +1594,11 @@ export class Assalto {
       this.cacciatori();
       this.incursioni();
       this.incendia();
+      this.seguiFanti();
+      this.arcieriDifesa();
+      this.pilotaAssalto();
+      this.cavalcate();
+      this.animi(0.5);
     }
     for (const g of ['arcieri', 'fanti', 'catapulte'] as const) {
       const o = this.ordini[g];
@@ -882,6 +1610,10 @@ export class Assalto {
           delete this.ordini[g];
           for (const u of this.di(g)) u.slot = undefined;
         }
+      } else if (o?.schema && o.versione !== this.versione) {
+        o.versione = this.versione;
+        this.dove = '';
+        this.seguiFanti();
       } else if (o && o.versione !== this.versione) this.traccia(g);
     }
     for (const s of this.strutture) s.colpita += DT;
@@ -895,6 +1627,7 @@ export class Assalto {
       else if (u.ariete) this.ariete(u);
       else if (u.tipo === 'catapulta') this.catapulta(u);
       else if (u.tipo === 'arciere') this.arciere(u, vivi);
+      else if (u.squadrone) this.aCavallo(u, vivi);
       else this.mischia(u, vivi);
     }
     this.olioBollente(vivi);
@@ -982,14 +1715,27 @@ export class Assalto {
   private ferisci(u: Unita, danno: number): void {
     if (u.morto !== undefined) return;
     u.hp -= danno;
-    if (u.hp <= 0) u.morto = this.t;
+    const a = this.animo[u.parte];
+    if (danno > 0) a.colpito = this.t;
+    if (u.hp <= 0) {
+      u.morto = this.t;
+      // le perdite che pesano su coesione e morale (non chi era già in fuga)
+      if (!u.rotta) a.perso += this.forzaMotore(u);
+      // gli uccisi dalla carica (ChargeShock)
+      const c = this.cavalleria[u.parte === 'att' ? 'dif' : 'att'];
+      if (c?.fase === 'addosso' && this.t - c.t < CAVALLERIA.slancio) c.uccisi = (c.uccisi ?? 0) + this.forzaMotore(u);
+    }
   }
 
-  /** Chi ha perso troppi uomini si sbanda: gli assalitori un gruppo alla volta, i difensori tutti insieme. */
+  /**
+   * La rotta (9.2): ogni COMBAT.morale.controllo secondi, per ciascuna parte, si tira la probabilità di rotta dal morale; chi
+   * cede fugge tutto insieme (le macchine restano). Chi difende combattendo per la vita non fugge; chi esce in schermaglia sa a
+   * cosa va incontro.
+   */
   private morale(): void {
-    const prova = (us: Unita[], soglia: number, chi: Gruppo | 'difensori') => {
-      const vivi = us.filter(u => u.morto === undefined);
-      if (!vivi.length || vivi.some(u => u.rotta) || us.length - vivi.length < Math.max(1, us.length * soglia)) return;
+    const prova = (us: Unita[], chi: Gruppo | 'difensori') => {
+      const vivi = us.filter(u => u.morto === undefined && !u.via);
+      if (!vivi.length || vivi.every(u => u.rotta)) return;
       for (const u of vivi) {
         u.rotta = true;
         u.fermo = false;
@@ -998,12 +1744,19 @@ export class Assalto {
       const g = vivi[Math.floor(vivi.length / 2)];
       this.eventi.push({ tipo: 'rotta', gx: g.x, gy: g.y, chi });
       this.aggiorna();
+      // il nemico fugge: chi assale guidato dagli schemi corre da sé al centro della città, gli arcieri ai fianchi
+      if (chi === 'difensori' && this.schema) {
+        this.schema.arcieri = this.di('fanti').length ? 'avanti' : 'assalto';
+        this.dove = '';
+        this.schemaFanti('carica');
+      }
     };
-    const att = this.unita.filter(u => u.parte === 'att'), soglia = this.sacco ? ROTTA_SACCO : ROTTA.att;
-    prova(att.filter(u => u.tipo === 'fante'), soglia, 'fanti');
-    prova(att.filter(u => u.tipo === 'arciere'), soglia, 'arcieri');
-    // chi esce in schermaglia sa a cosa va incontro: se muore non sbanda la guarnigione
-    if (!this.vita) prova(this.unita.filter(u => u.parte === 'dif' && !u.sortita), ROTTA.dif, 'difensori');
+    this.controllo += DT;
+    if (this.controllo < COMBAT.morale.controllo - 1e-9) return;
+    this.controllo -= COMBAT.morale.controllo;
+    const pa = probabilitaRotta(this.animo.att.morale), pd = this.vita ? 0 : probabilitaRotta(this.animo.dif.morale);
+    if (pa > 0 && this.rnd() < pa) prova(this.unita.filter(u => u.parte === 'att' && u.tipo !== 'catapulta'), 'fanti');
+    if (pd > 0 && this.rnd() < pd) prova(this.unita.filter(u => u.parte === 'dif' && !u.sortita), 'difensori');
   }
 
   private fuggi(u: Unita): void {
@@ -1046,11 +1799,28 @@ export class Assalto {
     this.verso(u, b.x, b.y);
     const d = Math.hypot(b.x - u.x, b.y - u.y), g = u.posto !== undefined ? GITTATA_MURA : s.gittata;
     const oltre = Math.min(1, Math.max(0, (d - g) / (LUNGA.gittata - g)));
-    const mira = b.posto !== undefined ? COPERTI : d < 3 ? DA_VICINO : SCOPERTI + (LUNGA.mira - SCOPERTI) * oltre;
+    const fortunato = d > LUNGA.gittata && b.tipo === 'catapulta';
+    const base = fortunato ? FORTUNA.mira : b.posto !== undefined ? COPERTI : d < 3 ? DA_VICINO : SCOPERTI + (LUNGA.mira - SCOPERTI) * oltre;
+    const fb = b.tipo === 'fante' && !b.squadrone && b.posto === undefined ? this.formazioneDi(b.parte) : undefined;
+    // il tiro in campo (da terra a chi sta a terra, non alle macchine) segue il motore; dalle mura e alle mura, come prima
+    const motore = !fortunato && u.posto === undefined && b.posto === undefined && b.tipo !== 'catapulta';
+    let mira = base, danno: number;
+    if (motore) {
+      // EffectiveAccuracy = precisione (fianchi, retrovie) · coesione · matrice, al più 1; oltre la gittata cala come prima
+      const an = this.animo[u.parte], pa = this.arcieriMotore(u.parte), cf = fattoreCoesione(an.coesione);
+      const prec = pa ? COMBAT.arcieri[pa].precisione : COMBAT.unita.arciere.precisione;
+      mira = Math.min(1, prec * cf * this.tattico(u.parte)) * (an.coesione < COMBAT.coesione.rottura ? COMBAT.coesione.penalitaArcieri : 1) * (base / (d < 3 ? DA_VICINO : SCOPERTI));
+      // ArcherDamage = attacco a distanza · coesione (+10% sulla fanteria dai fianchi), alla scala del campo: un colpo ogni `ogni`
+      const fanteria = b.tipo === 'fante' && !b.squadrone && pa ? 1 + COMBAT.arcieri[pa].bonusFanteria : 1;
+      const raw = COMBAT.unita.arciere.distanza * COMBAT.scala.danno * (s.ogni / STAT.fante.ogni) * this.forza(u.parte, u.tipo) * cf * fanteria * (fb?.frecce ?? 1);
+      danno = this.subito(b, raw, d);
+    } else {
+      danno = fortunato ? FORTUNA.danno : s.danno * this.forza(u.parte, u.tipo) * (b.ariete ? ARIETE.frecce : b.tipo === 'catapulta' ? LUNGA.macchine : u.posto !== undefined && d < 1.9 ? SASSI : b.tipo === 'fante' ? SCUDO : 1) * (fb?.frecce ?? 1);
+    }
     const a = this.rnd() < mira, sb = a ? 0.1 : 0.9 + oltre * 1.2;
     this.proiettili.push({
       tipo: 'freccia', x0: u.x, y0: u.y, z0: u.posto !== undefined ? 1 : 0, x1: b.x + (this.rnd() - 0.5) * sb, y1: b.y + (this.rnd() - 0.5) * sb, z1: b.posto !== undefined ? 1 : 0,
-      t: 0, durata: 0.25 + d * 0.09, danno: s.danno * this.forza(u.parte, u.tipo) * (b.ariete ? ARIETE.frecce : b.tipo === 'catapulta' ? LUNGA.macchine : u.posto !== undefined && d < 1.9 ? SASSI : b.tipo === 'fante' ? SCUDO : 1), verso: b, ...(a ? { bersaglio: b } : {}),
+      t: 0, durata: 0.25 + d * 0.09, danno, verso: b, ...(a ? { bersaglio: b } : {}),
     });
   }
 
@@ -1081,10 +1851,10 @@ export class Assalto {
     if (addosso) {
       this.verso(u, addosso.x, addosso.y);
       if (u.cd > 0) return;
-      u.cd = 1.4;
+      u.cd = COLTELLO;
       u.colpo = 0;
       u.colpi++;
-      this.ferisci(addosso, COLTELLO * this.forza(u.parte, u.tipo));
+      this.ferisci(addosso, this.colpoMischia(u, addosso, COMBAT.unita.arciere.attacco, COLTELLO));
       return;
     }
     if (this.setup.campale && (u.parte === 'dif' || !this.ordini.arcieri)) return this.arciereInCampo(u, vivi);
@@ -1107,8 +1877,14 @@ export class Assalto {
       if (u.cd <= 0) this.scocca(u, b);
       return;
     }
-    // nessuno a tiro: si tira lo stesso al più vicino, alla cieca, ma senza smettere di cercare un posto migliore
-    const lontano = u.cd <= 0 ? this.vicino(u, vivi, LUNGA.gittata) : undefined;
+    // senza mura, con la strategia: al suo posto coi fanti (arcieriDifesa)
+    if (u.posto === undefined && u.slot && !u.sortita && this.arcieriATerra() && !this.vita) {
+      if (Math.hypot(u.slot[0] - u.x, u.slot[1] - u.y) > 0.25) this.cammina(u, u.slot[0], u.slot[1]);
+      return;
+    }
+    // nessuno a tiro: si tira lo stesso al più vicino, alla cieca, ma senza smettere di cercare un posto migliore; dalle mura
+    // anche al trabucco lontano, sperando nel tiro fortunato (FORTUNA)
+    const lontano = u.cd <= 0 ? this.vicino(u, vivi, LUNGA.gittata) ?? (u.posto !== undefined ? this.vicino(u, vivi, FORTUNA.gittata, v => v.tipo === 'catapulta' && !v.ariete) : undefined) : undefined;
     if (lontano) this.scocca(u, lontano);
     u.ozio += DT;
     if (u.posto === undefined) {
@@ -1198,7 +1974,9 @@ export class Assalto {
         u.cd = st.ogni * (0.85 + this.rnd() * 0.3);
         u.colpo = 0;
         u.colpi++;
-        this.ferisci(b, st.danno * this.forza(u.parte, u.tipo) * (0.6 + this.rnd() * 0.8) * (b.tipo === 'arciere' ? INDIFESO : 1) * (u.parte === 'dif' && this.vita ? FURIA : 1) * (u.cavallo ? CAVALLO.danno * (u.colpi === 1 ? CAVALLO.carica : 1) : 1));
+        // la milizia resta fuori dal motore: il suo danno di prima (passato per la difesa: 1,5 contro chi non ne ha)
+        const attacco = u.tipo === 'milizia' ? st.danno / COMBAT.scala.danno : COMBAT.unita.fante.attacco;
+        this.ferisci(b, this.colpoMischia(u, b, attacco, st.ogni));
       }
       return;
     }
@@ -1337,6 +2115,7 @@ export class Assalto {
 
   private catapulta(u: Unita): void {
     const s = this.ordini.catapulte?.s;
+    if (u.parte === 'att' && !u.ariete && this.mirino === 'unita' && (!s || s.giu)) return this.tiraAgliUomini(u);
     const x = s ? s.o.gx + s.o.size / 2 : 0, y = s ? s.o.gy + s.o.size / 2 : 0, d = s ? Math.hypot(x - u.x, y - u.y) : 99;
     // appena il bersaglio è a tiro si ferma e lancia
     if (!s || s.giu || d > STAT.catapulta.gittata || d < 2.5) {
@@ -1356,6 +2135,28 @@ export class Assalto {
       tipo: 'pietra', x0: u.x, y0: u.y, z0: 0.6, x1: x + Math.cos(g) * l, y1: y + Math.sin(g) * l, z1: s.forte ? 0.6 : 0.3,
       t: 0, durata: 1.5, danno: STAT.catapulta.danno, ...(centro ? { struttura: s } : {}),
     });
+  }
+
+  /**
+   * Il trabucco tira agli uomini (Mirino 'unita'): al nemico a terra più vicino fra 2,5 tessere e la gittata, senza muoversi.
+   * La pietra cade giusta con probabilità PIETRE.centro, altrimenti una tessera o poco più in là; ferisce chi è entro il raggio.
+   */
+  private tiraAgliUomini(u: Unita): void {
+    const g = STAT.catapulta.gittata;
+    let b: Unita | undefined, bd = g;
+    for (const v of this.unita) {
+      if (v.parte === u.parte || v.morto !== undefined || v.via || v.rotta || v.posto !== undefined) continue;
+      const d = Math.hypot(v.x - u.x, v.y - u.y);
+      if (d >= 2.5 && d < bd) [b, bd] = [v, d];
+    }
+    if (!b) return;
+    this.verso(u, b.x, b.y);
+    if (u.cd > 0) return;
+    u.cd = STAT.catapulta.ogni * (0.9 + this.rnd() * 0.2);
+    u.colpo = 0;
+    u.colpi++;
+    const giusto = this.rnd() < PIETRE.centro, a = this.rnd() * 6.283, l = giusto ? this.rnd() * 0.3 : 0.8 + this.rnd() * 0.9;
+    this.proiettili.push({ tipo: 'pietra', x0: u.x, y0: u.y, z0: 0.6, x1: b.x + Math.cos(a) * l, y1: b.y + Math.sin(a) * l, z1: 0, t: 0, durata: 1.5, danno: PIETRE.danno, uomini: true });
   }
 
   /** Dalla porta chiusa si versa olio bollente su chi la batte, finché c'è qualcuno sulle mura lì accanto. */
@@ -1382,7 +2183,9 @@ export class Assalto {
       if (d >= r) continue;
       const k = ((r - d) / 2) * 0.35, ux = d > 0.001 ? dx / d : Math.cos(i), uy = d > 0.001 ? dy / d : Math.sin(i);
       // l'ariete non si lascia spostare: chi gli sta accanto prende tutta la spinta
-      const ka = a.ariete && !b.ariete ? 0 : b.ariete && !a.ariete ? 2 : 1, kb = 2 - ka;
+      // (e così il trabucco fermo, senza ordini: chi gli passa accanto non lo sposta)
+      const fa = !!a.ariete || (a.tipo === 'catapulta' && !this.ordini.catapulte), fb = !!b.ariete || (b.tipo === 'catapulta' && !this.ordini.catapulte);
+      const ka = fa && !fb ? 0 : fb && !fa ? 2 : 1, kb = 2 - ka;
       if (ka) this.sposta(a, -ux * k * ka, -uy * k * ka);
       if (kb) this.sposta(b, ux * k * kb, uy * k * kb);
     }
@@ -1398,6 +2201,14 @@ export class Assalto {
         continue;
       }
       this.eventi.push({ tipo: 'colpo', gx: p.x1, gy: p.y1, z: p.struttura || this.tiles.get(tileKey(Math.floor(p.x1), Math.floor(p.y1)))?.giu === false ? p.z1 : 0 });
+      if (p.uomini) {
+        // la pietra fra gli uomini: più sono stretti, più ne prende
+        for (const v of this.unita) {
+          if (v.parte === 'att' || v.morto !== undefined || v.via || v.posto !== undefined || Math.hypot(v.x - p.x1, v.y - p.y1) > PIETRE.raggio) continue;
+          this.ferisci(v, p.danno * (0.7 + this.rnd() * 0.6));
+        }
+        continue;
+      }
       const s = p.struttura ?? this.tiles.get(tileKey(Math.floor(p.x1), Math.floor(p.y1)));
       if (s) this.danneggia(s, p.danno * (0.8 + this.rnd() * 0.4));
     }
@@ -1471,7 +2282,7 @@ export class Assalto {
    */
   private cacciatori(): void {
     this.campiCaccia.clear();
-    const vivi = this.vivi(), fanti = vivi.filter(u => u.parte === 'att' && u.tipo === 'fante' && !u.rotta);
+    const vivi = this.vivi(), fanti = vivi.filter(u => u.parte === 'att' && u.tipo === 'fante' && !u.squadrone && !u.rotta);
     for (const u of fanti) {
       const b = u.caccia === undefined ? undefined : this.unita[u.caccia];
       if (b && (b.morto !== undefined || b.via || !this.sacco || this.vita)) u.caccia = undefined;
@@ -1510,7 +2321,7 @@ export class Assalto {
     const porte = this.strutture.filter(s => s.o.kind === 'porta' && s.giu);
     if (!usciti.length && porte.length && this.incursa <= 0) {
       const p = porte[0], px = p.o.gx + 0.5, py = p.o.gy + 0.5;
-      const pronti = vivi.filter(u => u.parte === 'dif' && u.tipo === 'fante' && u.posto === undefined && !u.rotta && !u.sortita)
+      const pronti = vivi.filter(u => u.parte === 'dif' && u.tipo === 'fante' && !u.squadrone && u.posto === undefined && !u.rotta && !u.sortita)
         .sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py));
       const n = INCURSIONE.uomini[0] + Math.floor(this.rnd() * (INCURSIONE.uomini[1] - INCURSIONE.uomini[0] + 1));
       for (const u of pronti.slice(0, n)) {

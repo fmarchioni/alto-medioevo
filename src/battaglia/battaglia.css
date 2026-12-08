@@ -1,55 +1,78 @@
 /* La finestra della battaglia (campo.ts): sopra tutto il gioco, col campo che la riempie e i comandi di legno. */
-.battaglia { position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #4d6427; color: #f3e3bd; font: 14px/1.5 'C64 Pro', monospace; -webkit-font-smoothing: none; }
-.battaglia * { box-sizing: border-box; }
-.battaglia canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.battaglia canvas.mira { cursor: crosshair; }
-.battaglia .legno { background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; box-shadow: 0 3px 10px rgba(0, 0, 0, .45); }
-.battaglia .b-alto { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 28px; padding: 8px 18px; white-space: nowrap; }
-.battaglia .b-alto b { color: #f5d04e; font-weight: normal; }
-.battaglia .b-avviso { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); padding: 6px 14px; background: rgba(30, 20, 10, .78); text-align: center; max-width: 900px; }
-.battaglia .b-avviso:empty { display: none; }
-.battaglia .b-basso { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; }
-.battaglia button { font: inherit; color: #f3e3bd; background: #2e1e12; border: 2px solid #6b4a2c; padding: 8px 12px; cursor: pointer; text-align: left; white-space: nowrap; border-radius: 0; box-shadow: none; text-transform: none; letter-spacing: normal; }
-.battaglia button:hover { border-color: #d6b25a; }
-.battaglia button.scelto { border-color: #f5d04e; background: #6b2a1a; }
-.battaglia button.via { background: #8b2a1e; border-color: #f5d04e; text-align: center; }
-.battaglia button:disabled { opacity: .45; cursor: default; }
-.battaglia button small { display: block; font-size: 12px; color: #cdb98d; }
-.battaglia .barra { position: relative; height: 6px; margin-top: 5px; background: #1a100a; }
-.battaglia .barra.morale::after { content: ''; position: absolute; left: 60%; top: -2px; width: 2px; height: 10px; background: #f5d04e; }
-.battaglia .barra i { display: block; height: 100%; background: #d4553c; }
-.battaglia .b-eserciti { position: absolute; top: 10px; left: 10px; display: grid; gap: 6px; padding: 10px 12px; }
-.battaglia .b-eserciti[hidden] { display: none; }
-.battaglia .b-eserciti label { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
-.battaglia .b-eserciti input, .battaglia .b-eserciti select { font: inherit; width: 124px; padding: 4px 6px; color: #f5d04e; background: #2e1e12; border: 2px solid #6b4a2c; }
-.battaglia .b-eserciti input[type=checkbox] { width: auto; }
-.battaglia .b-eserciti .descrizione { max-width: 300px; margin: 4px 0 0; font-size: 12px; color: #cdb98d; }
-.battaglia .b-eserciti .descrizione b { color: #f5d04e; font-weight: normal; }
-.battaglia .b-fine { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20, 12, 6, .55); }
-.battaglia .b-fine[hidden] { display: none; }
-.battaglia .b-fine > div { background: #f3ead6; color: #2b2118; border: 4px solid #a8801f; padding: 24px 30px; width: 640px; max-height: 92vh; overflow: auto; }
-.battaglia .b-fine .chi { margin: 0 0 4px; color: #7a5a2a; }
-.battaglia .b-fine h1 { margin: 0 0 12px; font-size: 24px; font-weight: normal; color: #8b2a1e; }
-.battaglia .b-fine p { margin: 0 0 12px; }
-.battaglia .b-fine table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
-.battaglia .b-fine td { padding: 4px 0; border-bottom: 1px solid #d6c6a4; }
-.battaglia .b-fine td:last-child { text-align: right; }
-.battaglia .b-fine button { margin-right: 8px; }
+.campo-battaglia { position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #4d6427; color: #f3e3bd; font: 14px/1.5 'C64 Pro', monospace; -webkit-font-smoothing: none; }
+.campo-battaglia * { box-sizing: border-box; }
+.campo-battaglia canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.campo-battaglia canvas.mira { cursor: crosshair; }
+.campo-battaglia .legno { background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; box-shadow: 0 3px 10px rgba(0, 0, 0, .45); }
+.campo-battaglia .b-alto { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 28px; padding: 8px 18px; white-space: nowrap; }
+.campo-battaglia .b-alto b { color: #f5d04e; font-weight: normal; }
+.campo-battaglia .b-avviso { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); padding: 6px 14px; background: rgba(30, 20, 10, .78); text-align: center; max-width: 900px; }
+.campo-battaglia .b-avviso:empty { display: none; }
+.campo-battaglia .b-basso { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 8px; width: max-content; max-width: calc(100vw - 24px); }
+.campo-battaglia button { font: inherit; color: #f3e3bd; background: #2e1e12; border: 2px solid #6b4a2c; padding: 8px 12px; cursor: pointer; text-align: left; white-space: nowrap; border-radius: 0; box-shadow: none; text-transform: none; letter-spacing: normal; }
+.campo-battaglia button:hover { border-color: #d6b25a; }
+.campo-battaglia button.scelto { border-color: #f5d04e; background: #6b2a1a; }
+.campo-battaglia button.via { background: #8b2a1e; border-color: #f5d04e; text-align: center; }
+.campo-battaglia button:disabled { opacity: .45; cursor: default; }
+.campo-battaglia button small { display: block; font-size: 12px; color: #cdb98d; }
+/* la pulsantiera di chi assale: i reparti in basso, gli ordini del reparto scelto sopra */
+.campo-battaglia .b-basso:has(.b-reparti) { flex-direction: column; align-items: center; flex-wrap: nowrap; gap: 6px; padding: 6px; }
+.campo-battaglia .b-ordini, .campo-battaglia .b-reparti { display: flex; gap: 6px; justify-content: center; }
+.campo-battaglia .b-ordini:empty { display: none; }
+.campo-battaglia .b-ordini button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 96px; padding: 4px 8px; text-align: center; }
+.campo-battaglia .b-ordini svg { display: block; background: #1a100a; }
+.campo-battaglia .b-reparti button { padding: 5px 9px; }
+.campo-battaglia button.grande { font-size: 18px; text-align: center; }
+.campo-battaglia button.reparto { display: flex; align-items: center; gap: 7px; padding: 3px 8px 3px 3px; min-width: 132px; }
+.campo-battaglia button.reparto img, .campo-battaglia button.reparto .ritratto { width: 36px; height: 36px; flex: none; background: #1a100a; image-rendering: pixelated; }
+.campo-battaglia button.reparto > span:last-child { flex: 1; }
+.campo-battaglia button.reparto small { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.campo-battaglia button.reparto em { font-style: normal; color: #ff7a5c; }
+.campo-battaglia button .tasto { color: #f5d04e; }
+.campo-battaglia .barra { position: relative; height: 6px; margin-top: 5px; background: #1a100a; }
+.campo-battaglia .barra.morale::after { content: ''; position: absolute; left: 60%; top: -2px; width: 2px; height: 10px; background: #f5d04e; }
+.campo-battaglia .barra i { display: block; height: 100%; background: #d4553c; }
+/* in alto a sinistra: gli eserciti da provare (solo nelle prove, prima del via) e il consigliere di guerra */
+.campo-battaglia .b-sinistra { position: absolute; top: 10px; left: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 340px; }
+.campo-battaglia .b-consigliere { display: grid; gap: 4px; width: 320px; padding: 8px 12px; white-space: normal; background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; box-shadow: 0 3px 10px rgba(0, 0, 0, .45); }
+.campo-battaglia .b-consigliere[hidden] { display: none; }
+.campo-battaglia .b-consigliere:hover { border-color: #f5d04e; }
+.campo-battaglia .b-consigliere .chi { font-size: 12px; color: #cdb98d; }
+.campo-battaglia .b-consigliere q { color: #f5d04e; quotes: '"' '"'; }
+.campo-battaglia .b-consigliere small { color: #cdb98d; }
+.campo-battaglia .b-consigliere .fallo { justify-self: end; font-size: 12px; color: #f3e3bd; }
+.campo-battaglia .b-eserciti { display: grid; gap: 6px; padding: 10px 12px; }
+.campo-battaglia .b-eserciti[hidden] { display: none; }
+.campo-battaglia .b-eserciti label { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.campo-battaglia .b-eserciti input, .campo-battaglia .b-eserciti select { font: inherit; width: 124px; padding: 4px 6px; color: #f5d04e; background: #2e1e12; border: 2px solid #6b4a2c; }
+.campo-battaglia .b-eserciti input[type=checkbox] { width: auto; }
+.campo-battaglia .b-eserciti .descrizione { max-width: 300px; margin: 4px 0 0; font-size: 12px; color: #cdb98d; }
+.campo-battaglia .b-eserciti .descrizione b { color: #f5d04e; font-weight: normal; }
+.campo-battaglia .b-fine { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20, 12, 6, .55); }
+.campo-battaglia .b-fine[hidden] { display: none; }
+.campo-battaglia .b-fine > div { background: #f3ead6; color: #2b2118; border: 4px solid #a8801f; padding: 24px 30px; width: 640px; max-height: 92vh; overflow: auto; }
+.campo-battaglia .b-fine .chi { margin: 0 0 4px; color: #7a5a2a; }
+.campo-battaglia .b-fine h1 { margin: 0 0 12px; font-size: 24px; font-weight: normal; color: #8b2a1e; }
+.campo-battaglia .b-fine p { margin: 0 0 12px; }
+.campo-battaglia .b-fine table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+.campo-battaglia .b-fine td { padding: 4px 0; border-bottom: 1px solid #d6c6a4; }
+.campo-battaglia .b-fine td:last-child { text-align: right; }
+.campo-battaglia .b-fine button { margin-right: 8px; }
 /* la vignetta della fazione (e dei briganti), a destra del campo già schierato: nel gioco e nelle pagine di prova */
-.battaglia .b-vignetta { position: absolute; top: 60px; right: 12px; width: 440px; max-height: calc(100% - 80px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px; background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; }
-.battaglia .b-vignetta[hidden], .battaglia .b-vignetta:not([hidden]) ~ .b-basso, .battaglia:has(.b-vignetta:not([hidden])) .b-avviso { display: none; }
-.battaglia .b-vignetta .testa { display: flex; gap: 12px; align-items: center; }
-.battaglia .b-vignetta h1 { margin: 0; font-size: 22px; font-weight: normal; color: #f5d04e; }
-.battaglia .b-vignetta .testa p { margin: 2px 0 0; }
-.battaglia .b-vignetta figure { position: relative; margin: 10px 0; }
-.battaglia .b-vignetta figure img { display: block; width: 100%; max-height: 240px; object-fit: cover; border: 2px solid #a8801f; }
-.battaglia .b-vignetta figcaption { position: absolute; left: 8px; top: 8px; max-width: 70%; padding: 6px 10px; background: #f3ead6; color: #2b2118; border: 2px solid #2b2118; font-size: 13px; }
-.battaglia .b-vignetta .battuta { position: absolute; right: 12px; bottom: 12px; padding: 6px 12px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 14px; }
-.battaglia .b-vignetta .forze { margin: 0 0 10px; }
-.battaglia .b-vignetta .forze b { color: #f5d04e; font-weight: normal; }
-.battaglia .b-vignetta .scelte { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
-.battaglia .b-vignetta .scelte button { white-space: normal; }
-.battaglia .b-vignetta .scelte b { font-weight: normal; }
+.campo-battaglia .b-vignetta { position: absolute; top: 60px; right: 12px; width: 440px; max-height: calc(100% - 80px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px; background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; }
+.campo-battaglia .b-vignetta[hidden], .campo-battaglia .b-vignetta:not([hidden]) ~ .b-basso, .campo-battaglia:has(.b-vignetta:not([hidden])) .b-avviso { display: none; }
+.campo-battaglia .b-vignetta .testa { display: flex; gap: 12px; align-items: center; }
+.campo-battaglia .b-vignetta h1 { margin: 0; font-size: 22px; font-weight: normal; color: #f5d04e; }
+.campo-battaglia .b-vignetta .testa p { margin: 2px 0 0; }
+.campo-battaglia .b-vignetta figure { position: relative; margin: 10px 0; }
+.campo-battaglia .b-vignetta figure img { display: block; width: 100%; max-height: 240px; object-fit: cover; border: 2px solid #a8801f; }
+.campo-battaglia .b-vignetta figcaption { position: absolute; left: 8px; top: 8px; max-width: 70%; padding: 6px 10px; background: #f3ead6; color: #2b2118; border: 2px solid #2b2118; font-size: 13px; }
+.campo-battaglia .b-vignetta .battuta { position: absolute; right: 12px; bottom: 12px; padding: 6px 12px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 14px; }
+.campo-battaglia .b-vignetta .forze { margin: 0 0 10px; }
+.campo-battaglia .b-vignetta .forze b { color: #f5d04e; font-weight: normal; }
+.campo-battaglia .b-vignetta .scelte { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.campo-battaglia .b-vignetta .scelte button { white-space: normal; }
+.campo-battaglia .b-vignetta .scelte b { font-weight: normal; }
 /* i briganti, senza soldati: quanti servi armare */
-.battaglia .b-vignetta .scelte .servi { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
-.battaglia .b-vignetta .scelte .servi input { width: 90px; font: inherit; }
+.campo-battaglia .b-vignetta .scelte .servi { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.campo-battaglia .b-vignetta .scelte .servi input { width: 90px; font: inherit; }

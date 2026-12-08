@@ -102,6 +102,12 @@ const CLOACA = 6;
 export const BRIGANTI = 7;
 /** La peste: con i borghi vicini non sta nel mazzo, la decide l'anno (tiraPeste). */
 export const PESTE = 3;
+/**
+ * Il ciambellano infedele. Con la città animata, per chi gioca è un inseguimento (Game.inseguiCiambellano): il ciambellano
+ * fugge per le vie e chi lo trova e lo clicca in tempo riprende il tesoro. I bot lo prendono una volta su CIAMBELLANO_BOT.
+ */
+export const CIAMBELLANO = 8;
+export const CIAMBELLANO_BOT = 3;
 
 export interface DrawCtx {
   /** anno (q) */
@@ -202,10 +208,23 @@ export function applyFixedEvent(p: Player, ev: RandomEvent): EventOutcome {
   throw new Error('evento con scelta: usare resolveChoice');
 }
 
-/** Righe 790-796: pugna o riscatto. Consuma 2 RND in entrambi i casi. */
-export function resolveChoice(p: Player, choice: 'pugna' | 'riscatto', rng: Rng, options: Options): EventOutcome {
+/**
+ * La pugna combattuta sul campo (battaglie animate, i briganti): chi ha vinto e quanti servi sono caduti. Il bottino resta
+ * quello dei dadi, ma il segno lo decide il campo; i servi persi sono i caduti veri.
+ */
+export interface PugnaCombattuta { win: boolean; servi: number; soldati: number }
+
+/** Righe 790-796: pugna o riscatto. Consuma 2 RND in entrambi i casi (anche con la pugna combattuta sul campo). */
+export function resolveChoice(p: Player, choice: 'pugna' | 'riscatto', rng: Rng, options: Options, campo?: PugnaCombattuta): EventOutcome {
   let bottino = INT(rng.next() * 1600 + 1 - 800); // -799..800
   const de = INT(rng.next() * 100 + 1 - 50); // -49..50
+  if (choice === 'pugna' && campo) {
+    // vinta: il bottino della banda (almeno qualcosa); persa: la campagna saccheggiata
+    const quanto = Math.max(50, Math.abs(bottino)) * (campo.win ? 1 : -1), morti = Math.min(Math.max(0, p.servi), Math.max(0, Math.round(campo.servi)));
+    p.scudi += quanto;
+    p.servi -= morti;
+    return { scudi: quanto, servi: -morti, choice, win: campo.win };
+  }
   if (choice === 'riscatto') {
     bottino = Math.abs(bottino);
     p.scudi -= bottino;
