@@ -147,6 +147,8 @@ export interface Struttura {
   /** posizione lungo la cerchia esterna, -1 se non ne fa parte */
   giro: number;
   colpita: number;
+  /** px di mondo tolti all'altezza dei tratti (le torri un po' di più): le mura più basse dei primi livelli, nella città */
+  bassa?: number;
 }
 
 export interface Proiettile {

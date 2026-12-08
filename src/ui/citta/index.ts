@@ -486,12 +486,16 @@ function createCity(): City {
   // tratto rotto da fermo)
   let muraPronte = 0, muraCaricate = false;
   const MURA_PEZZI = Object.keys(MURA_AOE).length;
+  /** px di mondo tolti alle mura di AoE (alte 42) per livello 0..5; la cerchia interna (del palazzo) perde sempre almeno MURA_INTERNA, perché si veda la città */
+  const MURA_BASSE = [0, 18, 14, 9, 4, 0], MURA_INTERNA = 16, MURA_BASSA_MAX = 22;
   const muraAoe = () => aoeAcceso && muraPronte >= MURA_PEZZI;
   const pezzoDiMura = (o: CityObject) => (o.kind === 'mura' || o.kind === 'porta' || o.kind === 'torre') && o.sprite !== 'mura-breccia';
   let strutture: { model: CityModel | null; tutte: Struttura[]; dove: Map<string, Struttura> } = { model: null, tutte: [], dove: new Map() };
   const struttureDi = (m: CityModel) => {
     if (strutture.model === m) return strutture;
-    const tutte = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0 }));
+    // i cinque livelli delle mura: più bassi i primi, e la cerchia interna (del palazzo) più bassa dell'esterna, per vedere la città
+    const giu = MURA_BASSE[m.mura ?? 5] ?? 0;
+    const tutte = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0, bassa: o.id.startsWith('mura-2-') ? Math.min(MURA_BASSA_MAX, Math.max(MURA_INTERNA, giu + 6)) : giu }));
     return (strutture = { model: m, tutte, dove: new Map(tutte.map(s => [`${s.o.gx},${s.o.gy}`, s])) });
   };
   const muraFigures = (m: CityModel, out: Figure[]) => {

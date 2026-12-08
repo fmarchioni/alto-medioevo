@@ -206,12 +206,12 @@ export function ritornoSoldati(st: GameState, i: number): Gruppo[] {
 export const CACCIA_SECONDI = 2;
 
 /**
- * Il ciambellano infedele con la città (Game.inseguiCiambellano): con le sue vesti da signore corre verso la porta nord
+ * Il ciambellano infedele con la città (Game.inseguiCiambellano): vestito di verde corre verso la porta nord
  * perdendo monete, e in CACCIA_SECONDI è fuori; preso, le guardie lo riportano al palazzo; fuggito, il tesoro se ne va con lui.
  */
 const CACCIA: Record<'fuga' | 'preso' | 'fuggito', Copione> = {
-  fuga: { gruppi: [g('signore', 1, 'palazzo', 'oltre-porta-nord', 4, 'va', { preda: true, scia: true, durata: CACCIA_SECONDI })] },
-  preso: { gruppi: [g('soldato', 2, 'piazza', 'palazzo', 1.1, 'arriva'), g('signore', 1, 'piazza', 'palazzo', 1.1, 'arriva', { attesa: 0.4 })], monete: { dove: 'palazzo' } },
+  fuga: { gruppi: [g('ciambellano', 1, 'palazzo', 'oltre-porta-nord', 4, 'va', { preda: true, scia: true, durata: CACCIA_SECONDI })] },
+  preso: { gruppi: [g('soldato', 2, 'piazza', 'palazzo', 1.1, 'arriva'), g('ciambellano', 1, 'piazza', 'palazzo', 1.1, 'arriva', { attesa: 0.4 })], monete: { dove: 'palazzo' } },
   fuggito: { folla: 0.6, monete: { dove: 'palazzo', verso: 'nord' } },
 };
 

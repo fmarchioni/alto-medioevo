@@ -18,6 +18,8 @@ export const ATLANTI: Readonly<Record<string, string>> = {
   brigante: 'brigante',
   // il portatore degli appestati, con i morti sul carretto a mano (2026-12-03)
   portatore: 'portatore',
+  // il ciambellano in fuga (Gruppo.preda): il villico in verde di prima, anche con la grafica di AoE, perché non si confonda coi signori
+  ciambellano: 'villico',
 };
 
 /** Ingrandimento al disegno: l'atlante resta leggero e il gioco lo porta alla misura giusta (il carretto alto circa 40 px, un po' meno di una casa piccola). */

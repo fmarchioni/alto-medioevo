@@ -85,12 +85,48 @@ export function quotaAoe(s: Struttura | undefined, vicino: Vicino): number {
 const danno = (s: Struttura) => (s.hp >= s.max * 0.75 ? 0 : s.hp >= s.max * 0.5 ? 1 : s.hp >= s.max * 0.25 ? 2 : 3);
 
 /** Un fotogramma di un pezzo col punto a terra in (x, y). */
-function stampa(ctx: CanvasRenderingContext2D, nome: string, col: number, x: number, y: number): boolean {
+function stampa(ctx: CanvasRenderingContext2D, nome: string, col: number, x: number, y: number, bassa = 0): boolean {
   const p = M[nome], img = foglio(nome);
   if (!img) return false;
-  const k = p.scala;
-  ctx.drawImage(img, col * p.cw, 0, p.cw, p.ch, x - p.ax * k, y - p.ay * k, p.cw * k, p.ch * k);
+  const k = p.scala, disegna = (yy: number) => ctx.drawImage(img, col * p.cw, 0, p.cw, p.ch, x - p.ax * k, yy - p.ay * k, p.cw * k, p.ch * k);
+  const t = bassa > 0 ? TAGLIO(nome, bassa) : null;
+  if (!t) {
+    disegna(y);
+    return true;
+  }
+  // più basso: si toglie una fascia di muro a mezza altezza, parallela al piede, e la parte di sopra scende di t.b
+  const linea = (dx: number) => y + t.f(dx), L = 200;
+  const meta = (verso: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x - L, linea(-L));
+    ctx.lineTo(x, linea(0));
+    ctx.lineTo(x + L, linea(L));
+    ctx.lineTo(x + L, y + verso * 600);
+    ctx.lineTo(x - L, y + verso * 600);
+    ctx.closePath();
+    ctx.clip();
+  };
+  ctx.save();
+  meta(1);
+  disegna(y);
+  ctx.restore();
+  ctx.save();
+  meta(-1);
+  disegna(y + t.b);
+  ctx.restore();
   return true;
+}
+
+/**
+ * Dove si taglia un pezzo da abbassare (Struttura.bassa): la linea, in px sopra il suo punto a terra, che segue il piede del
+ * pezzo (i tratti e le porte in diagonale, le torri a V come il loro spigolo), e quanto si toglie. Le torri, alte il doppio,
+ * perdono di più. Chi non è un pezzo di mura (la torre di guardia) resta com'è.
+ */
+function TAGLIO(nome: string, bassa: number): { f: (dx: number) => number; b: number } | null {
+  if (nome === 'tratto-no' || nome === 'porta-no') return { f: dx => 0.5 * dx - 14, b: bassa };
+  if (nome === 'tratto-ne' || nome === 'porta-ne') return { f: dx => -0.5 * dx - 14, b: bassa };
+  if (nome === 'pilastro' || nome === 'torre') return { f: dx => TH / 2 - 0.5 * Math.abs(dx) - 22, b: Math.round(bassa * 1.8) };
+  return null;
 }
 
 /** Il fotogramma di chi crolla: 0 intero, poi il crollo, l'ultimo le macerie. */
@@ -152,12 +188,13 @@ export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino:
     return true;
   }
   if (s.o.kind !== 'porta' || s.giu) {
-    cose.push({ d, f: () => stampa(ctx, nome, col, c.x, c.y) });
-    const alta = BANDIERA[nome];
+    const bassa = s.giu ? 0 : s.bassa ?? 0;
+    cose.push({ d, f: () => stampa(ctx, nome, col, c.x, c.y, bassa) });
+    const alta = BANDIERA[nome], giu = TAGLIO(nome, bassa)?.b ?? 0;
     if (alta !== undefined && !s.giu && foglio('bandiera')) {
       // ogni torre col suo vento: il passo parte da un punto diverso; l'orologio è quello vero, sventola anche in pausa
       const n = M.bandiera.cols, i = Math.floor((performance.now() / 1000 / SVENTOLA) * n + s.o.gx * 7 + s.o.gy * 13) % n;
-      cose.push({ d: d + 0.001, f: () => stampa(ctx, 'bandiera', i, c.x, c.y - alta) });
+      cose.push({ d: d + 0.001, f: () => stampa(ctx, 'bandiera', i, c.x, c.y - alta + giu) });
     }
     return true;
   }
@@ -170,7 +207,7 @@ export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino:
     ctx.rect(c.x - 400, c.y - 400, 800, 800);
     prisma(ctx, dietro[0], dietro[1], (s.o.flip ? 1 : -1) * ENTRA);
     ctx.clip('evenodd');
-    stampa(ctx, nome, col, c.x, c.y);
+    stampa(ctx, nome, col, c.x, c.y, s.bassa ?? 0);
     ctx.restore();
   } });
   return true;
