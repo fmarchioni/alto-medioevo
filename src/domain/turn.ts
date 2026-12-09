@@ -17,7 +17,7 @@ import {
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
+import { ABILITA, ABILITA_BOT, abilitaDi, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, winChance, type Combattuta, type Defense, type FactionOption,
@@ -1152,7 +1152,29 @@ export class Game {
       // con la città il ciambellano fugge per le vie: chi gioca lo insegue, un bot lo prende una volta su tre (senza consumare RND)
       if (!p.bot) this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true, caccia: true };
       else this.inseguiCiambellano(((this.state.q * 7 + this.state.current * 13) % CIAMBELLANO_BOT) === 0, true);
+    } else if (abilitaDi(ev.id) && this.state.options.citta) {
+      // la rivolta e l'alluvione con la città: chi gioca prende i bersagli con un clic; un bot tutti una volta su tre, o nessuno
+      const k = abilitaDi(ev.id)!;
+      if (!p.bot) this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: true, abilita: k };
+      else this.abilitaRidotta(ev, k, ((this.state.q * 7 + this.state.current * 13 + 2) % ABILITA_BOT) === 0 ? Infinity : 0);
     } else this.eventoFisso(ev);
+  }
+
+  /**
+   * Un imprevisto di abilità nella città (la rivolta, l'alluvione), finito il tempo o presi tutti i bersagli: ognuno preso
+   * riduce il danno (ne resta almeno ABILITA_MIN); con nessuno, l'imprevisto di sempre.
+   */
+  esitoAbilita(riusciti: number): void {
+    const ph = this.state.phase;
+    if (ph.kind !== 'evento' || !ph.abilita || !ph.awaitingChoice) throw new Error('nessun imprevisto da affrontare nella città');
+    this.abilitaRidotta(EVENTS.find(e => e.id === ph.eventId)!, ph.abilita, riusciti);
+  }
+
+  private abilitaRidotta(ev: RandomEvent, k: Abilita, riusciti: number): void {
+    const n = Math.max(0, Math.min(ABILITA[k].n, Math.floor(riusciti)));
+    this.eventoFisso(ev, dannoAbilita(k, n));
+    const out = this.state.phase.kind === 'evento' ? this.state.phase.outcome : undefined;
+    if (out) out.riusciti = n;
   }
 
   /**
@@ -1175,8 +1197,8 @@ export class Game {
   }
 
   /** Un imprevisto senza scelta: l'effetto è immediato. */
-  private eventoFisso(ev: RandomEvent): void {
-    const outcome = applyFixedEvent(this.player, ev);
+  private eventoFisso(ev: RandomEvent, fattore = 1): void {
+    const outcome = applyFixedEvent(this.player, ev, fattore);
     if (ev.id === PESTE && haLazzaretto(this.player)) outcome.lazzaretto = true;
     if (ev.id === RIOT_EVENT) this.pericolo(this.state.current, 'rivolta', RISCHIO_RIVOLTA);
     this.rules?.onEvent?.(this, ev.id, outcome);
@@ -1303,7 +1325,7 @@ export class Game {
   /** Pugna o riscatto; `campo`: la pugna combattuta sul campo (battaglie animate, i briganti) al posto dei dadi. */
   chooseEvent(choice: 'pugna' | 'riscatto', campo?: PugnaCombattuta): void {
     const ph = this.state.phase;
-    if (ph.kind !== 'evento' || !ph.awaitingChoice || ph.faction) throw new Error('nessuna scelta in sospeso');
+    if (ph.kind !== 'evento' || !ph.awaitingChoice || ph.faction || ph.caccia || ph.abilita) throw new Error('nessuna scelta in sospeso');
     const outcome = resolveChoice(this.player, choice, this.rng, this.state.options, choice === 'pugna' ? campo : undefined);
     this.sync();
     if (choice === 'pugna' && campo?.soldati) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), Math.round(campo.soldati)));

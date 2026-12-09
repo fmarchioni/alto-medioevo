@@ -8,6 +8,7 @@
  */
 import { pesteCitta } from '../../domain/borghi';
 import { fireTarget, hasEffetto, INCENDIO_FOCOLAI } from '../../domain/fatti';
+import { ABILITA, type Abilita } from '../../domain/events';
 import type { FactionId } from '../../domain/fazioni';
 import type { EventOutcome, GameState } from '../../domain/types';
 import { ID as SPADE, type SpadeState } from '../../expansions/spade-castelli/rules';
@@ -48,6 +49,8 @@ export interface Gruppo {
   scia?: boolean;
   /** l'omino da prendere con un clic prima che arrivi (il ciambellano in fuga): la città avvisa chi aspetta (cacciaPreda) */
   preda?: boolean;
+  /** gli omini da prendere con un clic, entro Scena.secondi (i capipopolo della rivolta): la città conta quanti (abilitaCitta) */
+  bersaglio?: boolean;
   /** secondi prima di muoversi */
   attesa?: number;
   /** secondi per arrivare: si parte lungo la strada, a quella distanza dalla meta (la preda che deve uscire in fretta) */
@@ -60,7 +63,7 @@ export interface Fuoco {
   n: number;
   /** i focolai si spargono: metà sull'edificio (2×2), gli altri sulle case più vicine */
   sparsi?: boolean;
-  /** si spengono con un clic, entro INCENDIO_SECONDI (l'incendio con la città: incendioFocolai) */
+  /** si spengono con un clic, entro INCENDIO_SECONDI (l'incendio con la città: abilitaCitta) */
   spegnibili?: boolean;
 }
 
@@ -76,6 +79,13 @@ export interface Scena {
   polvere?: Luogo;
   tinta?: 'peste' | 'notte';
   alluvione?: boolean;
+  /** le falle dell'argine da chiudere con un clic, entro `secondi` (l'alluvione con la città) */
+  falle?: number;
+  /**
+   * Con bersagli da cliccare (focolai spegnibili, falle, omini bersaglio): i secondi concessi, poi la città dice quanti se ne
+   * sono presi (abilitaCitta). Assente: INCENDIO_SECONDI.
+   */
+  secondi?: number;
   /** vele sul fiume */
   barca?: boolean;
   /** croci al camposanto */
@@ -222,6 +232,30 @@ function incendio(st: GameState, i: number, fase: 'fiamme' | 'acceso' | 'domato'
   return { folla: 0.5, fuochi: [{ dove, n: INCENDIO_FOCOLAI, sparsi: true, ...(fase === 'fiamme' ? { spegnibili: true } : {}) }] };
 }
 
+/**
+ * Gli imprevisti di abilità (events.ts ABILITA, Game.esitoAbilita). La rivolta: fra i contadini con le torce che corrono al
+ * granaio, i capipopolo incappucciati, da prendere con un clic prima che arrivino; presi tutti, i soldati li portano al palazzo
+ * e la folla si sbanda; se no il granaio brucia, tanto meno quanti più capi si sono presi. L'alluvione: il fiume sale e
+ * l'argine cede in più punti; ogni falla chiusa con un clic toglie la sua parte del danno.
+ */
+function abilita(k: Abilita, riusciti?: number): Copione {
+  const { n, secondi } = ABILITA[k];
+  if (k === 'rivolta') {
+    if (riusciti === undefined) return {
+      folla: 0.5, secondi,
+      gruppi: [
+        g('contadino', 4, 'case', 'granaio', 1.6, 'arriva', { torce: true, durata: secondi + 0.6 }),
+        g('contadina', 3, 'case', 'granaio', 1.6, 'arriva', { torce: true, durata: secondi + 1 }),
+        g('brigante', n, 'case', 'granaio', 1.6, 'arriva', { torce: true, bersaglio: true, durata: secondi }),
+      ],
+    };
+    if (riusciti >= n) return { folla: 0.6, gruppi: [g('soldato', 2, 'granaio', 'palazzo', 1.1, 'arriva'), g('brigante', n, 'granaio', 'palazzo', 1.1, 'arriva', { attesa: 0.4 })] };
+    return { ...EVENTI[9], fuochi: [{ dove: 'granaio', n: Math.max(1, 3 - riusciti) }] };
+  }
+  if (riusciti === undefined) return { alluvione: true, folla: 0.6, falle: n, secondi };
+  return riusciti >= n ? { folla: 0.7, polvere: 'riva' } : EVENTI[5];
+}
+
 /** Secondi che ha chi gioca per cliccare il ciambellano prima che passi la porta. */
 export const CACCIA_SECONDI = 2;
 
@@ -307,7 +341,7 @@ function conEsito(c: Copione, esito: NonNullable<ReturnType<typeof esitoOf>>): C
  * resta solo se resta anche qualcuno.
  */
 function strascico(c: Copione): Copione | null {
-  const gruppi = (c.gruppi ?? []).filter(x => x.mode === 'fermo' || (x.mode === 'arriva' && x.torce)).map(x => ({ ...x, mode: 'fermo' as Mode, attesa: 0 }));
+  const gruppi = (c.gruppi ?? []).filter(x => x.mode === 'fermo' || (x.mode === 'arriva' && x.torce)).map(({ bersaglio: _, ...x }) => ({ ...x, mode: 'fermo' as Mode, attesa: 0 }));
   const s: Copione = {
     ...(gruppi.length ? { gruppi } : {}), ...(c.fuochi?.length ? { fuochi: c.fuochi } : {}), ...(c.folla !== undefined ? { folla: c.folla } : {}),
     ...(c.tinta === 'peste' ? { tinta: 'peste' as const } : {}), ...(c.alluvione ? { alluvione: true } : {}), ...(c.croci ? { croci: true } : {}),
@@ -353,10 +387,12 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
     if (ph.kind === 'evento') {
       // il ciambellano con la città: prima fugge fra la gente (da prendere con un clic), poi è preso o è fuggito
       const caccia = ph.eventId === 8 && (ph.caccia || ph.outcome?.preso !== undefined);
-      const base = caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : EVENTI[ph.eventId] ?? {};
+      // la rivolta e l'alluvione con la città: prima i bersagli da cliccare, poi l'esito secondo quanti se ne sono presi
+      const k = ph.abilita ?? (ph.outcome?.riusciti !== undefined ? (ph.eventId === ABILITA.rivolta.evento ? 'rivolta' : ph.eventId === ABILITA.alluvione.evento ? 'alluvione' : null) : null);
+      const base = k ? abilita(k, ph.awaitingChoice ? undefined : ph.outcome?.riusciti) : caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : EVENTI[ph.eventId] ?? {};
       const esito = base.nemici && !ph.awaitingChoice ? esitoOf(ph.outcome) : null;
       c = esito ? conEsito(base, esito) : base;
-      tag = `${ph.eventId}:${ph.faction ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;
+      tag = k ? `${ph.eventId}:abilita-${ph.awaitingChoice ? 'prima' : ph.outcome?.riusciti}` : `${ph.eventId}:${ph.faction ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;
       ricorda('evento');
     } else if (ph.kind === 'fatto') {
       // l'incendio con la città: i focolai da spegnere; poi brucia (nessuno spento) o è domato
@@ -438,6 +474,7 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
     vita, gruppi: c.gruppi ?? [], fuochi: c.fuochi ?? [],
     ...(c.monete ? { monete: c.monete } : {}), ...(c.polvere ? { polvere: c.polvere } : {}), ...(c.tinta ? { tinta: c.tinta } : {}),
     ...(c.alluvione ? { alluvione: true } : {}), ...(c.barca ? { barca: true } : {}), ...(c.croci ? { croci: true } : {}), ...(c.festa ? { festa: true } : {}),
+    ...(c.falle ? { falle: c.falle } : {}), ...(c.secondi ? { secondi: c.secondi } : {}),
     ...(!quiet && i === st.current && ph.kind === 'investimenti' ? { cantiere: true } : {}),
   };
 }

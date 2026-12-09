@@ -10,7 +10,7 @@ import { aiutoScelto, battagliaBriganti, battagliaCovo, battagliaFazione, battag
 import { fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
-import { BRIGANTI, EVENTS } from '../domain/events';
+import { ABILITA, ABILITA_MIN, abilitaDi, BRIGANTI, dannoAbilita, EVENTS } from '../domain/events';
 import { costoDi, type InvestmentKind } from '../domain/investments';
 import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, wealthIndex } from '../domain/rank';
 import { C64Rnd, Mulberry32, ORIGINAL_SEED, type Rng } from '../domain/rng';
@@ -33,7 +33,7 @@ import type { Expansion, ExtCard, ExtUi, YearScene } from '../expansions/types';
 import { dialogoPesteHtml, renderReplica, replicaPeste } from './dialoghi';
 import type { SceltaPeste } from '../domain/dialoghi';
 import { DEED_MS, makeDeed, renderDeed, type Deed } from './deed';
-import { renderConfirm, renderDecision, renderNotice, type DebtConfirm, type Notice } from './notice';
+import { renderConfirm, renderDecision, renderNotice, type AvvisoFine, type DebtConfirm, type Notice } from './notice';
 import { seizedNotice } from './pignoramenti';
 import { hiredLine, renderSensaleOffer, sensaleBadges } from './sensale';
 import { hasSensale, hireSensale, sensaleConsiglio, sensaleCost, sensaleNow } from '../domain/sensale';
@@ -47,7 +47,7 @@ import { buildInterlude, renderInterlude, snapshot, type Interlude, type YearSna
 import { impreseAside, renderImpresa } from './imprese';
 import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
 import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vista } from './theme';
-import { cacciaPreda, incendioFocolai, INCENDIO_SECONDI, cityExtra, cityModel, sceneOf, showCity } from './citta';
+import { abilitaCitta, cacciaPreda, INCENDIO_SECONDI, cityExtra, cityModel, sceneOf, showCity } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
 import { ANSELMO, honorific } from './advisor';
 import { consiglioAnnuale } from './consiglio';
@@ -129,8 +129,8 @@ interface UiState {
   deedCount: number;
   /** pergamena da chiudere (arruolamento, catapulte): finché è aperta il resto della pagina non risponde */
   notice: Notice | null;
-  /** spesa che manda il tesoro in debito, in attesa di conferma */
-  confirm: DebtConfirm | null;
+  /** spesa che manda il tesoro in debito, o il consigliere che ferma il Fine anno: in attesa di conferma */
+  confirm: DebtConfirm | AvvisoFine | null;
   /** turno per cui si è già cercato un pignoramento da annunciare */
   seizedKey?: string;
   /** turno già annunciato con lo stemma ("È il turno di…") */
@@ -525,9 +525,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         presa: () => { if (fuga()) act(() => g.inseguiCiambellano(true)); },
         fuggita: () => { if (fuga()) act(() => g.inseguiCiambellano(false)); },
       } : null);
-      // l'incendio: i focolai si spengono con un clic; finito il tempo, quelli spenti riducono il danno
+      // l'incendio, la rivolta, l'alluvione: i bersagli si prendono con un clic; finito il tempo, quelli presi riducono il danno
       const fiamme = () => g.state.phase.kind === 'fatto' && !!g.state.phase.fiamme && g.state.phase.awaitingChoice;
-      incendioFocolai(slot && !ui.realmReview && fiamme() ? { finito: n => { if (fiamme()) act(() => g.spegniIncendio(n)); } } : null);
+      const prova = () => g.state.phase.kind === 'evento' && !!g.state.phase.abilita && g.state.phase.awaitingChoice;
+      abilitaCitta(slot && !ui.realmReview && fiamme() ? { finito: n => { if (fiamme()) act(() => g.spegniIncendio(n)); } }
+        : slot && !ui.realmReview && prova() ? { finito: n => { if (prova()) act(() => g.esitoAbilita(n)); } } : null);
     }
     // l'imprevisto sta tutto in vista: la vignetta si adatta all'altezza della finestra
     fitComic(root);
@@ -1030,6 +1032,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'afterEvent': return act(() => g!.continueAfterEvent());
       case 'lasciaCiambellano': return act(() => g!.inseguiCiambellano(false));
       case 'lasciaBruciare': return act(() => g!.spegniIncendio(0));
+      case 'lasciaAbilita': return act(() => g!.esitoAbilita(0));
       case 'battaglie': {
         const ph = g!.state.phase;
         if (ph.kind !== 'battaglie' || ui.inBattaglia) return;
@@ -1132,6 +1135,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         return render();
       case 'karta': return act(() => g!.viewRealm());
       case 'next': {
+        // il consigliere di corte ricorda che cosa si lascia indietro chiudendo l'anno (es. la fiera di guerra)
+        if (!confirmed && g!.state.phase.kind === 'investimenti' && !g!.player.bot) {
+          const grado = consigliereDi(g!), detto = grado ? findExpansion(g!.state.expansion)?.view.fineAnno?.(g!) ?? null : null;
+          if (grado && detto) {
+            ui.confirm = { avviso: speechBox(CONSIGLIERE_SPEAKERS[grado], `${honorific(g!.player)}, ${detto}`), run: () => handle({ act: 'next' }, num, true) };
+            return render();
+          }
+        }
         const idx = g!.state.current, year = g!.year;
         g!.nextYear();
         // il reame del signore a fine anno (dopo usura, titoli e tributi), prima di passare oltre: con un consigliere al servizio
@@ -1271,7 +1282,7 @@ function renderSetup(ui: UiState): string {
         <option value="molto" ${ui.setup.sorte === 'molto' ? 'selected' : ''}>molto (un fatto ogni due anni)</option>
       </select></label>
       <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
-      <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto in battaglia <small>(il consigliere di guerra suggerisce gli ordini sul campo)</small></label>
+      <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto battaglie <small>(sul campo lampeggiano il reparto e l'ordine che consiglia il consigliere di guerra)</small></label>
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}
@@ -1500,6 +1511,24 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         const t = { ...comic.event!, sound: 'PRENDILO!', line: 'Fermatelo!', caption: `Il ciambellano sta scappando verso la porta nord con <b>${fmt(Math.min(950, g.luckCap()))} scudi</b> del tesoro! <b>Cliccatelo nella città</b> prima che esca dalle mura.` };
         body = docked(renderEventComic(ev.id, ev.title, t), moderna ? '' : '<p class="big">Senza la città non lo si può inseguire.</p>',
           moderna ? '' : '<div class="btns"><button data-act="lasciaCiambellano" class="ghost">Prosegui</button></div>');
+      } else if (ph.abilita && ph.awaitingChoice) {
+        // la rivolta e l'alluvione nella città: la vignetta dice che cosa cliccare, i bersagli sono sulla mappa
+        const { n, secondi } = ABILITA[ph.abilita];
+        const t = ph.abilita === 'rivolta'
+          ? { ...comic.event!, sound: 'ALLE ARMI!', line: 'Prendete i capi!', caption: `Il popolo corre ai granai con le torce! Fra i rivoltosi ci sono <b>${n} capipopolo incappucciati</b>: <b>cliccateli nella città</b> entro ${secondi} secondi. Ognuno preso riduce il danno.` }
+          : { ...comic.event!, sound: "L'ARGINE!", line: 'I sacchi, presto!', caption: `Il fiume sale e l'argine cede in <b>${n} punti</b>! <b>Cliccate le falle sulla riva</b> entro ${secondi} secondi per chiuderle coi sacchi: ognuna chiusa salva dei villici.` };
+        body = docked(renderEventComic(ev.id, ev.title, t), moderna ? '' : '<p class="big">Senza la città non lo si può fermare.</p>',
+          moderna ? '' : '<div class="btns"><button data-act="lasciaAbilita" class="ghost">Prosegui</button></div>');
+      } else if (out?.riusciti !== undefined && abilitaDi(ev.id)) {
+        // l'esito: quanti bersagli si sono presi, e quanta parte del danno resta
+        const k = abilitaDi(ev.id)!, { n } = ABILITA[k], r = out.riusciti, resta = Math.round(dannoAbilita(k, r) * 100);
+        const tutti = r >= n, nessuno = r === 0;
+        const t = k === 'rivolta'
+          ? { ...comic.event!, sound: tutti ? 'PRESI!' : nessuno ? 'AHIMÈ!' : 'ALMENO QUESTI!', line: tutti ? 'Senza capi, si sbandano!' : comic.event!.line,
+              caption: nessuno ? 'I capipopolo sono arrivati ai granai: la rivolta fa il suo corso.' : `Presi ${r} capipopolo su ${n}${tutti ? ': i soldati li portano al palazzo e la folla si sbanda' : ''}. Il danno della rivolta è ridotto ${resta === Math.round(ABILITA_MIN * 100) ? 'al minimo, ' : ''}al ${resta}%.` }
+          : { ...comic.event!, sound: tutti ? 'TENUTO!' : nessuno ? 'AHIMÈ!' : 'ALMENO QUESTE!', line: tutti ? "L'argine tiene!" : comic.event!.line,
+              caption: nessuno ? "Nessuna falla chiusa: il fiume rompe gli argini e annega parte dei villici." : `Chiuse ${r} falle su ${n}${tutti ? ": l'argine tiene quasi tutto" : ''}. Il fiume annega meno villici: il danno è ridotto al ${resta}%.` };
+        body = docked(renderEventComic(ev.id, ev.title, t), effectBadges(out), proceed);
       } else if (out?.preso === false) {
         const t = { ...comic.event!, sound: 'AL LADRO!', line: 'Addio, signoria!', caption: `Troppo tardi: il ciambellano è passato dalla porta e se n'è andato con <b>${fmt(-out.scudi)} scudi</b> del tesoro.` };
         body = docked(renderEventComic(ev.id, ev.title, t), effectBadges(out), proceed);
@@ -1583,9 +1612,9 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
     ${moderna ? '' : `<button data-act="theme" class="ghost">Stile: ${theme === 'c64' ? 'C64' : 'pergamena'}</button>`}
     <button data-act="new" class="ghost">Nuova partita</button>`;
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
-    // le schermate larghe (rendite, imprevisti, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna
-    // il ciambellano in fuga no: si cerca nella città, e la sua vignetta resta nella colonna accanto
-    casataOpen || ph.kind === 'rendite' || (ph.kind === 'evento' && !ph.caccia && ph.outcome?.preso === undefined) || (ph.kind === 'fatto' && !ph.fiamme && ph.outcome?.danno === undefined) || ph.kind === 'impresa' || ph.kind === 'successione'
+    // le schermate larghe (rendite, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna.
+    // Gli imprevisti e i fatti del reame no: la città li recita (src/ui/citta/scene.ts), e la loro vignetta sta nella colonna accanto
+    casataOpen || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
       || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (trade.mode === 'borghi' || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
     casataOpen);
   return `

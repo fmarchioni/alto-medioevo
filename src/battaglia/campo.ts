@@ -37,7 +37,7 @@ export interface Config {
   fuoco?: boolean;
   /** riga in cima alla finestra di fine, prima del resoconto (chi contro chi) */
   titolo?: string;
-  /** il consigliere di guerra in alto a sinistra (consigliere.ts): l'opzione "Aiuto in battaglia"; nelle prove ?aiuto=0 lo spegne */
+  /** il consigliere di guerra in alto a sinistra (consigliere.ts): l'opzione "Aiuto battaglie", che fa anche lampeggiare nella pulsantiera i comandi consigliati; nelle prove ?aiuto=0 lo spegne */
   aiuto?: boolean;
   /** le pagine di prova: i parametri dell'indirizzo (pannello degli eserciti, Riprova, auto, zoom, cx, cy, provaaudio) */
   prova?: URLSearchParams;
@@ -65,7 +65,7 @@ const DIFENDO = cfg.ruolo === 'difesa';
 const CAMPALE = !!cfg.setup.campale;
 preparaGrafica(cfg.tinte);
 const root = Object.assign(document.createElement('div'), { className: 'campo-battaglia' });
-root.innerHTML = '<canvas class="b-campo"></canvas><div class="b-alto legno"></div><div class="b-avviso"></div><div class="b-sinistra"><div class="b-eserciti legno"></div><button class="b-consigliere" data-c="consiglio" hidden></button></div><div class="b-vignetta" hidden></div><div class="b-basso legno"></div><div class="b-fine" hidden></div>';
+root.innerHTML = '<canvas class="b-campo"></canvas><div class="b-alto legno"></div><div class="b-avviso"></div><div class="b-sinistra"><div class="b-eserciti legno"></div><div class="b-consigliere" hidden></div></div><div class="b-vignetta" hidden></div><div class="b-basso legno"></div><div class="b-fine" hidden></div>';
 dove.appendChild(root);
 const $ = (id: string) => root.querySelector<HTMLElement>(`.b-${id}`)!;
 const canvas = $('campo') as HTMLCanvasElement, ctx = canvas.getContext('2d')!;
@@ -661,13 +661,40 @@ function sceltaResa(): string {
 const AIUTO = cfg.prova ? q.get('aiuto') !== '0' : cfg.aiuto ?? true;
 let consigliato: Consiglio | null = null, memoria: Memoria = {};
 
-/** Il riquadro del consigliere: la battuta e il perché; cliccandolo (o con Invio) si esegue il consiglio. */
+/**
+ * Il riquadro del consigliere: la battuta e il perché. Il consiglio non si esegue da sé: nella pulsantiera lampeggiano il
+ * reparto e l'ordine da dare (lampeggia()), e chi gioca li clicca.
+ */
 function consigliere(): void {
   const el = $('consigliere');
   // con la vignetta aperta si sceglie lì: il consigliere tace
   consigliato = AIUTO && $('vignetta').hidden ? consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria) : null;
   el.hidden = !consigliato;
-  if (consigliato) scrivi(el, `<span class="chi">Il consigliere di guerra</span><q>${consigliato.testo}</q><small>${consigliato.perche}</small><span class="fallo">Invio: fallo</span>`);
+  if (consigliato) scrivi(el, `<span class="chi">Il consigliere di guerra</span><q>${consigliato.testo}</q><small>${consigliato.perche}</small>`);
+}
+
+/** I comandi della pulsantiera da far lampeggiare per il consiglio: l'ordine e il reparto che lo dà (se non è già scelto). */
+function daLampeggiare(k: Consiglio | null): Set<string> {
+  const out = new Set<string>();
+  if (!k) return out;
+  const cs = k.c === 'attacco-cavalleria' ? ['attacco', 'cavalleria'] : [k.c];
+  for (const c of cs) {
+    out.add(c);
+    if (DIFENDO) continue;
+    const r = REPARTI.find(x => ORDINI[x].some(o => o.c === c));
+    if (r && reparto !== r) out.add(`reparto-${r}`);
+  }
+  return out;
+}
+
+/** Accende il lampeggio sui bottoni del consiglio, a tempo con l'orologio: rifatta la pulsantiera, il ritmo non salta. */
+function lampeggia(): void {
+  const via = daLampeggiare(consigliato);
+  for (const b of $('basso').querySelectorAll<HTMLButtonElement>('button[data-c]')) {
+    const si = via.has(b.dataset.c!) && !b.disabled;
+    if (si && !b.classList.contains('lampo')) b.style.animationDelay = `-${(performance.now() % 900) / 1000}s`;
+    b.classList.toggle('lampo', si);
+  }
 }
 
 function pannelli(): void {
@@ -679,6 +706,7 @@ function pannelli(): void {
   if (DIFENDO) scrivi($('basso'), comandiDifesa());
   else if (a.resa) scrivi($('basso'), sceltaResa());
   else scrivi($('basso'), comandiAssalto(inizio));
+  lampeggia();
   if (a.resa) scrivi($('avviso'), DIFENDO ? `Hai chiesto la resa: la battaglia si ferma, e il nemico decide.${FAZ?.condizioni ? ` ${testoResa(FAZ.condizioni(a), 'gli assalitori')}` : ''}` : 'Il signore della città chiede la resa! La battaglia si ferma finché non rispondi.');
   else scrivi($('avviso'), avviso || (a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : '' : ''));
 }
@@ -794,10 +822,6 @@ function comando(c: string): void {
       scade = clock + 5;
     }
   }
-  else if (c === 'consiglio') {
-    const k = consigliato;
-    if (k && k.c !== 'consiglio') comando(k.c);
-  }
   else if (c === 'rivincita') ricomincia();
   else if (c === 'chiudi' && a.fine) chiudi();
 }
@@ -892,10 +916,6 @@ ascolta(window, 'keydown', ev => {
     if (o) comando(o.c);
   }
   else if (e.key === 'm' || e.key === 'M') suoni.alterna();
-  else if (e.key === 'Enter' && consigliato) {
-    e.preventDefault();
-    comando('consiglio');
-  }
   else if (e.key === ' ') {
     e.preventDefault();
     comando('via');

@@ -318,7 +318,8 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true }
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
+    /** un imprevisto di abilità con la città (events.ts ABILITA): si aspettano i clic sui bersagli (Game.esitoAbilita) */ abilita?: import('./events').Abilita }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
   | { kind: 'investimenti' }
@@ -411,6 +412,8 @@ export interface EventOutcome {
   resa?: import('./fazioni').Resa;
   /** il ciambellano infedele: preso (true) o fuggito col tesoro (false); assente senza inseguimento */
   preso?: boolean;
+  /** un imprevisto di abilità (events.ts ABILITA): quanti bersagli si sono presi nella città, su ABILITA[k].n */
+  riusciti?: number;
 }
 
 export interface GameState {

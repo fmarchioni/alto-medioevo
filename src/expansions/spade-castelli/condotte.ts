@@ -157,6 +157,18 @@ export function condotteVisibili(g: Game, st: CondotteState, i: number): Offerta
 /** La condotta `id` già presa quest'anno dal signore. */
 export const presa = (st: CondotteState, i: number, id: number) => ingaggiOf(st, i).some(x => x.o.id === id);
 
+/**
+ * Il signore di turno chiude i dispendimenti senza aver mandato soldati alla fiera di guerra: il bando è aperto, potrebbe
+ * prendere una condotta (ha almeno CONDOTTA_MIN soldati nel fortino) e quest'anno non ne ha presa nessuna. Per l'avviso del
+ * consigliere al "Fine anno".
+ */
+export function condotteMancate(g: Game, st: CondotteState & { soldati: number[] }): boolean {
+  const me = g.state.current;
+  if (condotteBlock(g, st) || !condotteVisibili(g, st, me).length) return false;
+  if (st.soldati[me] < CONDOTTA_MIN) return false;
+  return !ingaggiOf(st, me).some(x => x.q === g.state.q);
+}
+
 /** Che cosa impedisce al signore di turno di prendere condotte (null: niente). */
 export function condotteBlock(g: Game, st: CondotteState): string | null {
   if (!g.state.options.condotte) return 'le condotte non sono in uso in questa partita';

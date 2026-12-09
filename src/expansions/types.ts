@@ -82,6 +82,11 @@ export interface ExpansionView {
   eventPanel?(g: Game): string | null;
   /** avviso a comparsa all'arrivo nei dispendimenti (una volta per turno), es. merce da spedire; null: nessuno */
   reminder?(g: Game): { title: string; body: string } | null;
+  /**
+   * Al "Fine anno" dei dispendimenti: che cosa il consigliere di corte (se c'è) fa notare prima di chiudere l'anno, es. la
+   * fiera di guerra a cui non si è partecipato; null: niente. Il testo è la sua battuta, senza saluto.
+   */
+  fineAnno?(g: Game): string | null;
   /** carta del mazzo dell'espansione appena pescata: dove va e come si gioca (assente: testo generico) */
   cardNote?(g: Game, eventId: number): string;
   /** schermata dell'arresto deciso dall'espansione all'inizio del turno (HTML, senza pulsante) */

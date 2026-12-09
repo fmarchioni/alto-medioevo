@@ -319,6 +319,9 @@ function event(c: Ctx, level: BotLevel): void {
   if (ph.awaitingChoice && ph.caccia) {
     // un signore umano lasciato ai bot (la partita da sola): il ciambellano scappa
     g.inseguiCiambellano(false);
+  } else if (ph.awaitingChoice && ph.abilita) {
+    // ...e la rivolta o l'alluvione fanno il loro danno pieno
+    g.esitoAbilita(0);
   } else if (ph.awaitingChoice && ph.faction) {
     const option = factionChoice(c, level, ph.faction);
     g.chooseFaction(option);

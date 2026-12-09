@@ -125,12 +125,15 @@ export function riotLosses(umore: number): { grano: number; servi: number; scudi
   return { grano: 0.25 + 0.25 * s, servi: 0.05 + 0.07 * s, scudi: 0.03 + 0.05 * s };
 }
 
-/** La rivolta: il popolo saccheggia i granai, alcuni muoiono negli scontri, una parte del tesoro sparisce. */
-export function applyRiot(p: Player): EventOutcome {
+/**
+ * La rivolta: il popolo saccheggia i granai, alcuni muoiono negli scontri, una parte del tesoro sparisce. `fattore`: la parte
+ * del danno che resta (presi i capipopolo nella città, events.ts dannoAbilita).
+ */
+export function applyRiot(p: Player, fattore = 1): EventOutcome {
   const q = riotLosses(umoreOf(p));
-  const grano = INT(p.grano * q.grano);
-  const servi = INT(p.servi * q.servi);
-  const scudi = p.scudi > 0 ? INT(p.scudi * q.scudi) : 0;
+  const grano = INT(p.grano * q.grano * fattore);
+  const servi = INT(p.servi * q.servi * fattore);
+  const scudi = p.scudi > 0 ? INT(p.scudi * q.scudi * fattore) : 0;
   p.grano -= grano;
   p.servi -= servi;
   p.scudi -= scudi;

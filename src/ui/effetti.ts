@@ -41,6 +41,8 @@ export function effettoDi(g: Game): { suono: Suono; key: string } | null {
       }
       // il ciambellano in fuga per la città: il campanello d'allarme, perché lo si cerchi subito
       if (ph.caccia && ph.awaitingChoice) return { suono: 'allarme', key: `${base}-${ph.eventId}-caccia` };
+      // la rivolta o l'alluvione da fermare nella città: anche loro col campanello; dopo, l'effetto di sempre
+      if (ph.abilita && ph.awaitingChoice) return { suono: 'allarme', key: `${base}-${ph.eventId}-abilita` };
       if (ph.eventId === 7 && !ph.awaitingChoice) return ph.outcome?.win !== undefined ? { suono: 'spade', key: `${base}-7-esito` } : null;
       const s = EVENTO[ph.eventId];
       return s ? { suono: s, key: `${base}-${ph.eventId}${ph.awaitingChoice ? '-prima' : ''}` } : null;

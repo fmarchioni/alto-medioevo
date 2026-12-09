@@ -89,6 +89,7 @@ export const view: ExpansionView = {
     const r = primo(g, x => x.reminder?.(g));
     return r ? { title: r[1].title, body: prefissa(r[1].body, r[0]) } : null;
   },
+  fineAnno: g => primo(g, x => x.fineAnno?.(g))?.[1] ?? null,
   cardNote(g, id) {
     if (id === RANCORE_EVENT) return superiore.cartaNota(g);
     const s = SUB_DI[vocazioneDi(g)];

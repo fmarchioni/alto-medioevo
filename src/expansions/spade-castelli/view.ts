@@ -36,6 +36,7 @@ import {
 import { mercsOf, TRADITORE_MURA } from './carte';
 import { cardChronicle, cardsAside } from './carte-view';
 import { condottaDispatchItem, condottePanel, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
+import { condotteMancate, nextCondotte } from './condotte';
 import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
 import { answerProtection, askProtection, cancelProtection, playProtectionCard, revenge } from './rules';
 import { protezioneDi, quotaSuggerita, PROTEZIONE_SOLDATI } from './protezione';
@@ -955,6 +956,13 @@ export const view: ExpansionView = {
 
   alert(g, where) {
     return alertBox(g, towerAlerts(g, g.state.current, where));
+  },
+
+  // la fiera di guerra (le condotte): chi chiude l'anno senza mandarvi soldati se lo sente dire dal consigliere
+  fineAnno(g) {
+    const st = ss(g);
+    if (!condotteMancate(g, st)) return null;
+    return `quest'anno le potenze cercano soldati, e voi non ne avete mandato nessuno alla fiera di guerra. Nel fortino ne avete ${n(st.soldati[g.state.current])}: una condotta porta paga e, soprattutto, il favore di una potenza. Chiuso l'anno, la prossima occasione sarà nel ${900 + nextCondotte(g.state.q + 1)}. Le condotte si prendono dal menu Guerra.`;
   },
 
   yearEndScenes(state, year) {

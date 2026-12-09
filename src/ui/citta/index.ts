@@ -41,11 +41,14 @@ let city: City | null = null;
  */
 export interface Caccia { presa(): void; fuggita(): void }
 let caccia: Caccia | null = null;
-/** Chi aspetta i focolai da spegnere (Fuoco.spegnibili, l'incendio): `finito` con quanti se ne sono spenti, a tempo scaduto o tutti spenti. */
-export interface Incendio { finito(spenti: number): void }
-let incendioAttivo: Incendio | null = null;
-export function incendioFocolai(c: Incendio | null): void {
-  incendioAttivo = c;
+/**
+ * Chi aspetta i bersagli da cliccare nella città: i focolai dell'incendio (Fuoco.spegnibili), le falle dell'argine (Scena.falle),
+ * i capipopolo della rivolta (Gruppo.bersaglio). `finito` con quanti se ne sono presi, a tempo scaduto (Scena.secondi) o presi tutti.
+ */
+export interface Abilita { finito(presi: number): void }
+let abilitaAttiva: Abilita | null = null;
+export function abilitaCitta(c: Abilita | null): void {
+  abilitaAttiva = c;
 }
 export function cacciaPreda(c: Caccia | null): void {
   caccia = c;
@@ -156,14 +159,23 @@ function createCity(): City {
   /** È la preda della scena (Gruppo.preda)? */
   const preda = (w: Walker) => w.id.startsWith('scena') && !!scene?.gruppi[Number(w.id.split('-')[1])]?.preda;
 
-  /** I focolai da spegnere con un clic (Fuoco.spegnibili) e se l'incendio ha già avuto il suo esito. */
-  let focolai: { x: number; y: number; fuoco: Emitter; fumo: Emitter; spento: boolean }[] = [];
+  /**
+   * I bersagli da cliccare: i focolai (Fuoco.spegnibili) e le falle dell'argine (Scena.falle), ognuno coi suoi effetti, e gli
+   * omini bersaglio (Gruppo.bersaglio, presi: `presi`); e se la prova ha già avuto il suo esito.
+   */
+  let focolai: { tipo: 'fuoco' | 'falla'; x: number; y: number; effetti: Emitter[]; spento: boolean }[] = [];
+  const presi = new Set<Walker>();
+  /** È un omino bersaglio della scena (Gruppo.bersaglio)? */
+  const bersaglio = (w: Walker) => w.id.startsWith('scena') && !!scene?.gruppi[Number(w.id.split('-')[1])]?.bersaglio;
+  /** Dove si sono disegnati gli omini bersaglio nell'ultimo fotogramma: il clic li cerca lì */
+  let bersagliVisti: { w: Walker; x: number; y: number; wd: number; ht: number }[] = [];
   let fuocoChiuso = false;
+  const quantiBersagli = () => focolai.length + cast.filter(bersaglio).length;
   const chiudiFuoco = () => {
-    if (fuocoChiuso || !focolai.length) return;
+    if (fuocoChiuso || !quantiBersagli()) return;
     fuocoChiuso = true;
-    const n = focolai.filter(x => x.spento).length;
-    setTimeout(() => incendioAttivo?.finito(n), 0);
+    const n = focolai.filter(x => x.spento).length + presi.size;
+    setTimeout(() => abilitaAttiva?.finito(n), 0);
   };
   /**
    * Dove sta il focolaio k di n sparsi: la prima metà sull'edificio (ai quattro canti di un lotto 2×2), gli altri sulle case più
@@ -216,13 +228,14 @@ function createCity(): City {
     // la preda senza una strada (non dovrebbe succedere): è come se fosse fuggita
     if (scene.gruppi.some(gr => gr.preda) && !cast.some(preda)) setTimeout(() => caccia?.fuggita(), 0);
     focolai = [];
+    presi.clear();
     fuocoChiuso = false;
     for (const f of scene.fuochi) for (let k = 0; k < f.n; k++) {
       if (f.sparsi) {
         const p = puntoFocolaio(m, f.dove, k, f.n);
         const fuoco = effects.add({ kind: 'fuoco', x: p.x, y: p.y - 22, rate: 34, spread: 16, group: 'scena' });
         const fumo = effects.add({ kind: 'fumo', x: p.x, y: p.y - 40, rate: 4, spread: 12, group: 'scena' });
-        if (f.spegnibili) focolai.push({ x: p.x, y: p.y, fuoco, fumo, spento: false });
+        if (f.spegnibili) focolai.push({ tipo: 'fuoco', x: p.x, y: p.y, effetti: [fuoco, fumo], spento: false });
         continue;
       }
       const t = placeOf(m, f.dove, k), big = f.dove === 'granaio' ? 2 : 1, p = center(t[0] + (big - 1) / 2 + (f.dove === 'granaio' ? (k - 1) * 0.5 : 0), t[1] + (big - 1) / 2);
@@ -246,6 +259,24 @@ function createCity(): City {
     if (scene.alluvione) for (let k = 0; k < 6; k++) {
       const p = center(BANK_X - 1, 2 + k * 4);
       effects.add({ kind: 'goccia', x: p.x, y: p.y, rate: 9, spread: 60, group: 'scena' });
+    }
+    // le falle dell'argine: zampilli sulla riva, sparsi sul tratto che si vede (lontano dai bordi); un clic le chiude
+    const inquadra = cam ?? frameNow(), vw = canvas.clientWidth, vh = canvas.clientHeight;
+    const riva = Array.from({ length: 41 }, (_, k) => C - 20 + k).filter(gy => {
+      if (!inquadra) return Math.abs(gy - C) <= 7;
+      const p = toWorld(BANK_X - 0.4, gy), sx = (p.x - inquadra.x) * inquadra.z + vw / 2, sy = (p.y - inquadra.y) * inquadra.z + vh / 2;
+      return sx > 50 && sx < vw - 50 && sy > 60 && sy < vh - 50;
+    });
+    for (let k = 0; k < (scene.falle ?? 0) && riva.length; k++) {
+      const n = scene.falle!, gy = riva[Math.min(riva.length - 1, Math.floor(((k + 0.5) * riva.length) / n))], p = toWorld(BANK_X - 0.4, gy + (hash(m.seed, k, 3, 53) - 0.5) * 0.6);
+      const getto = effects.add({ kind: 'goccia', x: p.x, y: p.y - 6, rate: 75, spread: 14, group: 'scena' });
+      const schiuma = effects.add({ kind: 'polvere', x: p.x, y: p.y - 2, rate: 6, spread: 14, group: 'scena' });
+      focolai.push({ tipo: 'falla', x: p.x, y: p.y, effetti: [getto, schiuma], spento: false });
+    }
+    // una prova senza bersagli (nessuna strada, nessuna riva in vista: non dovrebbe succedere) non resta appesa: nessuno preso
+    if ((scene.secondi || scene.fuochi.some(f => f.spegnibili)) && !quantiBersagli()) {
+      fuocoChiuso = true;
+      setTimeout(() => abilitaAttiva?.finito(0), 0);
     }
   };
 
@@ -640,7 +671,7 @@ function createCity(): City {
     if (still) {
       ambiente.ferma();
       // senza animazioni il tempo non scorre: i focolai non si possono spegnere, e la preda è già fuggita
-      if (focolai.length) chiudiFuoco();
+      if (quantiBersagli()) chiudiFuoco();
       if (cast.some(w => preda(w) && !w.fermato)) {
         for (const w of cast) if (preda(w)) w.fermato = true;
         setTimeout(() => caccia?.fuggita(), 0);
@@ -667,8 +698,8 @@ function createCity(): City {
       }
     }
     cast = cast.filter(w => !w.done);
-    // i focolai: finito il tempo, o spenti tutti, l'incendio ha il suo esito
-    if (focolai.length && !fuocoChiuso && (focolai.every(x => x.spento) || clock - sceneAt >= INCENDIO_SECONDI)) chiudiFuoco();
+    // i bersagli: finito il tempo, o presi tutti, la prova ha il suo esito
+    if (quantiBersagli() && !fuocoChiuso && ((focolai.every(x => x.spento) && cast.filter(bersaglio).every(w => presi.has(w))) || clock - sceneAt >= (scene?.secondi ?? INCENDIO_SECONDI))) chiudiFuoco();
     // i suoni (zitti sotto la battaglia animata, che ha i suoi): la campana se c'è la chiesa, il galoppo se si vede camminare una bestia, i passi secondo la gente in giro
     const vista = cam;
     const siVede = (w: Walker) => {
@@ -682,10 +713,12 @@ function createCity(): City {
       folla: scene?.vita.folla ?? 0.5,
     });
     predaVista = null;
+    bersagliVisti = [];
     for (const w of [...folk, ...cast]) {
       const f = walkerFigure(w, dt);
       if (f) figures.push(f);
       if (f && preda(w) && !w.done && w.alpha > 0.2) predaVista = { w, x: f.x, y: f.y, wd: f.w, ht: f.h };
+      if (f && bersaglio(w) && !presi.has(w) && w.alpha > 0.2) bersagliVisti.push({ w, x: f.x, y: f.y, wd: f.w, ht: f.h });
     }
     waterFigures(model, figures);
     aoeFigures(model, figures);
@@ -750,17 +783,25 @@ function createCity(): City {
     const p = premuto;
     premuto = null;
     const f = cam ?? frameNow();
-    if (!p || !f || (!caccia && !focolai.length) || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
+    if (!p || !f || (!caccia && !quantiBersagli()) || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
     const r = canvas.getBoundingClientRect(), wx = f.x + (e.clientX - r.left - r.width / 2) / f.z, wy = f.y + (e.clientY - r.top - r.height / 2) / f.z;
     const m = 12 / f.z;
-    // un focolaio acceso sotto il clic: si spegne (resta un filo di fumo)
-    const fiamma = fuocoChiuso ? undefined : focolai.find(x => !x.spento && Math.abs(wx - x.x) <= 14 + m && wy >= x.y - 46 - m && wy <= x.y + 8 + m);
+    // un focolaio acceso sotto il clic si spegne (resta un filo di fumo); una falla si chiude (uno sbuffo di terra, i sacchi)
+    const fiamma = fuocoChiuso ? undefined : focolai.find(x => !x.spento && Math.abs(wx - x.x) <= (x.tipo === 'falla' ? 16 : 14) + m && wy >= x.y - (x.tipo === 'falla' ? 30 : 46) - m && wy <= x.y + 8 + m);
     if (fiamma) {
       fiamma.spento = true;
-      effects.remove(fiamma.fuoco);
-      effects.remove(fiamma.fumo);
-      effects.add({ kind: 'fumo', x: fiamma.x, y: fiamma.y - 26, rate: 10, spread: 12, ttl: 1.2, group: 'scena' });
-      if (focolai.every(x => x.spento)) chiudiFuoco();
+      for (const em of fiamma.effetti) effects.remove(em);
+      if (fiamma.tipo === 'falla') effects.add({ kind: 'polvere', x: fiamma.x, y: fiamma.y - 4, rate: 30, spread: 12, ttl: 0.8, group: 'scena' });
+      else effects.add({ kind: 'fumo', x: fiamma.x, y: fiamma.y - 26, rate: 10, spread: 12, ttl: 1.2, group: 'scena' });
+      return;
+    }
+    // un capopopolo sotto il clic: preso, si ferma e getta la torcia
+    const capo = fuocoChiuso ? undefined : bersagliVisti.find(v => !presi.has(v.w) && wx >= v.x - m && wx <= v.x + v.wd + m && wy >= v.y - m && wy <= v.y + v.ht + m);
+    if (capo) {
+      presi.add(capo.w);
+      capo.w.mode = 'fermo';
+      capo.w.torch = false;
+      effects.add({ kind: 'polvere', x: capo.x + capo.wd / 2, y: capo.y + capo.ht, rate: 30, spread: 10, ttl: 0.6, group: 'scena' });
       return;
     }
     const v = predaVista;
@@ -770,6 +811,17 @@ function createCity(): City {
     w.fermato = true;
     caccia.presa();
   });
+  // solo in sviluppo, per le prove nel browser (tools/): dove stanno sullo schermo i bersagli ancora da prendere
+  if (import.meta.env?.DEV && typeof window !== 'undefined') (window as unknown as { __bersagli: () => { x: number; y: number }[] }).__bersagli = () => {
+    const f = cam ?? frameNow(), r = canvas.getBoundingClientRect();
+    if (!f) return [];
+    const su = (wx: number, wy: number) => ({ x: Math.round(r.left + r.width / 2 + (wx - f.x) * f.z), y: Math.round(r.top + r.height / 2 + (wy - f.y) * f.z) });
+    return [
+      ...focolai.filter(x => !x.spento).map(x => su(x.x, x.y - (x.tipo === 'falla' ? 8 : 20))),
+      ...bersagliVisti.filter(v => !presi.has(v.w)).map(v => su(v.x + v.wd / 2, v.y + v.ht / 2)),
+      ...(predaVista ? [su(predaVista.x + predaVista.wd / 2, predaVista.y + predaVista.ht / 2)] : []),
+    ];
+  };
   canvas.addEventListener('pointerup', drop);
   canvas.addEventListener('pointercancel', drop);
   canvas.addEventListener('dblclick', () => {

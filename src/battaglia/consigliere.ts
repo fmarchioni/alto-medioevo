@@ -2,10 +2,10 @@
  * Il consigliere di guerra: un riquadro in alto a sinistra del campo (campo.ts) che suggerisce a chi gioca il comando giusto
  * del momento, con una battuta ("Signore, compattate i ranghi!"). Per ora suggerisce il comando migliore, come lo darebbe un
  * esperto: la formazione che la matrice del motore (COMBAT.matrice) dà vincente contro quella nemica, l'attacco quando
- * comincia la mischia, la cavalleria quando la carica conviene. Si accende con l'opzione "Aiuto in battaglia" (src/ui/app.ts),
+ * comincia la mischia, la cavalleria quando la carica conviene. Si accende con l'opzione "Aiuto battaglie" (src/ui/app.ts),
  * accesa da sé.
  *
- * Il consiglio è un comando di campo.ts (Consiglio.c): cliccando il riquadro (o col tasto Invio) lo si esegue.
+ * Il consiglio è un comando di campo.ts (Consiglio.c): non si esegue da sé, nella pulsantiera lampeggiano il reparto e l'ordine.
  */
 import { Assalto, COMBAT, type Formazione, type FormazioneMotore, ONDATE, POCHI, type SchemaArcieri } from './sim';
 

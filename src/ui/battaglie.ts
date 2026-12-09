@@ -17,7 +17,7 @@ import type { EsitoScontro, Scontro } from '../domain/types';
 /** Il campo di battaglia, caricato solo alla prima battaglia (è un pezzo a sé del pacchetto, con la sua grafica). */
 async function apriBattaglia(cfg: Config): Promise<Assalto> {
   const { apriBattaglia: apri } = await import('../battaglia/campo');
-  // il consigliere di guerra, se chi gioca non l'ha spento (l'opzione "Aiuto in battaglia")
+  // il consigliere di guerra, se chi gioca non l'ha spento (l'opzione "Aiuto battaglie")
   return apri({ aiuto: aiutoScelto(), ...cfg });
 }
 
@@ -213,7 +213,7 @@ export function ricordaBattaglie(on: boolean): void {
   }
 }
 
-/** L'opzione "Aiuto in battaglia" (il consigliere di guerra sul campo), ricordata come l'altra: accesa, finché non la si spegne. */
+/** L'opzione "Aiuto battaglie" (il consigliere di guerra sul campo), ricordata come l'altra: accesa, finché non la si spegne. */
 const AIUTO = 'alto-medioevo/aiuto-battaglia';
 export function aiutoScelto(): boolean {
   try {

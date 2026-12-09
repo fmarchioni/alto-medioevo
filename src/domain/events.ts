@@ -108,6 +108,25 @@ export const PESTE = 3;
  */
 export const CIAMBELLANO = 8;
 export const CIAMBELLANO_BOT = 3;
+/** L'alluvione: annega il 10% dei servi. */
+export const ALLUVIONE = 5;
+
+/**
+ * Gli imprevisti di abilità con la città animata (Game.esitoAbilita): chi gioca ha `secondi` secondi per cliccare `n` bersagli
+ * nella città (rivolta: i capipopolo fra i rivoltosi; alluvione: le falle dell'argine). Ogni bersaglio preso toglie la sua
+ * parte del danno, ma ne resta almeno ABILITA_MIN (la regola dell'incendio). I bot li prendono tutti una volta su ABILITA_BOT,
+ * le altre nessuno (secondo l'anno e il signore, senza consumare RND).
+ */
+export type Abilita = 'rivolta' | 'alluvione';
+export const ABILITA: Record<Abilita, { evento: number; n: number; secondi: number }> = {
+  rivolta: { evento: RIOT_EVENT, n: 3, secondi: 5 },
+  alluvione: { evento: ALLUVIONE, n: 4, secondi: 5 },
+};
+export const ABILITA_MIN = 0.2, ABILITA_BOT = 3;
+/** L'imprevisto di abilità di questo evento (null: nessuno). */
+export const abilitaDi = (id: number): Abilita | null => (Object.keys(ABILITA) as Abilita[]).find(k => ABILITA[k].evento === id) ?? null;
+/** La parte del danno che resta con `riusciti` bersagli presi su ABILITA[k].n. */
+export const dannoAbilita = (k: Abilita, riusciti: number) => Math.max(ABILITA_MIN, 1 - riusciti / ABILITA[k].n);
 
 export interface DrawCtx {
   /** anno (q) */
@@ -193,17 +212,18 @@ export const capLuck = (v: number, cap: number) => Math.max(-cap, Math.min(cap, 
 export const imprevistoAvverso = (ev: RandomEvent) => (ev.effect.kind === 'scudi' && ev.effect.amount < 0) || ev.effect.kind === 'serviPercent';
 
 /** Righe 785-788: effetti immediati degli eventi senza scelta. */
-export function applyFixedEvent(p: Player, ev: RandomEvent): EventOutcome {
+/** `fattore`: la parte del danno che resta (gli imprevisti di abilità, dannoAbilita); 1 è il danno pieno. */
+export function applyFixedEvent(p: Player, ev: RandomEvent, fattore = 1): EventOutcome {
   if (ev.effect.kind === 'scudi') {
     p.scudi += ev.effect.amount;
     return { scudi: ev.effect.amount, servi: 0 };
   }
   if (ev.effect.kind === 'serviPercent') {
-    const de = INT((ev.effect.percent * p.servi) / 100);
+    const de = INT(((ev.effect.percent * p.servi) / 100) * fattore);
     p.servi -= de;
     return { scudi: 0, servi: -de };
   }
-  if (ev.effect.kind === 'rivolta') return applyRiot(p);
+  if (ev.effect.kind === 'rivolta') return applyRiot(p, fattore);
   if (ev.effect.kind === 'fuga') return applyFuga(p);
   throw new Error('evento con scelta: usare resolveChoice');
 }

@@ -22,6 +22,13 @@ export interface DebtConfirm {
   run: () => void;
 }
 
+/** Il consigliere di corte ferma il "Fine anno" (es. la fiera di guerra mancata): si chiude l'anno solo dopo "Fine anno comunque". */
+export interface AvvisoFine {
+  /** la battuta del consigliere, già impaginata (speechBox) */
+  avviso: string;
+  run: () => void;
+}
+
 const n = (v: number) => Math.floor(Math.abs(v)).toLocaleString('it-IT');
 
 function scroll(title: string, body: string, buttons: string, cls = '', html = false): string {
@@ -54,7 +61,14 @@ export function renderDecision(d: Decision): string {
   return scroll(d.title, d.body, buttons, 'notice-choice');
 }
 
-export function renderConfirm(c: DebtConfirm): string {
+export function renderConfirm(c: DebtConfirm | AvvisoFine): string {
+  if ('avviso' in c) return scroll(
+    'Prima di chiudere l\'anno',
+    c.avviso,
+    '<button data-act="confirmNo">Torna ai dispendimenti</button><button data-act="confirmYes" class="primary">Fine anno comunque</button>',
+    'notice-notaio',
+    true,
+  );
   return scroll(
     'Attenzione!',
     `Questo richiede debito. La spesa è di ${n(c.cost)} scudi e il tesoro scenderà a <b>-${n(c.after)} scudi</b>, prestati dagli usurai all'usura del ${c.usura}%. Confermate?`,
