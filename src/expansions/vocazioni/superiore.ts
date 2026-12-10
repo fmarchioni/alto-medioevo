@@ -22,7 +22,7 @@ import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState } from '../../domain/types';
 import { SPADE_ID, subExt, VIE_ID, type Vocazione, type VocazioniExt } from '../../domain/vocazioni';
-import { maxArmy, type SpadeState } from '../spade-castelli/rules';
+import { arruolaRango, maxArmy, rangoOf, type SpadeState } from '../spade-castelli/rules';
 import type { MercantiState } from '../vie-mercanti/rules';
 import { converti, type Conversione } from './conversione';
 import { botAccetta, botPaga, botVocazioneErede } from './bot';
@@ -233,7 +233,10 @@ export function rispondiRichiesta(g: Game, paga: boolean): ActionResult {
     } else {
       const sp = spadeOf(st);
       sp.soldati[i] -= r.soldati!;
-      if (riceve !== MARCHESE) sp.soldati[riceve] = (sp.soldati[riceve] ?? 0) + r.soldati!;
+      if (riceve !== MARCHESE) {
+        arruolaRango(sp, riceve, r.soldati!, rangoOf(sp, i));
+        sp.soldati[riceve] = (sp.soldati[riceve] ?? 0) + r.soldati!;
+      }
     }
     r.esito = 'pagato';
     s.rancore[i] = null;

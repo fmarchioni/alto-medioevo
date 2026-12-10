@@ -13,6 +13,15 @@ import type { AssaltoCombattuto } from '../domain/borghi';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
 import type { Game } from '../domain/turn';
 import type { EsitoScontro, Scontro } from '../domain/types';
+import { SPADE_ID, subExt } from '../domain/vocazioni';
+import { RANGO } from '../domain/ranghi';
+import { rangoOf, type SpadeState } from '../expansions/spade-castelli/rules';
+
+/** Il rango medio dei soldati del signore `i` (src/domain/ranghi.ts); senza l'espansione dei soldati, medi. */
+function rangoDi(g: Game, i: number): number {
+  const sp = subExt<SpadeState>(g.state, SPADE_ID);
+  return sp && RANGO.inBattaglia ? rangoOf(sp, i) : 1;
+}
 
 /** Il campo di battaglia, caricato solo alla prima battaglia (è un pezzo a sé del pacchetto, con la sua grafica). */
 async function apriBattaglia(cfg: Config): Promise<Assalto> {
@@ -67,6 +76,8 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
       scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano),
       citta: { signore: p, extra },
       ...FAZ.setup(q),
+      // il rango dei soldati di chi difende; l'orda della fazione, media
+      rango: { att: 1, dif: rangoDi(g, i) },
     },
     ruolo: 'difesa', fazione: FAZ,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
@@ -99,7 +110,7 @@ export async function battagliaBriganti(g: Game, testi: GiocoBriganti, forze: Fo
   const soldati = Math.max(0, forze.soldati ?? extra.soldati ?? 0), mura = Math.max(0, extra.mura ?? 0);
   const seme = (g.state.q * 7919 + p.feudo * 104729 + 7) >>> 0;
   const { modoBriganti, bandaBriganti } = await import('../battaglia/briganti');
-  const q = new URLSearchParams({ briganti: String(forze.banda ?? bandaBriganti(seme)), difensori: String(soldati), servi: String(Math.max(0, p.servi)),
+  const q = new URLSearchParams({ briganti: String(forze.banda ?? bandaBriganti(seme)), difensori: String(soldati), servi: String(Math.max(0, p.servi)), rangodif: String(rangoDi(g, i)),
     ...(forze.milizia !== undefined ? { milizia: String(Math.max(0, Math.round(forze.milizia))), fissa: '1' } : {}) });
   const B = modoBriganti(q);
   B.gioco = testi;
@@ -164,6 +175,8 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
       ...(s.goal === 'distruzione' ? { incendio: true } : {}),
       // la cavalleria, da provare (2026-12-07): metà degli arcieri (45 soldati su cento), presa dai fanti, per tutte e due le parti
       cavalleria: { att: Math.round((s.n * 0.45) / 2), dif: Math.round((difensori * 0.45) / 2) },
+      // il rango dei soldati di ciascuna parte (src/domain/ranghi.ts)
+      ...(s.rango ? { rango: s.rango } : {}),
     },
     // chi difende non ha niente da schierare: si comincia subito; chi assale schiera i suoi e dà il via
     ruolo, subito: ruolo === 'difesa',

@@ -348,6 +348,8 @@ export interface Scontro {
   mura: number;
   scudi: number;
   grano: number;
+  /** il rango medio dei soldati delle due parti (src/domain/ranghi.ts; assente: medi) */
+  rango?: { att: number; dif: number };
 }
 
 /** L'esito di uno scontro combattuto sul campo, che vale al posto dei dadi. */

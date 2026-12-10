@@ -232,30 +232,9 @@ const STAT: Record<Tipo, { hp: number; vel: number; gittata: number; danno: numb
   milizia: { hp: 9, vel: 0.95, gittata: 0.8, danno: 1.5, ogni: 1.3 },
   catapulta: { hp: 70, vel: 0.6, gittata: 8, danno: 80, ogni: 6 },
 };
-/**
- * Il rango dei soldati: un valore medio per esercito, da 0 (reclute) a 2 (veterani), che cambia il danno e la resistenza di
- * fanti e arcieri (non delle milizie né delle macchine). forzaRango dà quanto vale l'esercito: ×0,85 le reclute, ×1 i medi,
- * ×1,2 i veterani; metà va nel danno e metà nella resistenza (la radice a ciascuno), così il valore non si moltiplica due volte.
- * Alla pari i veterani vincono spesso, ma non rovesciano un esercito più numeroso (prova del 2026-12-05).
- */
-export const RANGHI = ['recluta', 'medio', 'veterano'] as const;
-export const forzaRango = (r: number): number => (r <= 1 ? 0.85 + 0.15 * Math.max(0, r) : 1 + 0.2 * (Math.min(2, r) - 1));
-export const nomeRango = (r: number): string => RANGHI[Math.max(0, Math.min(2, Math.round(r)))];
-/**
- * Come cambia il rango nel gioco. Arruolare fa la media pesata (100 veterani e 100 reclute danno un esercito medio). Dopo una
- * battaglia il guerriero sale di `sale` qualunque sia l'esito; il mercante solo se ha difeso con successo, e non oltre
- * `tettoMercante` (resta recluta o medio). Le perdite oltre `perdite` lo fanno calare di `calo` per ogni parte perduta: i
- * veterani muoiono.
- */
-export const RANGO = { sale: 0.34, tettoMercante: 1, perdite: 0.4, calo: 0.8 };
-export function rangoArruolando(rango: number, soldati: number, nuovi: number, rangoNuovi = 0): number {
-  return soldati + nuovi > 0 ? (rango * soldati + rangoNuovi * nuovi) / (soldati + nuovi) : rangoNuovi;
-}
-export function rangoDopo(rango: number, vocazione: 'guerriero' | 'mercante', difesaRiuscita: boolean, perdite: number): number {
-  const tetto = vocazione === 'guerriero' ? 2 : Math.max(rango, RANGO.tettoMercante);
-  const sale = vocazione === 'guerriero' || difesaRiuscita ? RANGO.sale : 0;
-  return Math.max(0, Math.min(tetto, rango + sale) - RANGO.calo * Math.max(0, perdite - RANGO.perdite));
-}
+/** Il rango dei soldati (src/domain/ranghi.ts): cambia il danno e la resistenza di fanti e arcieri, non delle milizie né delle macchine. */
+import { forzaRango } from '../domain/ranghi';
+export { forzaRango, nomeRango, RANGHI, RANGO, rangoArruolando, rangoDopo } from '../domain/ranghi';
 /** gli arcieri sulle mura tirano più lontano e sono riparati dai merli */
 const GITTATA_MURA = 6.4, COPERTI = 0.27, SCOPERTI = 0.45, DA_VICINO = 0.65;
 /**

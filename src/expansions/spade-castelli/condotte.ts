@@ -123,6 +123,8 @@ export interface CondotteCtx {
   rnd: () => number;
   note(i: number, kind: string, data: Record<string, number>): void;
   tell(i: number, d: CondottaDispatch): void;
+  /** il rango dei soldati di `i` dopo il servizio: `n` hanno combattuto, `lost` sono caduti (prima di contarli) */
+  combatte?(i: number, n: number, lost: number): void;
 }
 
 const nextId = (st: CondotteState) => (st.condotteId = (st.condotteId ?? 0) + 1);
@@ -235,6 +237,8 @@ export function ritorni(c: CondotteCtx): void {
   for (const x of home) {
     const anni = Math.max(1, x.back - x.q);
     const lost = caduti(rnd, x.n, x.o.rischio, anni);
+    // al servizio di una potenza si combatte: il rango sale come dopo una battaglia (richiamati prima del tempo, no)
+    if (!x.richiamo) c.combatte?.(me, x.n, lost);
     st.soldati[me] += x.n - lost;
     p.scudi += x.resto;
     const favore = x.richiamo ? 0 : favoreGuadagnato(x.o, x.n);

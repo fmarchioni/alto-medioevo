@@ -66,6 +66,11 @@ export interface ExpansionRules {
   onCovo?(g: Game, nome: string, soldati: number, finito: boolean): void;
   /** soldati del fortino del signore di turno che muoiono (curando gli appestati) */
   perdeSoldati?(g: Game, n: number): void;
+  /**
+   * i soldati del fortino del signore di turno hanno combattuto (fazioni, briganti, covi): il loro rango (src/domain/ranghi.ts).
+   * `caduti`: quanti ne sono morti, prima di toglierli; `vinta`: la battaglia è vinta
+   */
+  combatteSoldati?(g: Game, caduti: number, vinta: boolean): void;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
   /** le ere: cerchie di mura del signore i, costruite o in costruzione, che contano per l'opera dell'era (assente: partita senza mura) */

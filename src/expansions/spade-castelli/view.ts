@@ -27,7 +27,8 @@ import {
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
   answerTreaty, feud, proposeTreaty, reparation, RIPARAZIONE_MIN, TRATTATO_MAX, TRATTATO_MIN, treatiesOf, treatyBlock, treatyOf, treatyOfferBetween, treatyOffersBy, treatyOffersTo, hasSpy, hireSpy, knownSoldiers, spyUntil, ss, WALL_EVENT_SHIELD, WAR_MIN, type Dispatch, type SpadeState, type WarGoal, type WarResult,
 } from './rules';
-import { armyShare, CAPITANO_FORZA, hireMercs, invokeTruce, mercCost, playTraitor, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
+import { forzaRango, nomeRango, RANGO } from '../../domain/ranghi';
+import { armyShare, CAPITANO_FORZA, rangoOf, hireMercs, invokeTruce, mercCost, playTraitor, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
 import { RIOT_EVENT } from '../../domain/gabelle';
 import {
   aidBlock, aidFor, chiesteAnno, aidRequestBy, aidRequestsTo, aidRoom, AIUTO_SCUDI, allianceBlock, allianceOf, allianceOfferBetween, allianceOffersTo, allyOf,
@@ -546,6 +547,7 @@ function eserPanel(g: Game, st: SpadeState): string {
   const going = campaignsBy(st, me).map(c => `<li>${n(c.n)} soldati${c.cat ? ` e ${plural(c.cat, 'trabucco', 'trabucchi')}` : ''} marciano contro ${who(g.state.players[c.target])}: battaglia alla fine del ${900 + c.arrive}.</li>`).join('');
   const sieging = siegesBy(st, me).map(x => `<li>${n(x.n)} soldati${x.cat ? ` e ${plural(x.cat, 'trabucco', 'trabucchi')}` : ''} assediano ${who(g.state.players[x.target])}.</li>`).join('');
   return `${milizia ? `<p class="hint">Siete un signore mercante: i vostri soldati sono la <b>milizia cittadina</b>. Difendono il feudo dagli assalti, dalle orde e dai briganti, ma non lo lasciano mai: niente marce, assedi né saccheggi.</p>` : ''}<div class="ext-stat"><b>${n(s)}</b> soldati nel fortino${away ? `, <b>${n(away)}</b> lontani` : ''}; al massimo ${n(max)} in tutto (${Math.round(armyShare(p) * 100) === 25 ? 'un quarto' : `il ${Math.round(armyShare(p) * 100)}%`} della popolazione${milizia ? `: la milizia è più piccola di un esercito, che arriva a un quarto` : ''})</div>
+    ${s + away > 0 ? `<div class="ext-stat">Rango: <b>${nomeRango(rangoOf(st, me))}</b> (${rangoOf(st, me).toFixed(1).replace('.', ',')} su 2): in battaglia valgono ${Math.round(forzaRango(rangoOf(st, me)) * 100)}% di un soldato medio</div>` : ''}
     ${going || marching || sieging || looms ? `<ul class="ext-ledger">${going}${marching}${sieging}
       ${looms ? `<li class="warn"><b>Corre voce di guerra</b>: pochi servi vogliono imbracciare le armi, e chi si arruola ora è una leva inesperta che quest'anno in battaglia vale metà di un soldato.</li>` : ''}</ul>` : ''}
     <h3>Arruolare</h3>
@@ -558,6 +560,7 @@ function eserPanel(g: Game, st: SpadeState): string {
     ${informazioni(`
       <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.</li>
       ${milizia ? '' : '<li>Solo i soldati nel fortino difendono il feudo e si possono congedare: chi marcia, assedia o torna resta soldato (e vuole il soldo) fino al ritorno.</li>'}
+      <li>Il rango: le reclute valgono l'85% di un soldato medio, i veterani il 120%. ${milizia ? `La milizia sale di rango solo quando respinge un assalto, e non oltre "medio"` : 'Ogni battaglia combattuta, vinta o persa, fa salire di rango chi l\'ha combattuta'}; chi si arruola entra recluta e abbassa la media; perdere più del ${Math.round(RANGO.perdite * 100)}% degli uomini in una battaglia fa scendere il rango (i veterani muoiono).</li>
       <li>In difesa combattono anche i servi: ogni ${Math.round(1 / MILITIA)} servi valgono un soldato (oggi ${n(Math.floor(Math.max(0, p.servi) * MILITIA))}).</li>
       <li>Ogni soldato è un servo tolto al lavoro: rende meno gabelle e mercati.</li>
       <li>Armi: ${RECRUIT_COST} scudi a soldato; soldo: ${SOLDO} scudo a soldato a fine anno, anche a chi è lontano${s + away ? ` (quest'anno ${n((s + away) * SOLDO)})` : ''}.</li>`)}

@@ -1288,6 +1288,7 @@ export class Game {
     // la resa pesa scudi e grano al prezzo dell'anno
     if (combattuta?.resa) combattuta = { ...combattuta, prezzo: this.state.scalars.prezzoBase ?? this.state.scalars.prezzo };
     const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno, !!ph.chiamata, combattuta);
+    if (outcome.win !== undefined && this.levaSoldati() > 0) this.rules?.combatteSoldati?.(this, Math.min(this.levaSoldati(), combattuta?.soldati ?? 0), outcome.win);
     if (combattuta?.soldati && outcome.win !== undefined) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), combattuta.soldati));
     if (ph.chiamata) outcome.chiamata = { ...ph.chiamata, nome: this.state.players[ph.chiamata.da]?.name ?? '' };
     if (option === 'concedere') {
@@ -1328,6 +1329,8 @@ export class Game {
     if (ph.kind !== 'evento' || !ph.awaitingChoice || ph.faction || ph.caccia || ph.abilita) throw new Error('nessuna scelta in sospeso');
     const outcome = resolveChoice(this.player, choice, this.rng, this.state.options, choice === 'pugna' ? campo : undefined);
     this.sync();
+    // sul campo combattono anche i soldati del fortino (coi dadi solo i servi)
+    if (choice === 'pugna' && campo && this.levaSoldati() > 0) this.rules?.combatteSoldati?.(this, Math.min(this.levaSoldati(), Math.round(campo.soldati ?? 0)), campo.win);
     if (choice === 'pugna' && campo?.soldati) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), Math.round(campo.soldati)));
     if (choice === 'pugna') this.pericolo(this.state.current, 'battaglia', outcome.scudi >= 0 ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
     this.rules?.onEvent?.(this, ph.eventId, outcome);

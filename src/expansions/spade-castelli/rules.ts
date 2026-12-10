@@ -67,6 +67,7 @@ import { growPerPlayer, type BotCtx, type ExpansionRules } from '../../domain/ex
 import { borders } from '../../domain/geography';
 import { haOpera, prossimaOpera, RISPARMIO_DA } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
+import { forzaInBattaglia, rangoArruolando, rangoDopoBattaglia } from '../../domain/ranghi';
 import { ACRI_PER_ACQUISTO, CANTIERI, COSTS, MAX_ACRI } from '../../domain/investments';
 import { RANK_THRESHOLDS, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
@@ -355,6 +356,8 @@ export interface SpadeState extends CondotteState, GiogoState, ProtezioneState {
   mura: number[];
   /** soldati nel fortino, gli unici che difendono, combattono e si congedano */
   soldati: number[];
+  /** il rango medio dei soldati di ciascuno, nel fortino e lontani (src/domain/ranghi.ts; assente nei salvataggi vecchi: medi) */
+  rango?: number[];
   /** catapulte nel fortino (assente nei salvataggi vecchi) */
   catapulte?: number[];
   /** schiere in marcia verso casa (assente nei salvataggi vecchi) */
@@ -491,6 +494,7 @@ function condCtx(g: Game, subito = false): CondotteCtx {
     g, st, rnd: roll(st),
     note: (i, kind, data) => note(g, i, kind, data),
     tell: (i, d) => (subito && i === g.state.current ? st.inbox.push(d) : send(st, i, d)),
+    combatte: (i, n, lost) => combatteRango(g, i, n, lost, false),
   };
 }
 
@@ -640,6 +644,34 @@ export function fieldSoldiers(g: Game, i: number): number {
   return s - Math.min(s, l.leve) * (1 - LEVY_STRENGTH);
 }
 
+// ---------------------------------------------------------------- il rango dei soldati (src/domain/ranghi.ts)
+
+/** Il rango medio dei soldati di `i`, nel fortino e lontani: 0 reclute, 1 medi, 2 veterani (nelle partite di prima: medi). */
+export const rangoOf = (st: SpadeState, i: number): number => st.rango?.[i] ?? 1;
+function fissaRango(st: SpadeState, i: number, r: number): void {
+  (st.rango ??= st.soldati.map((_, j) => rangoOf(st, j)))[i] = r;
+}
+/** Entrano fra i soldati di `i` `n` uomini di rango `r` (le reclute: 0): la media pesata. Va chiamata prima di contarli. */
+export function arruolaRango(st: SpadeState, i: number, n: number, r = 0): void {
+  if (n > 0) fissaRango(st, i, rangoArruolando(rangoOf(st, i), Math.max(0, st.soldati[i] ?? 0) + awayOf(st, i), n, r));
+}
+/**
+ * `combattenti` soldati di `i` hanno combattuto una battaglia e `caduti` sono morti; va chiamata prima di toglierli.
+ * `riuscita`: chi difendeva ha tenuto (la milizia del mercante sale solo così). `contati`: i combattenti sono già fra i soldati
+ * del fortino o fra i lontani (falso per l'esercito appena arrivato, che non è più fra le campagne).
+ */
+export function combatteRango(g: Game, i: number, combattenti: number, caduti: number, riuscita: boolean, contati = true): void {
+  const st = ss(g), p = g.state.players[i];
+  if (!p || combattenti <= 0) return;
+  const tutti = Math.max(combattenti, Math.max(0, st.soldati[i] ?? 0) + awayOf(st, i) + (contati ? 0 : combattenti));
+  fissaRango(st, i, rangoDopoBattaglia(rangoOf(st, i), tutti, combattenti, caduti, vietato(p, 'marcia') ? 'mercante' : 'guerriero', riuscita));
+}
+/** Il rango medio di più schiere: [uomini, rango] (i mercenari e gli aiuti contano medi). */
+const rangoMedio = (...x: [number, number][]) => {
+  const n = x.reduce((a, [k]) => a + Math.max(0, k), 0);
+  return n > 0 ? x.reduce((a, [k, r]) => a + Math.max(0, k) * r, 0) / n : 1;
+};
+
 function canSpend(p: Player, cost: number): boolean {
   return p.scudi - cost >= -p.credito;
 }
@@ -703,6 +735,7 @@ export function recruit(g: Game, n: number): ActionResult {
   if (!canSpend(p, n * RECRUIT_COST)) return { ok: false, reason: 'tesoro e credito insufficienti per le armi' };
   p.servi -= n;
   p.scudi -= n * RECRUIT_COST;
+  arruolaRango(st, me, n);
   st.soldati[me] += n;
   // con la guerra alle porte le reclute sono leve inesperte
   (st.leve ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: l.n + n, leve: l.leve + (warLooms(g, me) ? n : 0) };
@@ -735,6 +768,7 @@ export function recruitBorghi(g: Game, n: number): ActionResult {
   if (!canSpend(p, n * RECLUTA_BORGO_COST)) return { ok: false, reason: 'tesoro e credito insufficienti per armi e ingaggio' };
   const da = arruolaDaiBorghi(p, g.state.q, n);
   p.scudi -= n * RECLUTA_BORGO_COST;
+  arruolaRango(st, me, n);
   st.soldati[me] += n;
   const l = levyOf(g, me);
   if (warLooms(g, me)) (st.leve ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: l.n, leve: l.leve + n };
@@ -929,11 +963,14 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   // i soldati mandati in difesa da un alleato combattono con la guarnigione
   const aidN = aidAtOf(st, target, g.state.q);
   const destroy = goal === 'distruzione';
-  spia?.({ attacker, target, round, goal, n: n + merc, cat, difensori: fieldSoldiers(g, target) + mercDef + aidN, servi: Math.max(0, d.servi), mura, scudi: Math.max(0, d.scudi), grano: Math.max(0, d.grano), ...(ally ? { alleato: ally.owner } : {}), ...(fuoco ? { fuoco: true } : {}) });
+  // il rango: dei soldati di ciascuno, i mercenari e gli aiuti medi
+  const rangoAtt = rangoMedio([n1, rangoOf(st, attacker)], [ally?.n ?? 0, ally ? rangoOf(st, ally.owner) : 1], [merc, 1]);
+  const rangoDif = rangoMedio([fieldSoldiers(g, target), rangoOf(st, target)], [mercDef + aidN, 1]);
+  spia?.({ attacker, target, round, goal, n: n + merc, cat, difensori: fieldSoldiers(g, target) + mercDef + aidN, rango: { att: rangoAtt, dif: rangoDif }, servi: Math.max(0, d.servi), mura, scudi: Math.max(0, d.scudi), grano: Math.max(0, d.grano), ...(ally ? { alleato: ally.owner } : {}), ...(fuoco ? { fuoco: true } : {}) });
   // battaglie animate: lo scontro combattuto sul campo decide al posto dei dadi
   const e = esitoAnimato(st, attacker, target, round);
-  const attack = (n + merc) * (0.7 + 0.6 * rnd());
-  const defense = defenseOf(d, fieldSoldiers(g, target) + mercDef + aidN, mura, cat) * (0.7 + 0.6 * rnd());
+  const attack = (n + merc) * forzaInBattaglia(rangoAtt) * (0.7 + 0.6 * rnd());
+  const defense = defenseOf(d, (fieldSoldiers(g, target) + mercDef + aidN) * forzaInBattaglia(rangoDif), mura, cat) * (0.7 + 0.6 * rnd());
   const win = e ? e.win : attack > defense;
   const attackerLost = e ? Math.min(n, INT(e.attackerLost * (n / Math.max(1, n + merc)))) : INT(n * (win ? 0.05 + 0.15 * rnd() : 0.3 + 0.3 * rnd()));
   const inCampo = fieldSoldiers(g, target) + mercDef + aidN;
@@ -949,6 +986,7 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   // le catapulte più forti delle mura colpiscono le case: muoiono servi comunque vada l'assalto (sul campo, sono già fra i caduti)
   const over = e ? 0 : bombardRings(mura, cat);
   const bombard = over > 0 ? INT(Math.max(0, d.servi - serviLost) * Math.min(1, BOMBARD_KILL * over) * (0.5 + 0.5 * rnd())) : 0;
+  combatteRango(g, target, st.soldati[target], defenderLost, !win);
   st.soldati[target] -= defenderLost;
   d.servi -= serviLost + bombard;
   // sul campo: i mercati e gli opifici distrutti, il restauro del resto, i campi bruciati
@@ -1191,6 +1229,9 @@ function openBattle(g: Game, c: Campaign, p?: Campaign): void {
   const libero = !!c.campo && g.state.q >= DESTROY_FROM_Q, e = esitoAnimato(st, c.owner, c.target, 1);
   const goal: WarGoal = !c.campo ? c.goal : !libero ? 'bottino' : e ? (e.distruzione ? 'distruzione' : 'bottino') : spia ? 'bottino' : capitanoDistrugge(g, c, p) ? 'distruzione' : 'bottino';
   const w = fight(g, c.owner, c.target, c.n, c.cat, goal, 1, c.merc ?? 0, ally, libero && !e);
+  // l'esercito arrivato non è più fra le campagne: i combattenti non sono contati
+  combatteRango(g, c.owner, c.n, w.attackerLost, false, false);
+  if (p) combatteRango(g, p.owner, p.n, w.alleato!.lost, false, false);
   const left = c.n - w.attackerLost, catLeft = c.cat - (w.catLost ?? 0);
   const left2 = p ? p.n - w.alleato!.lost : 0, catLeft2 = p ? p.cat - w.alleato!.catLost : 0;
   if (goal === 'distruzione' && w.win && (left + left2 >= WAR_MIN || falls(g, c.target, 1))) {
@@ -1323,6 +1364,8 @@ function siegeRound(g: Game, s: Siege, s2?: Siege): void {
   if (s2) s2.n -= INT(s2.n * SIEGE_ATTRITION * (0.5 + 0.5 * roll(st)()));
   const w = fight(g, s.owner, s.target, s.n, s.cat, 'distruzione', s.rounds, s.merc ?? 0, s2 ? { owner: s2.owner, n: s2.n, cat: s2.cat, merc: s2.merc ?? 0 } : undefined);
   s.merc = undefined;
+  combatteRango(g, s.owner, s.n, w.attackerLost, false);
+  if (s2) combatteRango(g, s2.owner, s2.n, w.alleato!.lost, false);
   s.n -= w.attackerLost;
   s.cat -= w.catLost ?? 0;
   if (s2) {
@@ -2312,6 +2355,7 @@ export function driveBrigands(g: Game, campo?: { win: boolean; caduti: number })
   const lost = campo
     ? Math.min(st.soldati[me], Math.max(0, Math.round(campo.caduti)))
     : INT(st.soldati[me] * (win ? 0.03 + 0.1 * perdite : 0.15 + 0.2 * perdite));
+  combatteRango(g, me, st.soldati[me], lost, win);
   st.soldati[me] -= lost;
   if (win) st.brigands = null;
   note(g, me, 'brigandsDriven', { win: win ? 1 : 0, lost });
@@ -2807,6 +2851,7 @@ export const rules: ExpansionRules = {
     return {
       mura: state.players.map(() => 0),
       soldati: state.players.map(() => 0),
+      rango: state.players.map(() => 0),
       catapulte: state.players.map(() => 0),
       brigands: null,
       pendingMove: null,
@@ -2955,6 +3000,8 @@ export const rules: ExpansionRules = {
   // l'assalto a un covo: i soldati caduti; finito il covo, la banda accampata che ne veniva se ne va
   onCovo(g, nome, soldati, finito) {
     const st = ss(g), me = g.state.current;
+    // l'assalto al covo è una battaglia: chi assale, anche vincendo, non "difende" (la milizia del mercante non sale)
+    combatteRango(g, me, st.soldati[me], soldati, false);
     st.soldati[me] -= soldati;
     if (finito && st.brigands === me && st.covo === nome) {
       st.brigands = null;
@@ -2966,12 +3013,17 @@ export const rules: ExpansionRules = {
     ss(g).soldati[g.state.current] -= n;
   },
 
+  combatteSoldati(g, caduti, vinta) {
+    const me = g.state.current;
+    combatteRango(g, me, ss(g).soldati[me], caduti, vinta);
+  },
+
   // le ere: le cerchie contano per l'opera, anche quelle che si stanno costruendo quest'anno
   cerchieOpera: (g, i) => muraTotaliOf(ss(g), i),
 
   factionDefense(g) {
     const st = ss(g), me = g.state.current;
-    return { soldati: (st.soldati[me] + mercsOf(g, st, me)) * SOLDIER_VS_HORDE, mura: 1 + WALL_VS_HORDE * st.mura[me] };
+    return { soldati: (st.soldati[me] * forzaInBattaglia(rangoOf(st, me)) + mercsOf(g, st, me)) * SOLDIER_VS_HORDE, mura: 1 + WALL_VS_HORDE * st.mura[me] };
   },
 
   // la visita chiamata: arriva al posto dell'imprevisto
@@ -3042,6 +3094,7 @@ export const rules: ExpansionRules = {
     sposta(g, da, a, _bene, qty) {
       const st = ss(g);
       st.soldati[da] -= qty;
+      arruolaRango(st, a, qty, rangoOf(st, da));
       st.soldati[a] += qty;
     },
     dispaccio: (g, to, d) => send(ss(g), to, { k: 'casata', d }),
