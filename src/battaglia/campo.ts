@@ -660,6 +660,8 @@ function sceltaResa(): string {
 /** il consigliere di guerra: acceso dall'opzione (nelle prove, salvo ?aiuto=0); il consiglio di adesso e il suo ricordo */
 const AIUTO = cfg.prova ? q.get('aiuto') !== '0' : cfg.aiuto ?? true;
 let consigliato: Consiglio | null = null, memoria: Memoria = {};
+/** il riquadro scritto del consigliere: spento, per ora parla soltanto (la voce e il lampeggio nella pulsantiera) */
+const TESTO_CONSIGLIERE = false;
 
 /**
  * Il riquadro del consigliere: la battuta e il perché. Il consiglio non si esegue da sé: nella pulsantiera lampeggiano il
@@ -669,15 +671,20 @@ function consigliere(): void {
   const el = $('consigliere');
   // con la vignetta aperta si sceglie lì: il consigliere tace
   consigliato = AIUTO && $('vignetta').hidden ? consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria) : null;
-  el.hidden = !consigliato;
-  if (consigliato) scrivi(el, `<span class="chi">Il consigliere di guerra</span><q>${consigliato.testo}</q><small>${consigliato.perche}</small>`);
+  // la voce: quando gridare la battuta lo decide il banditore (banditore.ts)
+  suoni.consigliere(consigliato?.voce);
+  el.hidden = !consigliato || !TESTO_CONSIGLIERE;
+  if (consigliato && TESTO_CONSIGLIERE) scrivi(el, `<span class="chi">Il consigliere di guerra</span><q>${consigliato.testo}</q><small>${consigliato.perche}</small>`);
 }
 
-/** I comandi della pulsantiera da far lampeggiare per il consiglio: l'ordine e il reparto che lo dà (se non è già scelto). */
+/**
+ * I comandi della pulsantiera da far lampeggiare per il consiglio: l'ordine e il reparto che lo dà (se non è già scelto). Il colpo
+ * combinato è un clic solo: Attacco! (comando).
+ */
 function daLampeggiare(k: Consiglio | null): Set<string> {
   const out = new Set<string>();
   if (!k) return out;
-  const cs = k.c === 'attacco-cavalleria' ? ['attacco', 'cavalleria'] : [k.c];
+  const cs = k.c === 'attacco-cavalleria' ? ['attacco'] : [k.c];
   for (const c of cs) {
     out.add(c);
     if (DIFENDO) continue;
@@ -747,8 +754,16 @@ function danni(): string {
   return d.map(v => r(`${v.voce} (${v.quanti})`, `${n(v.scudi)} scudi`)).join('') + (d.length > 1 ? r('Conto delle distruzioni', `<b>${n(d.reduce((t, v) => t + v.scudi, 0))} scudi</b>`) : '');
 }
 
+/** Chi è caduto lasciando il campo (Assalto.sganciati): nella ritirata, staccandosi dal nemico; nella rotta, inseguito. */
+function sganciati(): string {
+  const n = a.sganciati;
+  if (!n) return '';
+  if (a.fine === 'rotta') return DIFENDO ? ` Nell'inseguimento ne abbattete altri ${n}.` : ` Inseguiti, ne cadono altri ${n} nella fuga.`;
+  return DIFENDO ? ` Mentre si sganciano ne abbattete ${n}.` : ` Sganciarsi dal nemico è costato ${n} uomini.`;
+}
+
 function mostraFine(): void {
-  const k = a.conti(), b = a.preso(), [titolo, testo] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
+  const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = testo0 + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
   $('fine').hidden = false;
   scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
 }
@@ -793,15 +808,19 @@ function comando(c: string): void {
     mira = false;
     a.puntaTrabucco('unita' satisfies Mirino);
   }
+  // se il consigliere dice "fanti e cavalieri insieme", Attacco! manda anche la cavalleria, nello stesso istante: il colpo
+  // combinato con due ordini separati arriva tardi (tools/taratura/voce.run.ts)
+  else if (c === 'attacco' && !DIFENDO && consigliato?.c === 'attacco-cavalleria') comando('attacco-cavalleria');
   else if (c === 'attacco') {
     if (!$('vignetta').hidden || a.fine) return;
     if (!a.t && !inCorso) comando('via');
     a.schemaFanti('carica');
   }
-  // il consigliere: fanti e cavalleria all'attacco nello stesso istante
+  // fanti e cavalleria all'attacco nello stesso istante
   else if (c === 'attacco-cavalleria') {
+    consigliato = null;
     comando('attacco');
-    comando('cavalleria');
+    if (a.cavalleria.att?.fase === 'pronta') comando('cavalleria');
   }
   else if (c === 'fanti-carica' || c === 'fanti-arretra') a.schemaFanti(c === 'fanti-carica' ? 'carica' : 'arretra');
   else if (c === 'vita') a.combatti();

@@ -1,6 +1,6 @@
 /**
- * Il consigliere di guerra: un riquadro in alto a sinistra del campo (campo.ts) che suggerisce a chi gioca il comando giusto
- * del momento, con una battuta ("Signore, compattate i ranghi!"). Per ora suggerisce il comando migliore, come lo darebbe un
+ * Il consigliere di guerra: grida a chi gioca il comando giusto del momento (la voce, public/battaglia/voci; il riquadro scritto in
+ * alto a sinistra del campo, campo.ts, per ora è spento), con una battuta ("Signore, compattate i ranghi!"). Per ora suggerisce il comando migliore, come lo darebbe un
  * esperto: la formazione che la matrice del motore (COMBAT.matrice) dà vincente contro quella nemica, l'attacco quando
  * comincia la mischia, la cavalleria quando la carica conviene. Si accende con l'opzione "Aiuto battaglie" (src/ui/app.ts),
  * accesa da sé.
@@ -12,6 +12,8 @@ import { Assalto, COMBAT, type Formazione, type FormazioneMotore, ONDATE, POCHI,
 export interface Consiglio {
   /** il comando di campo.ts da eseguire */
   c: string;
+  /** la voce del consigliere che lo grida: public/battaglia/voci/<voce>.mp3 */
+  voce: string;
   /** la battuta del consigliere */
   testo: string;
   /** perché, in breve */
@@ -19,7 +21,17 @@ export interface Consiglio {
 }
 
 /** Il ricordo del consigliere fra un consiglio e l'altro: quando è cominciata la mischia. */
-export interface Memoria { mischia?: number }
+export interface Memoria {
+  mischia?: number;
+  /** da quando i fanti sono arretrati (Assalto.schemaFanti('arretra')), e quando sono ripartiti l'ultima volta */
+  arretra?: number;
+  ripartiti?: number;
+  /** la formazione dei fanti vista l'ultima volta, e da quando è quella */
+  formaVista?: Formazione;
+  forma?: number;
+  /** quando si è consigliato l'ultima volta il colpo combinato (fanti e cavalli insieme) */
+  insieme?: number;
+}
 
 /** Le formazioni del motore, scomposte negli ordini della pulsantiera. */
 const PEZZI: Record<FormazioneMotore, { formazione: Formazione; arcieri: SchemaArcieri }> = {
@@ -32,11 +44,22 @@ const PEZZI: Record<FormazioneMotore, { formazione: Formazione; arcieri: SchemaA
 const PREFERITE: FormazioneMotore[] = ['B', 'A', 'D', 'C'];
 
 /**
- * Chi gioca non risponde all'istante (un secondo o due per leggere e cliccare): l'attacco si consiglia quando il nemico è già a
- * `anticipo` tessere dai nostri fanti, così l'ordine arriva sul contatto e non dopo (la verifica: tools/taratura/motore.run.ts,
- * parte "consigliere" con MOT_RITARDO).
+ * Chi gioca non risponde all'istante: ascolta la battuta (due secondi e mezzo), poi clicca. L'attacco si consiglia quando il nemico
+ * è già a `anticipo` tessere dai nostri fanti, così l'ordine arriva sul contatto e non dopo: un passo in meno e i fanti ricevono
+ * la carica da fermi. La verifica col giocatore che ascolta (tools/taratura/voce.ps1, 310 contro 300): 4 tessere 40% di
+ * vittorie, 5 54%, 6 72%, 7 60%, 8 e più come attaccare subito (59%). Con battute di un secondo il migliore tornerebbe 4.
  */
-export const CONSIGLIERE = { anticipo: 4 };
+export const CONSIGLIERE = {
+  anticipo: 6,
+  /** prima l'attacco e la cavalleria, poi le correzioni (falso: l'ordine vecchio, per le verifiche) */
+  priorita: true,
+  /** solo per le verifiche: chi gioca tiene sempre questa formazione (il consigliere sceglie solo gli arcieri) */
+  fissa: undefined as Formazione | undefined,
+  /** le correzioni a mischia cominciata (spente solo nelle verifiche, per confronto) */
+  correggi: true,
+  /** quali correzioni (per le verifiche); le soglie sono quelle del computer, COMBAT.correzioni */
+  correzioni: { arcieri: true, compatta: true, arretra: true },
+};
 
 /** La distanza fra i nostri fanti (di chi assale) e il nemico più vicino a terra, in tessere. */
 function distanzaNemico(a: Assalto): number {
@@ -52,6 +75,12 @@ export function contromossa(nemica: FormazioneMotore): FormazioneMotore {
   return PREFERITE.reduce((a, b) => (m[b][nemica] > m[a][nemica] ? b : a));
 }
 
+
+/** La migliore contro `nemica` fra le due con la formazione `f` (per le verifiche a formazione fissa). */
+function contromossaCon(nemica: FormazioneMotore, f: Formazione): FormazioneMotore {
+  const m = COMBAT.matrice as Record<FormazioneMotore, Record<FormazioneMotore, number>>;
+  return PREFERITE.filter(x => PEZZI[x].formazione === f).reduce((a, b) => (m[b][nemica] > m[a][nemica] ? b : a));
+}
 
 /**
  * Il consiglio del momento per chi gioca (`ruolo`), o null se va tutto bene così. `inCorso`: la battaglia non è in pausa.
@@ -71,59 +100,129 @@ export function consiglio(a: Assalto, ruolo: 'attacco' | 'difesa', inCorso: bool
 function cavalleria(a: Assalto, p: 'att' | 'dif'): Consiglio | null {
   if (!a.t || !a.momentoCarica(p, 'mischia') || !a.puoCaricare(p)) return null;
   const altra = a.cavalleria[p === 'att' ? 'dif' : 'att'];
-  if (altra?.partita !== undefined) return { c: 'cavalleria', testo: 'La loro cavalleria è impantanata: mandate la nostra, ora!', perche: 'la risposta prende i cavalieri nemici già nella mischia' };
-  if (a.animo[p].morale < 50) return { c: 'cavalleria', testo: 'I nostri cedono! Mandate la cavalleria, subito!', perche: 'la carica risolleva il morale e scuote il nemico' };
-  return { c: 'cavalleria', testo: 'I fanti sono nella mischia: mandate la cavalleria ora!', perche: 'il nemico è impegnato: la carica lo prende di fianco' };
+  if (altra?.partita !== undefined) return { c: 'cavalleria', voce: 'cavalleria', testo: 'La loro cavalleria è impantanata: mandate la nostra, ora!', perche: 'la risposta prende i cavalieri nemici già nella mischia' };
+  if (a.animo[p].morale < 50) return { c: 'cavalleria', voce: 'cavalleria', testo: 'I nostri cedono! Mandate la cavalleria, subito!', perche: 'la carica risolleva il morale e scuote il nemico' };
+  return { c: 'cavalleria', voce: 'cavalleria', testo: 'I fanti sono nella mischia: mandate la cavalleria ora!', perche: 'il nemico è impegnato: la carica lo prende di fianco' };
 }
 
 /** Chi assale: la formazione, il via, l'attacco, la cavalleria, il bottino. */
 function assalto(a: Assalto, inCorso: boolean, mem: Memoria): Consiglio | null {
   const sc = a.schema;
   // la resa offerta: si accetta, il palazzo è nostro senza altro sangue
-  if (a.resa) return { c: 'accetta', testo: 'Chiedono la resa, signore: accettatela!', perche: 'il bottino senza perdere altri uomini' };
+  if (a.resa) return { c: 'accetta', voce: 'accetta', testo: 'Chiedono la resa, signore: accettatela!', perche: 'il bottino senza perdere altri uomini' };
   if (!sc) return null;
   const mura = a.setup.mura > 0 && !a.setup.campale, k = a.sacco;
   // a bottino preso tutto si torna a casa: restare costa solo uomini
-  if (k && !a.vita && k.ondata >= ONDATE.length) return { c: 'ritirata', testo: 'I carri sono pieni: torniamo a casa col bottino!', perche: 'il fortino costa uomini, il bottino è già tutto' };
+  if (k && !a.vita && k.ondata >= ONDATE.length) return { c: 'ritirata', voce: 'bottino', testo: 'I carri sono pieni: torniamo a casa col bottino!', perche: 'il fortino costa uomini, il bottino è già tutto' };
   const fanti = a.di('fanti').length, arcieri = a.di('arcieri').length;
   // la formazione: quella vincente contro la nemica (senza mura); contro le mura, file larghe e arcieri al riparo
   const nemica = a.formazioneMotore('dif');
-  const vuole = nemica ? PEZZI[contromossa(nemica)] : mura ? PEZZI.C : undefined;
+  const fissa = CONSIGLIERE.fissa;
+  const vuole = nemica ? PEZZI[fissa ? contromossaCon(nemica, fissa) : contromossa(nemica)] : mura ? PEZZI.C : undefined;
   // a battaglia cominciata cambiare costa coesione: lo si consiglia solo prima della mischia, e se ne vale la pena
-  const presto = a.t === 0 || (mem.mischia === undefined && !!nemica && guadagno(a, nemica, vuole!) >= 2);
+  // (a fanti partiti è già tardi: il cambio arriverebbe sull'urto, chi gioca lo esegue a mischia cominciata)
+  const presto = a.t === 0 || (mem.mischia === undefined && sc.fanti !== 'carica' && !!nemica && guadagno(a, nemica, vuole!) >= 2);
   if (vuole && presto && fanti) {
     if (sc.formazione !== vuole.formazione) {
       return vuole.formazione === 'compatta'
-        ? { c: 'form-compatta', testo: 'Signore, compattate i ranghi!', perche: nemica ? `contro la loro ${nomi(nemica)} il quadrato vince` : 'stretti si regge meglio' }
-        : { c: 'form-lunga', testo: mura ? 'Allargate le file, signore: le frecce delle mura ne prenderanno meno!' : 'Signore, allungate la fila!', perche: nemica ? `contro la loro ${nomi(nemica)} la linea lunga vince` : 'larghi si offre meno bersaglio' };
+        ? { c: 'form-compatta', voce: 'compatta', testo: 'Signore, compattate i ranghi!', perche: nemica ? `contro la loro ${nomi(nemica)} il quadrato vince` : 'stretti si regge meglio' }
+        : { c: 'form-lunga', voce: 'lunga', testo: mura ? 'Allargate le file, signore: le frecce delle mura ne prenderanno meno!' : 'Signore, allungate la fila!', perche: nemica ? `contro la loro ${nomi(nemica)} la linea lunga vince` : 'larghi si offre meno bersaglio' };
     }
     if (sc.arcieri !== vuole.arcieri && arcieri) {
       return vuole.arcieri === 'avanti'
-        ? { c: 'arc-avanti', testo: 'Servono subito arcieri ai lati!', perche: 'dai fianchi tirano meglio (ma sono più esposti)' }
-        : { c: 'arc-dietro', testo: 'Arcieri dietro i fanti, signore: al riparo!', perche: mura ? 'fuori dal tiro delle mura' : 'protetti dai fanti, li perdiamo meno' };
+        ? { c: 'arc-avanti', voce: 'arc-avanti', testo: 'Servono subito arcieri ai lati!', perche: 'dai fianchi tirano meglio (ma sono più esposti)' }
+        : { c: 'arc-dietro', voce: 'arc-dietro', testo: 'Arcieri dietro i fanti, signore: al riparo!', perche: mura ? 'fuori dal tiro delle mura' : 'protetti dai fanti, li perdiamo meno' };
     }
   }
   // schierati: si comincia (i fanti aspettano, gli arcieri tirano)
-  if (a.t === 0 && !inCorso) return { c: 'via', testo: 'Siamo schierati: date il via, signore!', perche: "lasciate tirare gli arcieri, l'attacco dopo" };
+  if (a.t === 0 && !inCorso) return { c: 'via', voce: 'via', testo: 'Siamo schierati: date il via, signore!', perche: "lasciate tirare gli arcieri, l'attacco dopo" };
+  const campo = !mura && mem.mischia !== undefined && fanti > 0;
+  // prima l'attacco e la cavalleria, poi le correzioni: il loro momento dura pochi secondi, una correzione può aspettarne due
+  // (la verifica col giocatore che ascolta la voce: tools/taratura/voce.run.ts)
+  const cav = a.t > 0 && a.cavalleria.att?.fase === 'pronta' && a.puoCaricare('att');
+  if (!CONSIGLIERE.priorita && campo && CONSIGLIERE.correggi) {
+    const k = correzione(a, mem, arcieri);
+    if (k) return k;
+  }
   // l'attacco: in campo aperto quando comincia la mischia (o dopo un po'); con le mura quando c'è una breccia
-  if (sc.fanti !== 'carica' && fanti) {
+  if (sc.fanti !== 'carica' && fanti && !(campo && sc.fanti === 'arretra')) {
     const breccia = a.strutture.some(s => s.giro >= 0 && s.giu);
     // senza più trabucchi la breccia non verrà: aspettare dà solo tempo alle frecce delle mura
     const trabucchi = a.di('catapulte').some(u => !u.ariete);
     const ora = mura ? breccia || !trabucchi || a.t > 150 : mem.mischia !== undefined || a.t > 25 || distanzaNemico(a) < CONSIGLIERE.anticipo;
-    // la cavalleria pronta parte insieme ai fanti, in un ordine solo: il colpo combinato vale molto più di due ordini separati
-    // (la verifica col giocatore che risponde in 1-2 secondi: mezzo secondo di scarto fra fanti e cavalli costa un quarto delle vittorie)
-    if (ora && a.t > 0 && a.cavalleria.att?.fase === 'pronta' && a.puoCaricare('att')) return { c: 'attacco-cavalleria', testo: 'Fanti e cavalieri, all\'attacco insieme!', perche: 'il colpo combinato: i cavalli piombano mentre i fanti li inchiodano' };
-    if (ora) return { c: 'attacco', ...(mura ? assaltoMura(breccia, trabucchi) : { testo: 'Il nemico è sotto: tutti all\'attacco!', perche: 'le frecce hanno fatto il loro, ora i fanti' }) };
+    // la cavalleria pronta parte insieme ai fanti, in un ordine solo (in campo.ts un clic su Attacco!): il colpo combinato vale
+    // molto più di due ordini separati (mezzo secondo di scarto fra fanti e cavalli costa un quarto delle vittorie)
+    if (ora && cav) {
+      mem.insieme = a.t;
+      return { c: 'attacco-cavalleria', voce: 'attacco-cavalleria', testo: 'Fanti e cavalieri, all\'attacco insieme!', perche: 'il colpo combinato: i cavalli piombano mentre i fanti li inchiodano' };
+    }
+    if (ora) return { c: 'attacco', ...(mura ? assaltoMura(breccia, trabucchi) : { voce: 'attacco', testo: 'Il nemico è sotto: tutti all\'attacco!', perche: 'le frecce hanno fatto il loro, ora i fanti' }) };
   }
-  return cavalleria(a, 'att');
+  // il colpo combinato dato a metà (i fanti sono partiti, i cavalli no): i cavalli, subito
+  if (CONSIGLIERE.priorita && cav && sc.fanti === 'carica' && mem.insieme !== undefined && a.t - mem.insieme < 15)
+    return { c: 'cavalleria', voce: 'cavalleria', testo: 'I fanti sono partiti: ora la cavalleria, subito!', perche: 'il colpo combinato vale solo se i cavalli piombano insieme ai fanti' };
+  const carica = cavalleria(a, 'att');
+  if (carica) return carica;
+  // a mischia cominciata in campo aperto: le correzioni (la formazione secondo il numero, arretrare e ripartire)
+  if (CONSIGLIERE.priorita && campo && CONSIGLIERE.correggi) {
+    const k = correzione(a, mem, arcieri);
+    if (k) return k;
+  }
+  return mura ? null : ritirarsi(a);
+}
+
+/**
+ * In campo aperto, a mischia persa: il morale crolla, quello nemico regge e sul campo restano più nemici che nostri. Ritirarsi in
+ * ordine costa chi è ancora avvinghiato (COMBAT.sganciarsi), ma la rotta ne costa quasi il doppio.
+ */
+function ritirarsi(a: Assalto): Consiglio | null {
+  const noi = a.animo.att.morale, loro = a.animo.dif.morale;
+  if (!a.mischiaInCorso() || noi >= 40 || loro < noi + 20 || a.unita.some(u => u.parte === 'att' && u.rotta)) return null;
+  const in_piedi = (p: 'att' | 'dif') => a.unita.filter(u => u.parte === p && u.tipo !== 'catapulta' && u.morto === undefined && !u.rotta && !u.via).length;
+  if (in_piedi('att') >= in_piedi('dif')) return null;
+  return { c: 'ritirata', voce: 'ritirata', testo: 'La giornata è persa, signore: suonate la ritirata prima che fuggano!', perche: 'sganciarsi in ordine costa uomini, la rotta il doppio' };
+}
+
+/**
+ * In campo aperto, a mischia cominciata: l'elastico di chi resta indietro (COMBAT.numero, COMBAT.recupero). La loro cavalleria
+ * carica: gli arcieri dietro i fanti. Coi fanti in meno il quadrato para e regge la pressione. Fanti sfiniti e in meno: arretrano
+ * a riprendere fiato sotto le frecce dei nostri arcieri, e ripartono quando la coesione è risalita. Chi è in rotta non ascolta.
+ * Allungare la fila quando si è in più non si consiglia: nella verifica (tools/taratura/consiglio.run.ts) il cambio costa più
+ * di quanto renda l'avvolgimento.
+ */
+function correzione(a: Assalto, mem: Memoria, arcieri: number): Consiglio | null {
+  const sc = a.schema!, an = a.animo.att, r = a.rapporto.att, K = COMBAT.correzioni, N = COMBAT.numero;
+  // arretrati: si aspetta il fiato, poi di nuovo all'attacco
+  if (sc.fanti === 'arretra') {
+    mem.arretra ??= a.t;
+    if (an.coesione >= K.ripresa || a.t - mem.arretra >= K.fiato) return { c: 'attacco', voce: 'ripartite', testo: 'Hanno ripreso fiato, signore: di nuovo all\'attacco!', perche: 'la coesione è risalita e il nemico ha preso le nostre frecce' };
+    return null;
+  }
+  if (mem.arretra !== undefined) [mem.ripartiti, mem.arretra] = [a.t, undefined];
+  // al saccheggio l'esercito nemico non c'è più: chi resta difende il palazzo, e le correzioni non servono
+  if (a.sacco) return null;
+  // a battaglia decisa (una parte in rotta) le correzioni non servono più
+  if (a.unita.some(u => u.tipo === 'fante' && !u.squadrone && u.rotta) || a.t < an.cambio) return null;
+  // la loro cavalleria carica: gli arcieri ai lati sono la sua preda, dietro i fanti sono al riparo (Assalto.cacciaArcieri)
+  const cav = a.cavalleria.dif;
+  const ok = CONSIGLIERE.correzioni;
+  if (ok.arcieri && sc.arcieri === 'avanti' && arcieri && cav && cav.fase !== 'pronta' && a.squadrone('dif').length)
+    return { c: 'arc-dietro', voce: 'arc-dietro', testo: 'La loro cavalleria punta i nostri arcieri: dietro i fanti, presto!', perche: 'ai lati sono la sua preda, dietro i fanti sono al riparo' };
+  // la formazione secondo il numero: non più spesso di COMBAT.numero.adattaOgni dall'ultimo cambio
+  if (mem.formaVista !== sc.formazione) [mem.formaVista, mem.forma] = [sc.formazione, a.t];
+  if (ok.compatta && !CONSIGLIERE.fissa && a.t - (mem.forma ?? -99) >= N.adattaOgni && r < N.adattaSotto && sc.formazione === 'lunga')
+    return { c: 'form-compatta', voce: 'compatta', testo: 'Sono più di noi: serrate i ranghi, signore!', perche: 'in pochi il quadrato para di più e regge la pressione' };
+  // sfiniti e in meno: un passo indietro, gli arcieri coprono
+  if (ok.arretra && sc.fanti === 'carica' && r < K.arretraSotto && an.coesione < K.sfiniti && a.t - (mem.ripartiti ?? -99) >= K.pausa)
+    return { c: 'fanti-arretra', voce: 'arretra', testo: arcieri ? 'I fanti sono sfiniti: arretrate, gli arcieri vi coprono!' : 'I fanti sono sfiniti: arretrate a riprendere fiato!', perche: 'staccati dalla mischia riprendono coesione e forze' };
+  return null;
 }
 
 /** Perché assalire adesso la città murata: la breccia, i trabucchi perduti o il sole che cala. */
-function assaltoMura(breccia: boolean, trabucchi: boolean): { testo: string; perche: string } {
-  if (breccia) return { testo: "C'è una breccia nelle mura: all'attacco!", perche: 'dalla breccia si entra senza sfondare la porta' };
-  if (!trabucchi) return { testo: 'I trabucchi sono perduti: alla porta, signore!', perche: 'la breccia non verrà: aspettare non serve più, si entra sfondando la porta' };
-  return { testo: 'Il sole cala: alla porta, ora o mai più!', perche: 'le mura reggono, ma il tempo stringe' };
+function assaltoMura(breccia: boolean, trabucchi: boolean): { voce: string; testo: string; perche: string } {
+  if (breccia) return { voce: 'breccia', testo: "C'è una breccia nelle mura: all'attacco!", perche: 'dalla breccia si entra senza sfondare la porta' };
+  if (!trabucchi) return { voce: 'porta', testo: 'I trabucchi sono perduti: alla porta, signore!', perche: 'la breccia non verrà: aspettare non serve più, si entra sfondando la porta' };
+  return { voce: 'porta', testo: 'Il sole cala: alla porta, ora o mai più!', perche: 'le mura reggono, ma il tempo stringe' };
 }
 
 /** Quanti passi della matrice si guadagnano passando da quella attuale a `vuole`, contro `nemica`. */
@@ -139,22 +238,22 @@ const nomi = (f: FormazioneMotore) => NOMI[f];
 /** Chi difende la città: la schermaglia, la cavalleria, l'ultima difesa, la resa. */
 function difesa(a: Assalto, inCorso: boolean): Consiglio | null {
   if (a.resa) return null;
-  if (a.t === 0 && !inCorso) return { c: 'via', testo: 'Le mura sono pronte, signore: date il via!', perche: 'mura e guardie fanno da sé' };
+  if (a.t === 0 && !inCorso) return { c: 'via', voce: 'via-mura', testo: 'Le mura sono pronte, signore: date il via!', perche: 'mura e guardie fanno da sé' };
   const k = a.sacco, d = a.disperazione();
   // il saccheggio è cominciato: se i nostri sono ancora tanti si esce a combattere per la vita; se sono pochissimi, la resa
   if (k && !a.vita && k.ondata < ONDATE.length && a.restanti() > 0) {
-    if (d > 1) return { c: 'vita', testo: 'Saccheggiano il palazzo! Uscite tutti a combattere per la vita!', perche: 'siamo più di loro: tutto o niente conviene' };
-    if (d < 0.5 && a.resaPossibile) return { c: 'resa', testo: 'Non possiamo vincere, signore: chiedete la resa.', perche: 'si salva quel che resta' };
-    if (a.schermagliaPronta && d > POCHI) return { c: 'schermaglia', testo: 'Sono pochi: mandate fuori una schermaglia!', perche: "costa uomini all'ultima difesa, ma li rallenta" };
+    if (d > 1) return { c: 'vita', voce: 'vita', testo: 'Saccheggiano il palazzo! Uscite tutti a combattere per la vita!', perche: 'siamo più di loro: tutto o niente conviene' };
+    if (d < 0.5 && a.resaPossibile) return { c: 'resa', voce: 'resa', testo: 'Non possiamo vincere, signore: chiedete la resa.', perche: 'si salva quel che resta' };
+    if (a.schermagliaPronta && d > POCHI) return { c: 'schermaglia', voce: 'schermaglia', testo: 'Sono pochi: mandate fuori una schermaglia!', perche: "costa uomini all'ultima difesa, ma li rallenta" };
   }
   return cavalleria(a, 'dif');
 }
 
 /** In campo aperto coi briganti: si tiene la linea finché arrivano (gli arcieri tirano), poi si carica. */
 function campoAperto(a: Assalto, inCorso: boolean): Consiglio | null {
-  if (a.t === 0 && !inCorso) return { c: 'via', testo: 'Siamo schierati davanti alla porta: date il via!', perche: 'tenete la linea e lasciate tirare gli arcieri' };
+  if (a.t === 0 && !inCorso) return { c: 'via', voce: 'via', testo: 'Siamo schierati davanti alla porta: date il via!', perche: 'tenete la linea e lasciate tirare gli arcieri' };
   const nem = a.animo.att, vicini = a.mischiaInCorso();
-  if (a.postura === 'linea' && (vicini || nem.morale < 40)) return { c: 'carica', testo: vicini ? 'Sono addosso alla linea: caricate, ora!' : 'I briganti vacillano: caricate!', perche: 'tutti insieme, prima che si riprendano' };
-  if (a.postura === 'carica' && !vicini && nem.morale >= 60 && a.t < 20) return { c: 'linea', testo: 'Troppo presto, signore: tenete la linea!', perche: 'gli arcieri devono tirare prima che arrivino' };
+  if (a.postura === 'linea' && (vicini || nem.morale < 40)) return { c: 'carica', voce: 'carica', testo: vicini ? 'Sono addosso alla linea: caricate, ora!' : 'I briganti vacillano: caricate!', perche: 'tutti insieme, prima che si riprendano' };
+  if (a.postura === 'carica' && !vicini && nem.morale >= 60 && a.t < 20) return { c: 'linea', voce: 'linea', testo: 'Troppo presto, signore: tenete la linea!', perche: 'gli arcieri devono tirare prima che arrivino' };
   return null;
 }

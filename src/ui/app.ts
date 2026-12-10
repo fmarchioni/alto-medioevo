@@ -1282,7 +1282,7 @@ function renderSetup(ui: UiState): string {
         <option value="molto" ${ui.setup.sorte === 'molto' ? 'selected' : ''}>molto (un fatto ogni due anni)</option>
       </select></label>
       <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
-      <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto battaglie <small>(sul campo lampeggiano il reparto e l'ordine che consiglia il consigliere di guerra)</small></label>
+      <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto battaglie <small>(sul campo il consigliere di guerra grida l'ordine, e nella pulsantiera lampeggiano il reparto e l'ordine da dare)</small></label>
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}

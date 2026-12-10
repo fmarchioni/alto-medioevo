@@ -8,6 +8,7 @@
 import { BATTAGLIA } from './percorsi';
 import { toWorld } from '../ui/citta/iso';
 import type { Assalto, Evento, Proiettile, Unita } from './sim';
+import { Banditore, VOCI } from './banditore';
 
 type Nome = 'battaglia' | 'freccia' | 'spada' | 'corno' | 'masso' | 'crollo' | 'urlo' | 'ariete';
 /** volume di ciascuno, e quante volte al secondo al più */
@@ -24,6 +25,8 @@ const SUONI: Record<Nome, { vol: number; ogni: number }> = {
 /** il fragore: a riposo, e quanto sale al massimo; colpi in mischia (negli ultimi MISCHIA secondi) per arrivarci */
 const FOLLA_BASSA = 0.06, FOLLA_ALTA = 1.1, MISCHIA = 2.5, PIENA = 8;
 const MUTO = 'alto-medioevo/assalto-muto';
+/** la voce del consigliere: volume; il silenzio in testa e in coda si salta (sotto la soglia, lasciandone `margine` secondi) */
+const VOCE = { vol: 1.1, soglia: 0.03, margine: 0.05 };
 
 export class Suoni {
   private ctx = new AudioContext();
@@ -35,6 +38,10 @@ export class Suoni {
   private colpi = new Map<Unita, number>();
   private morti = new Set<Unita>();
   private mischia: number[] = [];
+  /** le voci del consigliere (public/battaglia/voci), caricate all'inizio, col tratto da suonare senza il silenzio; quella che parla */
+  private voci = new Map<string, { b: AudioBuffer; da: number; dura: number }>();
+  private parla?: AudioBufferSourceNode;
+  private banditore = new Banditore(v => this.voci.get(v)?.dura ?? 0);
   /** quante volte è partito ciascuno, per la prova (?provaaudio) */
   private contati: Partial<Record<Nome, number>> = {};
   muto = localStorage.getItem(MUTO) === '1';
@@ -47,6 +54,8 @@ export class Suoni {
         this.buf.set(n, b);
         if (n === 'battaglia') this.avviaFolla();
       }).catch(() => undefined);
+    for (const v of VOCI)
+      fetch(`${BATTAGLIA}voci/${v}.mp3`).then(r => r.arrayBuffer()).then(b => this.ctx.decodeAudioData(b)).then(b => this.voci.set(v, { b, ...parlato(b) })).catch(() => undefined);
   }
 
   /** Al primo clic o tasto: il browser tiene l'audio fermo fino a lì. */
@@ -121,6 +130,24 @@ export class Suoni {
     this.contati.corno = (this.contati.corno ?? 0) + 1;
   }
 
+  /**
+   * Il consigliere di guerra, a ogni fotogramma: `voce` è la battuta del consiglio di adesso (public/battaglia/voci/<voce>.mp3).
+   * Quando gridarla lo decide il Banditore (banditore.ts); si grida dal centro, sopra il fragore. Ad audio fermo (prima del
+   * primo clic, o muto) tace, e non conta come detta.
+   */
+  consigliere(voce: string | undefined): void {
+    if (!this.attivo || (voce && !this.voci.has(voce))) return;
+    const nome = this.banditore.passo(this.ctx.currentTime, voce), v = nome && this.voci.get(nome);
+    if (!v) return;
+    this.parla?.stop();
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    src.buffer = v.b;
+    g.gain.value = VOCE.vol;
+    src.connect(g).connect(this.uscita);
+    src.start(0, v.da, v.dura);
+    this.parla = src;
+  }
+
   /** Gli eventi della simulazione che si sentono. */
   evento(e: Evento): void {
     const p = toWorld(e.gx, e.gy);
@@ -181,5 +208,16 @@ export class Suoni {
     this.colpi.clear();
     this.morti.clear();
     this.mischia = [];
+    this.banditore.azzera();
   }
+}
+
+/** Il tratto parlato di una battuta: dal primo all'ultimo campione sopra VOCE.soglia, con VOCE.margine secondi intorno. */
+function parlato(b: AudioBuffer): { da: number; dura: number } {
+  const c = b.getChannelData(0);
+  let i = 0, j = c.length - 1;
+  while (i < j && Math.abs(c[i]) < VOCE.soglia) i++;
+  while (j > i && Math.abs(c[j]) < VOCE.soglia) j--;
+  const da = Math.max(0, i / b.sampleRate - VOCE.margine), a = Math.min(b.duration, j / b.sampleRate + VOCE.margine);
+  return a > da ? { da, dura: a - da } : { da: 0, dura: b.duration };
 }
