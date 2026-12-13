@@ -1,13 +1,13 @@
 /**
  * Vista moderna: gli effetti, come particelle semplici disegnate in codice
- * (fumo, polvere di cantiere, fuoco, monete, spruzzi, coriandoli).
+ * (fumo, polvere di cantiere, fuoco, monete, spruzzi, coriandoli, cavallette).
  *
  * Coordinate di mondo (quelle di `toWorld`): le sorgenti restano accese finché
  * la scena non cambia, oppure per un tempo dato; le particelle vivono e
  * muoiono da sole. Nessuna dipendenza dal DOM: `draw` riceve il contesto.
  */
 
-export type Kind = 'fumo' | 'polvere' | 'fuoco' | 'moneta' | 'goccia' | 'coriandolo';
+export type Kind = 'fumo' | 'polvere' | 'fuoco' | 'moneta' | 'goccia' | 'coriandolo' | 'locusta';
 
 export interface Emitter {
   kind: Kind;
@@ -84,6 +84,8 @@ export class Effects {
       case 'fuoco': this.particles.push({ kind, x: px, y: py, vx: (r() - 0.5) * 8 * scale, vy: -(16 + r() * 18) * scale, age: 0, life: (0.45 + r() * 0.4) * scale, size: (3 + r() * 3.5) * scale, v: r() }); break;
       case 'moneta': this.particles.push({ kind, x: px, y: py, vx: vx + (r() - 0.5) * 14, vy: -(34 + r() * 16), age: 0, life: 1.1 + r() * 0.5, size: 2.6, v: r() }); break;
       case 'goccia': this.particles.push({ kind, x: px, y: py, vx: (r() - 0.5) * 20, vy: -(18 + r() * 20), age: 0, life: 0.6 + r() * 0.4, size: 1.4 + r(), v: r() }); break;
+      // la cavalletta: un puntino scuro che vola a zig-zag attorno allo sciame
+      case 'locusta': this.particles.push({ kind, x: px, y: py + (r() - 0.5) * spread * 0.5, vx: (r() - 0.5) * 50, vy: (r() - 0.5) * 30, age: 0, life: 0.9 + r() * 0.8, size: 1.8 + r() * 1.2, v: r() }); break;
       case 'coriandolo': this.particles.push({ kind, x: px, y: py, vx: (r() - 0.5) * 70, vy: -(60 + r() * 50), age: 0, life: 2 + r() * 1.2, size: 2 + r() * 1.5, v: r() }); break;
     }
   }
@@ -105,6 +107,7 @@ export class Effects {
       if (p.kind === 'moneta' || p.kind === 'goccia' || p.kind === 'coriandolo') p.vy += (p.kind === 'coriandolo' ? 70 : 90) * dt;
       if (p.kind === 'coriandolo') p.vx *= 1 - dt * 1.2;
       if (p.kind === 'fumo') p.vx += dt * 2;
+      if (p.kind === 'locusta') { p.vx += Math.sin(p.age * 14 + p.v * 9) * 160 * dt; p.vy += Math.cos(p.age * 11 + p.v * 7) * 110 * dt; }
     }
     this.particles = this.particles.filter(p => p.age < p.life);
   }
@@ -153,6 +156,13 @@ export class Effects {
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           ctx.fill();
+          break;
+        case 'locusta':
+          // il corpo scuro e un'ala che batte, più chiara
+          ctx.fillStyle = `rgba(${40 + Math.round(p.v * 30)}, ${36 + Math.round(p.v * 24)}, 14, ${Math.min(1, (1 - t) * 3)})`;
+          ctx.fillRect(p.x - p.size, p.y - p.size / 2, p.size * 2, p.size);
+          ctx.fillStyle = `rgba(150, 140, 80, ${0.7 * Math.min(1, (1 - t) * 3)})`;
+          ctx.fillRect(p.x - p.size / 2, p.y - p.size * (Math.sin(p.age * 40 + p.v * 9) > 0 ? 1.4 : 0.9), p.size, p.size / 2);
           break;
         case 'coriandolo':
           ctx.globalAlpha = Math.min(1, (1 - t) * 2.5);

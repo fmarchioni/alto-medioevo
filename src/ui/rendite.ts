@@ -209,7 +209,7 @@ export function renderLive(g: Game, r: Rates): string {
   // con la riforma il signore non vede coefficienti né la riduzione oltre il tetto
   const reform = p.fiducia !== undefined;
   const vass = p.vassalli
-    ? `<tr><td>Tributo dei vassalli${g.state.options.vassalTributeCredited ? '' : ' <small>(solo credito, regola originale)</small>'}</td><td>${n(p.vassalli)}</td></tr>`
+    ? `<tr><td>Tributo dei vassalli${g.state.options.vassalTributeCredited ? '' : ' <small>(solo credito, regola originale)</small>'}${p.vassalliBorghi ? ` <small>(dai borghi ${n(p.vassalliBorghi)})</small>` : ''}</td><td>${n(p.vassalli)}</td></tr>`
     : '';
   return `
     ${reform ? '' : `<div class="meter ${sum > RATE_SUM_CAP ? 'over' : ''}" aria-label="somma delle gabelle">
@@ -277,7 +277,6 @@ export function renderRendite(g: Game, ui: RenditeUi, badges?: RateBadges, befor
       ${notes ? `<div class="rate-note" id="rn-${k}">${notes[k] ?? ''}</div>` : ''}
     </div>`).join('');
   return `${speechBox(BONIFACIO, ui.advisor)}${before}
-    <div class="chips">${presets(p, sc).map(x => `<button class="chip" data-act="rPreset" data-preset="${x.id}">${x.label} <small>${x.rates.bevere}/${x.rates.macina}/${x.rates.commerzio}</small></button>`).join('')}</div>
     <div class="rate-cards">${cards}</div>
     <div id="rendite-live">${renderLive(g, ui.draft)}</div>
     ${ui.help ? `<div class="help-pop" role="dialog" aria-label="Consiglio sulla gabella">

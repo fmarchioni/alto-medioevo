@@ -23,6 +23,8 @@ export const INT = Math.floor;
  * l'economia corre più svelta senza che una voce diventi più conveniente delle altre.
  * 1 = la rendita del listato; 1.1 = +10% (dal 2026-12-08: in Spade e Castelli l'economia ristagnava per dieci anni intorno
  * ai 2000 scudi l'anno). Si cambia qui, e vale da subito, anche per le partite salvate.
+ * Si cambia anche dal pulsante Settings della pagina iniziale (src/impostazioni): per una partita, o su disco in
+ * src/impostazioni/impostazioni.json, che vale sopra questo numero.
  * Per controllare l'equilibrio con le partite fra bot: $env:TARATURA_RENDITA=1.2; npm run taratura
  */
 export const RENDITA = { moltiplicatore: 1.1 };

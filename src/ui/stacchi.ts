@@ -71,8 +71,11 @@ export function staccoDi(g: Game, avviso: Stacco | null = null, dispacci: Stacco
     }
     case 'fatto':
       // l'incendio da spegnere nella città: nessuna musica sopra il campanello; domato, la festa se spento tutto
-      if (ph.fiamme && ph.awaitingChoice) return null;
+      if ((ph.fiamme || ph.sciami || ph.caccia) && ph.awaitingChoice) return null;
+      // il ciambellano preso: la festa, già prima della scelta
+      if (ph.preso || ph.outcome?.preso) return { tipo: 'festa', key: `${base}-${ph.id}-preso` };
       if (ph.outcome?.danno !== undefined) return { tipo: ph.outcome.danno <= INCENDIO_MIN ? 'festa' : 'scongiuro', key: `${base}-${ph.id}-domato` };
+      if (ph.outcome?.presi !== undefined && ph.outcome.presi > 0) return { tipo: 'scongiuro', key: `${base}-${ph.id}-scacciate` };
       return { tipo: FATTO[ph.id], key: `${base}-${ph.id}` };
     case 'impresa':
       return { tipo: ph.esito === 'riuscita' ? 'festa' : 'intrigo', key: `${base}-${ph.id}` };

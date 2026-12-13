@@ -175,13 +175,17 @@ export function sensaleVerdict(g: Game, r: { bevere: number; macina: number; com
  * - ideali: più rendita entro i limiti: a lungo andare restano almeno "buono" (se un gruppo è già scontento, per
  *   lui non si va oltre il mantenere);
  * - rapide: per migliorare l'umore: i contenti salgono a "ottimo", gli scontenti tornano a "buono" già l'anno prossimo
- *   (o tutto a zero se nemmeno così basta). Null se sono già tutti "ottimo".
+ *   (o tutto a zero se nemmeno così basta). Null se sono già tutti "ottimo";
+ * - massimo: spremere il massimo al limite dell'iniquo: le gabelle più alte con cui l'anno prossimo popolo e mercanti
+ *   sono ancora contenti (niente rivolte né fughe), anche se a lungo andare scontenterebbero; agli scontenti non si
+ *   chiede di più (per loro vale il mantenere).
  * Il signore ci aggiunge del suo, se sa che l'anno è andato meglio o peggio di quel che il consigliere crede.
  */
 export interface Consiglio {
   mantenere: Rates;
   ideali: Rates;
   rapide: Rates | null;
+  massimo: Rates;
   /** chi è scontento (sotto "buono"): il popolo, i mercanti o entrambi */
   popolo: boolean;
   mercanti: boolean;
@@ -230,8 +234,12 @@ export function sensaleConsiglio(g: Game): Consiglio | null {
   const cMigl = tristeF
     ? commerzio(c => e.nextF(c) >= buono && e.metaF(c) >= buono)
     : e.f0 >= ottimo ? null : commerzio(c => e.metaF(c) >= ottimo);
+  // spremere: contenti ancora per un anno, al limite
+  const pMax = tristeU ? pMant : popolo((b, m) => e.nextU(b, m) >= buono);
+  const cMax = tristeF ? cMant : commerzio(c => e.nextF(c) >= buono);
   return {
     mantenere: cap({ ...pMant, commerzio: cMant }),
+    massimo: cap({ ...pMax, commerzio: cMax }),
     ideali: cap({ ...pRend, commerzio: cRend }),
     rapide: pMigl || cMigl !== null ? cap({ ...(pMigl ?? pMant), commerzio: cMigl ?? cMant }) : null,
     popolo: tristeU,

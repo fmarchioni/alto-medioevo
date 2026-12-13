@@ -65,10 +65,10 @@ export const BATTLE_OPTIONS: readonly FactionOption[] = ['combattere', 'affronta
  */
 export const CIGNO_RANK = 5;
 /** probabilità, a ogni anno da principe, che arrivi il grande esercito (finché non è arrivato) */
-export const CIGNO_CHANCE = 0.4;
+export let CIGNO_CHANCE = 0.4;
 /** quante volte un'orda normale dello stesso anno: le espansioni possono alzarlo (Spade e castelli) */
-export const CIGNO_MULT = 1.5;
-export const CIGNO_LOOT = 3;
+export let CIGNO_MULT = 1.5;
+export let CIGNO_LOOT = 3;
 /** il giogo: quota delle rendite alla fazione, per tre incassi (l'anno dell'esercito e i due seguenti) */
 export const GIOGO_QUOTA = 0.5;
 export const GIOGO_ANNI = 3;
@@ -90,19 +90,19 @@ export const LEVA_ANNI = 2;
  * i feudi che crescono. Ogni fazione ha la sua forza (gli Ungari arrivano in
  * massa, i Saraceni con poche navi), e ogni orda varia del ±20%.
  */
-export const HORDE_BASE = 450;
-export const HORDE_GROWTH = 1.16;
+export let HORDE_BASE = 450;
+export let HORDE_GROWTH = 1.16;
 /** Gli Ungari vengono per il grano: un feudo che ne ha meno di queste misure non lo assalgono, e si sorteggia un'altra carta. */
-export const UNGARI_GRANO_MIN = 1000;
+export let UNGARI_GRANO_MIN = 1000;
 /** Carte che si possono scartare così nello stesso anno, prima di lasciarlo senza imprevisto. */
 export const UNGARI_TENTATIVI = 5;
 
 export const FACTION_STRENGTH: Record<FactionId, number> = { franchi: 1.1, ungari: 1.25, longobardi: 1, bizantini: 1.05, saraceni: 0.9 };
 /** un servo armato alla meglio vale mezzo soldato nemico */
-export const SERVO_VALUE = 0.5;
+export let SERVO_VALUE = 0.5;
 /** probabilità di vittoria mai sotto il 5% né sopra il 95%: la fortuna conta sempre un poco */
-export const MIN_WIN = 0.05;
-export const MAX_WIN = 0.95;
+export let MIN_WIN = 0.05;
+export let MAX_WIN = 0.95;
 
 /** Uomini dell'orda di `f` nell'anno 900 + q (r: numero casuale in [0,1)). */
 export const hordeSize = (f: FactionId, q: number, r: number) =>
@@ -173,17 +173,17 @@ const WEIGHT_MOD: Record<PactKind, number> = {
   respinti: 0.4, tributari: 1.6, matrimonio: 0, vassallo: 0, protettorato: 0, corrotti: 0.3, accordi: 2, clausole: 1, devastati: 1, parentela: 0, vendetta: VENDETTA_PESO, giogo: 0,
 };
 
-export const BASE_ATTACK_SLOTS = 4;
-export const MAX_ATTACK_SLOTS = 13;
+export let BASE_ATTACK_SLOTS = 4;
+export let MAX_ATTACK_SLOTS = 13;
 /** il protettorato bizantino tiene lontane quasi tutte le fazioni, il vassallaggio longobardo metà */
 export const PROTETTORATO_SHIELD = 0.25;
 export const VASSALLO_SHIELD = 0.5;
 
 /** Tassa del duca longobardo sul raccolto, e raccolto perduto nei campi devastati dagli Ungari. */
-export const VASSALLO_HARVEST_TAX = 0.15;
-export const DEVASTATION_HARVEST_LOSS = 0.3;
+export let VASSALLO_HARVEST_TAX = 0.15;
+export let DEVASTATION_HARVEST_LOSS = 0.3;
 /** Protettorato: tributo sulla rendita e bonus del commercio (mercati e opifici). */
-export const PROTETTORATO_TRIBUTE = 0.1;
+export let PROTETTORATO_TRIBUTE = 0.1;
 export const PROTETTORATO_TRADE_BONUS = 0.25;
 /** Accordi saraceni: bonus dei mercati. */
 export const ACCORDI_MARKET_BONUS = 0.3;
@@ -192,8 +192,8 @@ export const ACCORDI_MARKET_BONUS = 0.3;
  * piccolo che una parte della rendita (CLAUSOLE_QUOTA) va a loro finché durano gli accordi. Ci si accorge
  * solo dopo aver firmato.
  */
-export const CLAUSOLE_CHANCE = 0.3;
-export const CLAUSOLE_QUOTA = 0.15;
+export let CLAUSOLE_CHANCE = 0.3;
+export let CLAUSOLE_QUOTA = 0.15;
 /**
  * Le clausole ci sono? Un tiro a parte, fisso per anno, feudo e tesoro: la sequenza RND del gioco non
  * cambia (le scelte senza battaglia non ne consumano).
@@ -201,6 +201,28 @@ export const CLAUSOLE_QUOTA = 0.15;
 export function clausoleNascoste(p: Player, q: number): boolean {
   const seed = (Math.imul(q + 1, 2654435761) ^ Math.imul(p.feudo + 1, 40503) ^ INT(Math.abs(p.scudi))) >>> 0;
   return new Mulberry32(seed).next() < CLAUSOLE_CHANCE;
+}
+
+/**
+ * Il riscatto ai Saraceni, senza scudi, si paga in grano. Con meno di GABBO_GRANO_MIN misure i sacchi sono quasi vuoti: con
+ * probabilità GABBO_SCOPERTO se ne accorgono e attaccano (Game.chooseFaction: resta solo la difesa), altrimenti se ne vanno
+ * gabbati, e tornano di sicuro entro GABBO_RITORNO anni (Player.gabbati).
+ */
+export let GABBO_GRANO_MIN = 2000;
+export let GABBO_SCOPERTO = 0.5;
+/** Gabbati, tornano di sicuro: al più tardi dopo tanti anni (Game.ritornoGabbati). */
+export const GABBO_RITORNO = 2;
+/** L'anno (q) in cui i Saraceni gabbati nell'anno `q` tornano: uno dei GABBO_RITORNO seguenti, con un tiro a parte come gli altri. */
+export function annoRitorno(p: Player, q: number): number {
+  const seed = (Math.imul(q + 1, 1597334677) ^ Math.imul(p.feudo + 1, 3812015801) ^ INT(Math.abs(p.grano))) >>> 0;
+  return q + 1 + Math.floor(new Mulberry32(seed).next() * GABBO_RITORNO);
+}
+/** Il riscatto del signore sarebbe in grano, e di grano non ne ha abbastanza. */
+export const riscattoMagro = (p: Player): boolean => p.scudi < tributeCost(p, 'saraceni') && p.grano < GABBO_GRANO_MIN;
+/** Se ne accorgono? Un tiro a parte, fisso per anno, feudo e grano, come clausoleNascoste: la sequenza RND non cambia. */
+export function gabboScoperto(p: Player, q: number): boolean {
+  const seed = (Math.imul(q + 1, 2246822519) ^ Math.imul(p.feudo + 1, 3266489917) ^ INT(Math.abs(p.grano)) ^ Math.imul(INT(Math.abs(p.scudi)), 31)) >>> 0;
+  return new Mulberry32(seed).next() < GABBO_SCOPERTO;
 }
 
 export const pactsOf = (p: Player): Pact[] => p.patti ?? [];
@@ -331,8 +353,27 @@ const share = (scudi: number, pct: number, min: number) => Math.max(min, INT(Mat
 export const marriageCost = (p: Player) => share(p.scudi, 0.2, 5000);
 export const tributeCost = (p: Player, f: FactionId) => share(p.scudi, f === 'franchi' ? 0.12 : 0.1, f === 'longobardi' ? 300 : 400);
 export const bribeCost = (p: Player) => share(p.scudi, 0.25, 1500);
-/** Il passaggio degli Ungari: la parte del grano che si prendono. */
+/**
+ * Il passaggio degli Ungari: la parte del grano che si prendono, da messere; per ogni grado più su (conte, duca, granduca,
+ * principe) PASSAGGIO_RANGO in più, fino a PASSAGGIO_MAX. Il grano vale poco al prezzo dell'anno: con un quarto solo,
+ * pagare costava a fine partita fino a 60 volte meno che combattere (tools/taratura/fazioni.run.ts, 2026-12-11).
+ */
 export const PASSAGGIO_GRANO = 0.25;
+export const PASSAGGIO_RANGO = 0.1;
+export const PASSAGGIO_MAX = 0.65;
+/** Col grano, gli Ungari si portano via anche questa parte dei servi: senza, pagare costava ancora 30 volte meno che combattere. */
+export const PASSAGGIO_SERVI = 0.08;
+/** La parte del grano del passaggio per il signore `p`, secondo il suo grado. */
+export function quotaPassaggio(p: Player): number {
+  const rango = p.title > 5 ? p.title - 5 : p.title;
+  return Math.min(PASSAGGIO_MAX, PASSAGGIO_GRANO + PASSAGGIO_RANGO * Math.max(0, rango - 1));
+}
+/**
+ * Sconfitti dal dado, la parte degli scudi che la fazione porta via, come ha sempre fatto coi Franchi: così il danno cresce
+ * col tesoro, come la richiesta per non combattere (tributo, riscatto, corruzione). Senza, a fine partita la richiesta valeva
+ * da 4 a 20 volte il danno della sconfitta (tools/taratura/fazioni.run.ts, 2026-12-11). Gli Ungari prendono il grano.
+ */
+export const SACCO_SCUDI: Record<Exclude<FactionId, 'ungari'>, number> = { franchi: 0.15, longobardi: 0.12, bizantini: 0.25, saraceni: 0.12 };
 
 /** Una scelta può essere preclusa (la dote si paga in contanti). */
 export function optionAvailable(p: Player, opt: FactionOption): boolean {
@@ -389,11 +430,11 @@ export const CAMPO_BRUCIATO = 0.03, CAMPI_MAX = 0.3;
  * regge il debito ne risponde a fine anno (usurai, pignoramenti, bancarotta). Al grande esercito (e alla visita chiamata) si
  * deve il giogo, che la sconfitta porta già: con la resa si aggiungono solo i servi.
  */
-export const RESA_SOVRAPPIU = 0.2;
+export let RESA_SOVRAPPIU = 0.2;
 
 /** Quel che la fazione aveva chiesto prima della battaglia: in grano gli Ungari, in scudi le altre. */
 export function richiestaResa(p: Player, f: FactionId): { in: 'scudi' | 'grano'; qty: number } {
-  if (f === 'ungari') return { in: 'grano', qty: INT(Math.max(0, p.grano) * PASSAGGIO_GRANO) };
+  if (f === 'ungari') return { in: 'grano', qty: INT(Math.max(0, p.grano) * quotaPassaggio(p)) };
   return { in: 'scudi', qty: f === 'bizantini' ? bribeCost(p) : tributeCost(p, f) };
 }
 
@@ -526,7 +567,7 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
     // il grande esercito vincitore saccheggia come sempre, e impone anche il giogo
     if (cigno) pact('giogo');
     if (f === 'franchi') {
-      scudi(-share(p.scudi, 0.15, 300));
+      scudi(-share(p.scudi, SACCO_SCUDI.franchi, 300));
       servi(0.03 + 0.03 * m);
       lose('palazzo');
     } else if (f === 'ungari') {
@@ -534,16 +575,18 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
       grano(0.3);
       pact('devastati');
     } else if (f === 'longobardi') {
-      scudi(-(300 + 500 * m));
+      scudi(-Math.max(300 + 500 * m, INT(Math.max(0, p.scudi) * SACCO_SCUDI.longobardi)));
       servi(0.02 + 0.03 * m);
     } else if (f === 'bizantini') {
       lose('mercato');
       lose('opificio');
+      scudi(-share(p.scudi, SACCO_SCUDI.bizantini, 0));
       servi(0.02 + 0.02 * m);
     } else {
       // i Saraceni portano via i servi come schiavi
       servi(0.05 + 0.05 * m);
       lose('mercato');
+      scudi(-share(p.scudi, SACCO_SCUDI.saraceni, 0));
     }
     return out;
   }
@@ -566,7 +609,8 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
       pact('devastati');
       break;
     case 'passaggio':
-      grano(PASSAGGIO_GRANO);
+      grano(quotaPassaggio(p));
+      servi(PASSAGGIO_SERVI);
       pact('tributari');
       break;
     case 'vassallo':
@@ -582,6 +626,10 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
     case 'riscatto': {
       // si paga in denaro se il tesoro basta, altrimenti in grano
       const cost = tributeCost(p, f);
+      if (riscattoMagro(p)) {
+        out.gabbo = 'riuscito';
+        p.gabbati = annoRitorno(p, q);
+      }
       if (p.scudi >= cost) scudi(-cost);
       else grano(0.25);
       pact('tributari');
@@ -625,3 +673,66 @@ export function tradeFactors(p: Player): { mercati: number; opifici: number } {
   if (hasPact(p, 'accordi')) m += ACCORDI_MARKET_BONUS;
   return { mercati: m, opifici: o };
 }
+
+// ---------------------------------------------------------------- il dono di una fazione (imprevisto 2)
+
+/** L'imprevisto 2, "Doni saraceni" nel gioco base: con un'espansione o la Dinastia il dono viene da una fazione. */
+export const DONI = 2;
+/**
+ * Chi porta il dono. Con `perFavore` (Spade e Castelli, la Dinastia) la fazione di cui il signore ha l'amicizia (favore almeno
+ * FAVORE_AMICO; con più d'una, quella col favore più alto); senza amiche, o senza `perFavore` (Le vie dei mercanti), una a
+ * sorte: `seme` sceglie senza consumare RND.
+ */
+export function donatore(p: Player, seme: number, perFavore: boolean): FactionId {
+  if (perFavore) {
+    let best: FactionId | null = null, top = FAVORE_AMICO - 1;
+    for (const f of FACTIONS) {
+      const v = p.favore?.[f] ?? 0;
+      if (v > top) { best = f; top = v; }
+    }
+    if (best) return best;
+  }
+  return FACTIONS[((seme % FACTIONS.length) + FACTIONS.length) % FACTIONS.length];
+}
+
+/** Le costanti regolabili dalle Impostazioni (src/impostazioni/registro.ts): si cambiano qui sotto, senza toccare le altre. */
+export const REGOLABILI = {
+  get CIGNO_CHANCE() { return CIGNO_CHANCE; },
+  set CIGNO_CHANCE(v: number) { CIGNO_CHANCE = v; },
+  get CIGNO_MULT() { return CIGNO_MULT; },
+  set CIGNO_MULT(v: number) { CIGNO_MULT = v; },
+  get CIGNO_LOOT() { return CIGNO_LOOT; },
+  set CIGNO_LOOT(v: number) { CIGNO_LOOT = v; },
+  get HORDE_BASE() { return HORDE_BASE; },
+  set HORDE_BASE(v: number) { HORDE_BASE = v; },
+  get HORDE_GROWTH() { return HORDE_GROWTH; },
+  set HORDE_GROWTH(v: number) { HORDE_GROWTH = v; },
+  get SERVO_VALUE() { return SERVO_VALUE; },
+  set SERVO_VALUE(v: number) { SERVO_VALUE = v; },
+  get MIN_WIN() { return MIN_WIN; },
+  set MIN_WIN(v: number) { MIN_WIN = v; },
+  get MAX_WIN() { return MAX_WIN; },
+  set MAX_WIN(v: number) { MAX_WIN = v; },
+  get BASE_ATTACK_SLOTS() { return BASE_ATTACK_SLOTS; },
+  set BASE_ATTACK_SLOTS(v: number) { BASE_ATTACK_SLOTS = v; },
+  get MAX_ATTACK_SLOTS() { return MAX_ATTACK_SLOTS; },
+  set MAX_ATTACK_SLOTS(v: number) { MAX_ATTACK_SLOTS = v; },
+  get VASSALLO_HARVEST_TAX() { return VASSALLO_HARVEST_TAX; },
+  set VASSALLO_HARVEST_TAX(v: number) { VASSALLO_HARVEST_TAX = v; },
+  get DEVASTATION_HARVEST_LOSS() { return DEVASTATION_HARVEST_LOSS; },
+  set DEVASTATION_HARVEST_LOSS(v: number) { DEVASTATION_HARVEST_LOSS = v; },
+  get PROTETTORATO_TRIBUTE() { return PROTETTORATO_TRIBUTE; },
+  set PROTETTORATO_TRIBUTE(v: number) { PROTETTORATO_TRIBUTE = v; },
+  get CLAUSOLE_CHANCE() { return CLAUSOLE_CHANCE; },
+  set CLAUSOLE_CHANCE(v: number) { CLAUSOLE_CHANCE = v; },
+  get CLAUSOLE_QUOTA() { return CLAUSOLE_QUOTA; },
+  set CLAUSOLE_QUOTA(v: number) { CLAUSOLE_QUOTA = v; },
+  get UNGARI_GRANO_MIN() { return UNGARI_GRANO_MIN; },
+  set UNGARI_GRANO_MIN(v: number) { UNGARI_GRANO_MIN = v; },
+  get GABBO_GRANO_MIN() { return GABBO_GRANO_MIN; },
+  set GABBO_GRANO_MIN(v: number) { GABBO_GRANO_MIN = v; },
+  get GABBO_SCOPERTO() { return GABBO_SCOPERTO; },
+  set GABBO_SCOPERTO(v: number) { GABBO_SCOPERTO = v; },
+  get RESA_SOVRAPPIU() { return RESA_SOVRAPPIU; },
+  set RESA_SOVRAPPIU(v: number) { RESA_SOVRAPPIU = v; },
+};

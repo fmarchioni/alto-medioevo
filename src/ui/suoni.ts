@@ -19,8 +19,12 @@ export type Suono =
   | 'crollo' | 'corno' | 'cavalli' | 'onde' | 'spade' | 'metallo' | 'campane'
   /** l'ambiente della città (citta/ambiente.ts): la campana della chiesa, il galoppo delle bestie, i passi della gente */
   | 'campana' | 'galoppo' | 'passi'
+  /** i soldati in marcia, in ciclo finché la colonna della guerra esce dalla città o vi rientra (citta/ambiente.ts) */
+  | 'marcia'
   /** l'allarme di un imprevisto da sventare con un clic nella città (il ciambellano in fuga) */
-  | 'allarme';
+  | 'allarme'
+  /** le grida della gente agli imprevisti (effetti.ts, voceDi): la peste nei borghi e in città, il ladro, il fuoco, le cavallette, la ribellione */
+  | 'vocePesteBorghi' | 'vocePesteCitta' | 'voceLadro' | 'voceFuoco' | 'voceCavallette' | 'voceRibellione';
 
 export interface Effetto {
   file: string;
@@ -67,7 +71,14 @@ export const CONFIG_SUONI_DEFAULT: ConfigSuoni = {
     campana: e('campana.mp3', 0.9),
     galoppo: e('galoppo.mp3', 0.6),
     passi: e('passi.mp3', 0.45),
+    marcia: e('marcia.mp3', 0.6),
     allarme: e('campanello.mp3', 0.7, 2.5),
+    vocePesteBorghi: e('voci/peste-borghi.mp3', 0.9),
+    vocePesteCitta: e('voci/peste-citta.mp3', 0.9),
+    voceLadro: e('voci/ladro.mp3', 0.9),
+    voceFuoco: e('voci/fuoco.mp3', 0.9),
+    voceCavallette: e('voci/cavallette.mp3', 0.9),
+    voceRibellione: e('voci/ribellione.mp3', 0.9),
   },
 };
 export const SUONI = Object.keys(CONFIG_SUONI_DEFAULT.effetti) as Suono[];
@@ -166,6 +177,15 @@ export function suonaEffetto(s: Suono, chiave?: string): void {
       stop();
     }
   });
+}
+
+/** Le grida già fatte sentire: ognuna una volta sola per il suo momento (chiave), anche se la schermata si ridisegna. */
+const gridate = new Set<string>();
+/** Una voce (un grido della gente, vedi effetti.ts): suona una volta per `chiave`, sopra l'effetto della schermata. */
+export function suonaVoce(s: Suono, chiave: string): void {
+  if (gridate.has(chiave)) return;
+  gridate.add(chiave);
+  suonaEffetto(s);
 }
 
 /** File e volume di un effetto (quello della configurazione per quello generale, senza la scelta del giocatore). */

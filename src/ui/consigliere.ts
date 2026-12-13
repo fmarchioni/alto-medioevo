@@ -38,8 +38,8 @@ export function renderConsigliereRendite(g: Game, say?: string): string {
   const c = CONSIGLIERI[grado];
   const gabelle = c.sensale ? (say || consiglioLine(g)) : (say || `Le gabelle non sono il mio mestiere, ${h}: io guardo il regno, e a fine anno vi scriverò.`);
   const btns = c.sensale ? consigliButtons(g) : '';
-  return `<div class="sensale-offer">${speechBox(CONSIGLIERE_SPEAKERS[grado], gabelle)}${btns}
-    <details class="sensale-info"><summary>Cambiare o congedare il consigliere</summary>${tabella}<div class="btns"><button data-act="congedaConsigliere">Congedate ${c.nome}</button></div></details></div>`;
+  return `<div class="sensale-offer">${speechBox(CONSIGLIERE_SPEAKERS[grado], gabelle)}
+    <details class="sensale-info"><summary>Cambiare o congedare il consigliere</summary>${tabella}<div class="btns"><button data-act="congedaConsigliere">Congedate ${c.nome}</button></div></details>${btns}</div>`;
 }
 
 /** Il consiglio di Ser Liutprando prima di decidere (null: nessuno). */

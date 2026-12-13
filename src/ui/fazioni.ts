@@ -6,8 +6,8 @@
  * come per gli imprevisti del listato.
  */
 import {
-  ACCORDI_MARKET_BONUS, CLAUSOLE_QUOTA, bribeCost, CIGNO_LOOT, LEVA_ANNI, LEVA_SOLDATI, DEVASTATION_HARVEST_LOSS, GIOGO_ANNI, GIOGO_QUOTA, FACTION_EVENT, factionOfEvent, marriageCost, PROTETTORATO_TRADE_BONUS,
-  PACT_YEARS, PROTETTORATO_TRIBUTE, tributeCost, VASSALLO_HARVEST_TAX, type Defense, type FactionId, type FactionOption, type Pact, type PactKind, type Resa,
+  ACCORDI_MARKET_BONUS, CLAUSOLE_QUOTA, bribeCost, LEVA_ANNI, GABBO_RITORNO, GABBO_SCOPERTO, riscattoMagro, LEVA_SOLDATI, DEVASTATION_HARVEST_LOSS, GIOGO_ANNI, GIOGO_QUOTA, FACTION_EVENT, factionOfEvent, marriageCost, PROTETTORATO_TRADE_BONUS,
+  PACT_YEARS, PROTETTORATO_TRIBUTE, PASSAGGIO_SERVI, quotaPassaggio, tributeCost, VASSALLO_HARVEST_TAX, type Defense, type FactionId, type FactionOption, type Pact, type PactKind, type Resa,
 } from '../domain/fazioni';
 import type { ChronicleFact, EventOutcome, Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -181,64 +181,68 @@ export interface OptionText {
 
 /** Che cosa costa una battaglia perduta, per fazione (anche contro il grande esercito). */
 const LOSS_RISK: Record<FactionId, string> = {
-  franchi: 'denaro, servi e un piano del palazzo', ungari: 'molti servi, grano e campi devastati', longobardi: 'scudi e qualche servo',
-  bizantini: 'un mercato, un opificio e qualche servo', saraceni: 'servi portati via come schiavi e un mercato',
+  franchi: 'denaro, servi e un piano del palazzo', ungari: 'molti servi, grano e campi devastati', longobardi: 'una parte del tesoro e qualche servo',
+  bizantini: 'denaro, un mercato, un opificio e qualche servo', saraceni: 'servi portati via come schiavi, denaro e un mercato',
 };
 
 /** Etichetta e conseguenze di una scelta, con i numeri del feudo. */
 /** cap: inizio mite, scudi massimi che tributo e riscatto possono costare (Game.luckCap) */
 /** fortino: soldati del signore, per la leva dei Franchi */
 export function optionText(p: Player, f: FactionId, opt: FactionOption, winP = 0.5, cap = Infinity, fortino = 0, chiamata?: { nome: string; giogo: number }): OptionText {
+  // sotto ogni pulsante solo l'azione e il suo costo, il più corto possibile
   const tribute = Math.min(cap, tributeCost(p, f));
   const chance = pct(winP);
-  // la visita chiamata da un rivale: il giogo, o la battaglia
-  if (chiamata && opt === 'sottomettersi') return { label: 'Piegarsi', emblem: '⚖', sub: `nessuna battaglia, ma il giogo: ${n(chiamata.giogo)} scudi in tre rate annue (una rata non supera un quarto del tesoro). Un terzo va a ${chiamata.nome}.` };
-  if (chiamata && opt === 'resistere') return { label: 'Resistere', emblem: '⚔', sub: `vittoria ${chance} circa: un bottino, e ${chiamata.nome} resta a mani vuote. Se perdete: ${LOSS_RISK[f]}, e il giogo di ${n(chiamata.giogo)} scudi.` };
-  const fight = (label: string, risk: string) => ({ label, emblem: '⚔', sub: `vittoria ${chance} circa: bottino e meno attacchi per 6 anni. Se perdete: ${risk}` });
+  if (chiamata && opt === 'sottomettersi') return { label: 'Piegarsi', emblem: '⚖', sub: `giogo di ${n(chiamata.giogo)} scudi in 3 rate, un terzo a ${chiamata.nome}` };
+  if (chiamata && opt === 'resistere') return { label: 'Resistere', emblem: '⚔', sub: `vittoria ${chance}; se perdete: ${LOSS_RISK[f]} e il giogo` };
+  const fight = (label: string, risk: string) => ({ label, emblem: '⚔', sub: `vittoria ${chance}; se perdete: ${risk}` });
   const yrs = (k: PactKind) => PACT_YEARS[k];
   switch (opt) {
-    case 'combattere':
-      return f === 'franchi'
-        ? fight('Combattere', 'denaro, servi e un piano del palazzo')
-        : fight('Combattere', 'scudi e qualche servo');
-    case 'affrontare': return fight('Affrontarli', 'molti servi, grano e campi devastati per 3 anni');
-    case 'rifiutare': return fight('Rifiutare: guerra', 'un mercato, un opificio e qualche servo');
-    case 'difendere': return fight('Difendere il porto', 'servi portati via come schiavi e un mercato');
+    case 'combattere': return fight('Combattere', LOSS_RISK[f]);
+    case 'affrontare': return fight('Affrontarli', 'molti servi, grano e campi');
+    case 'rifiutare': return fight('Rifiutare: guerra', LOSS_RISK[f]);
+    case 'difendere': return fight('Difendere il porto', LOSS_RISK[f]);
     case 'tributo':
-      return { label: 'Pagare tributo', emblem: '⚖', sub: `${n(tribute)} scudi, nessun rischio. Ma chi paga attira nuove richieste per ${yrs('tributari')} anni.` };
+      return { label: 'Pagare tributo', emblem: '⚖', sub: `${n(tribute)} scudi; nuove richieste per ${yrs('tributari')} anni` };
     case 'matrimonio':
-      return { label: 'Matrimonio dinastico', emblem: '♥', sub: `dote di ${n(marriageCost(p))} scudi in contanti: niente Franchi per ${yrs('matrimonio')} anni e un nuovo piano del palazzo.` };
+      return { label: 'Matrimonio dinastico', emblem: '♥', sub: `dote di ${n(marriageCost(p))} scudi; pace per ${yrs('matrimonio')} anni e un piano di palazzo` };
     case 'mura':
-      return { label: 'Chiudersi nelle mura', emblem: '♜', sub: `i servi sono salvi, ma bruciano il 40% del grano e i campi rendono il ${pct(DEVASTATION_HARVEST_LOSS)} in meno per ${yrs('devastati')} anni.` };
+      return { label: 'Chiudersi nelle mura', emblem: '♜', sub: `il 40% del grano; raccolti -${pct(DEVASTATION_HARVEST_LOSS)} per ${yrs('devastati')} anni` };
     case 'passaggio':
-      return { label: 'Pagare il passaggio', emblem: '⚖', sub: `un quarto del grano (${n(p.grano * 0.25)} misure) e nessun altro danno. Torneranno più facilmente.` };
+      return { label: 'Pagare il passaggio', emblem: '⚖', sub: `il ${pct(quotaPassaggio(p))} del grano (${n(p.grano * quotaPassaggio(p))}) e ${n(Math.max(0, p.servi) * PASSAGGIO_SERVI)} servi` };
     case 'vassallo':
-      return { label: 'Diventare vassallo', emblem: '♛', sub: `per ${yrs('vassallo')} anni niente Longobardi e attacchi dimezzati, ma il duca prende il ${pct(VASSALLO_HARVEST_TAX)} di ogni raccolto.` };
+      return { label: 'Diventare vassallo', emblem: '♛', sub: `il ${pct(VASSALLO_HARVEST_TAX)} dei raccolti per ${yrs('vassallo')} anni; attacchi dimezzati` };
     case 'protettorato':
-      return { label: 'Accettare il protettorato', emblem: '☩', sub: `per ${yrs('protettorato')} anni quasi nessun attacco e mercati e opifici rendono il ${pct(PROTETTORATO_TRADE_BONUS)} in più, ma ogni anno il ${pct(PROTETTORATO_TRIBUTE)} della rendita va all'Impero.` };
+      return { label: 'Accettare il protettorato', emblem: '☩', sub: `il ${pct(PROTETTORATO_TRIBUTE)} della rendita per ${yrs('protettorato')} anni; commerci +${pct(PROTETTORATO_TRADE_BONUS)}` };
     case 'corrompere':
-      return { label: 'Corrompere il governatore', emblem: '✉', sub: `${n(bribeCost(p))} scudi subito, nessuna guerra, e per ${yrs('corrotti')} anni il governatore chiude un occhio.` };
+      return { label: 'Corrompere il governatore', emblem: '✉', sub: `${n(bribeCost(p))} scudi; tregua per ${yrs('corrotti')} anni` };
     case 'riscatto':
-      return { label: 'Pagare un riscatto', emblem: '⚖', sub: p.scudi >= tributeCost(p, f) ? `${n(tribute)} scudi, nessun rischio. Torneranno più facilmente.` : `il tesoro non basta: un quarto del grano. Torneranno più facilmente.` };
+      return { label: 'Pagare un riscatto', emblem: '⚖', sub: p.scudi >= tributeCost(p, f) ? `${n(tribute)} scudi; torneranno` : riscattoMagro(p) ? `sacchi quasi vuoti: ${pct(GABBO_SCOPERTO)} che se ne accorgano e attacchino, o tornano entro ${GABBO_RITORNO} anni` : 'un quarto del grano; torneranno' };
     case 'saccheggio':
-      return { label: 'Lasciare saccheggiare', emblem: '⚐', sub: 'nessun morto, ma bruciano un mercato e un opificio (o il 30% del grano, se non ne avete).' };
+      return { label: 'Lasciare saccheggiare', emblem: '⚐', sub: 'un mercato e un opificio (o il 30% del grano)' };
     case 'accordi':
-      return { label: 'Accordi commerciali', emblem: '☾', sub: `per ${yrs('accordi')} anni i mercati rendono il ${pct(ACCORDI_MARKET_BONUS)} in più, ma le vele saracene torneranno più spesso. I mercanti saraceni sono astuti: chissà che cosa scrivono in piccolo.` };
+      return { label: 'Accordi commerciali', emblem: '☾', sub: `mercati +${pct(ACCORDI_MARKET_BONUS)} per ${yrs('accordi')} anni; vele saracene frequenti` };
     // cigno nero: il grande esercito
     case 'resistere':
-      return { label: 'Resistere', emblem: '⚔', sub: `vittoria ${chance} circa: un bottino ${CIGNO_LOOT === 3 ? 'triplo' : `×${CIGNO_LOOT}`} e la strada del trono è libera. Se perdete: ${LOSS_RISK[f]}, e per ${GIOGO_ANNI} anni metà delle rendite ${aThe(f)}.` };
+      return { label: 'Resistere', emblem: '⚔', sub: `vittoria ${chance}; se perdete: ${LOSS_RISK[f]} e metà rendite per ${GIOGO_ANNI} anni` };
     case 'concedere': {
       const servi = Math.max(0, LEVA_SOLDATI - fortino);
       return {
         label: `Dare ${n(LEVA_SOLDATI)} soldati`, emblem: '⚑',
-        sub: servi === 0
-          ? `partono ${n(LEVA_SOLDATI)} soldati del fortino; fra ${LEVA_ANNI} anni ne tornerà una parte.`
-          : `nel fortino avete ${n(fortino)} soldati: ${n(servi)} servi saranno arruolati a forza, e il popolo andrà su tutte le furie. Fra ${LEVA_ANNI} anni ne tornerà una parte.`,
+        sub: servi === 0 ? `${n(LEVA_SOLDATI)} soldati del fortino per ${LEVA_ANNI} anni` : `${n(fortino)} soldati e ${n(servi)} servi a forza; popolo furioso`,
       };
     }
     case 'sottomettersi':
-      return { label: 'Sottomettersi', emblem: '⚖', sub: `nessuna battaglia, ma per ${GIOGO_ANNI} anni il ${pct(GIOGO_QUOTA)} delle rendite va ${aThe(f)}${p.credito > 0 ? ` (circa ${n(p.credito * GIOGO_QUOTA)} scudi l'anno)` : ''}.` };
+      return { label: 'Sottomettersi', emblem: '⚖', sub: `il ${pct(GIOGO_QUOTA)} delle rendite per ${GIOGO_ANNI} anni${p.credito > 0 ? ` (${n(p.credito * GIOGO_QUOTA)} scudi l'anno)` : ''}` };
   }
+}
+
+/** Sotto un pulsante che non si può scegliere. */
+export const optionNo = (opt: FactionOption) => (opt === 'concedere' ? 'meno di mille uomini: è guerra' : 'scudi insufficienti');
+
+/** La domanda sopra la vignetta: "Scegli tu: o combattere, o pagare tributo o diventare vassallo!" */
+export function sceltaFrase(labels: string[]): string {
+  const l = labels.map(x => x.replace(/^Rifiutare: guerra$/, 'la guerra').replace(/^./, c => c.toLowerCase()));
+  return l.length < 2 ? '' : `Scegli tu: o ${l.slice(0, -1).join(', o ')} o ${l[l.length - 1]}!`;
 }
 
 // ---------------------------------------------------------------- esiti e patti
@@ -283,11 +287,12 @@ export function outcomeCaption(o: EventOutcome, p: Player): string {
     case 'tributo': return `Il tributo è pagato: ${n(o.scudi)} scudi. ${cap(the)} se ne vanno soddisfatti, e se ne ricorderanno.`;
     case 'matrimonio': return `Le nozze sono celebrate con gran pompa: la dote costa ${n(o.scudi)} scudi${o.palazzo ? ', e la sposa porta in dono un nuovo piano del palazzo' : ''}. I Franchi ora sono parenti.`;
     case 'mura': return `Le porte restano chiuse e nessuno muore, ma fuori gli Ungari bruciano ${n(o.grano ?? 0)} misure di grano e devastano i campi.`;
-    case 'passaggio': return `Gli Ungari prendono ${n(o.grano ?? 0)} misure di grano e passano oltre, senza altri danni.`;
+    case 'passaggio': return `Gli Ungari prendono ${n(-(o.grano ?? 0))} misure di grano e ${n(-o.servi)} servi, e passano oltre.`;
     case 'vassallo': return `Avete giurato fedeltà al duca longobardo, ${h}. Vi proteggerà, ma ogni anno vorrà la sua parte del raccolto.`;
     case 'protettorato': return `Il sigillo imperiale è apposto: il feudo è sotto la protezione di Costantinopoli. I mercanti greci arriveranno presto.`;
     case 'corrompere': return `Il governatore intasca ${n(o.scudi)} scudi, sorride e se ne torna da dove è venuto.`;
-    case 'riscatto': return `Il riscatto è pagato (${losses}): le navi riprendono il largo.`;
+    case 'riscatto': if (o.gabbo) return `Gabbati, ${h}! I Saraceni hanno caricato i sacchi senza accorgersi che erano quasi vuoti, e le navi riprendono il largo. Ma quando li apriranno se ne accorgeranno: torneranno di sicuro, entro ${GABBO_RITORNO} anni.`;
+      return `Il riscatto è pagato (${losses}): le navi riprendono il largo.`;
     case 'saccheggio': return `I Saraceni saccheggiano senza toccare nessuno: ${losses}.`;
     case 'accordi': return (o.pacts ?? []).some(x => x.kind === 'clausole')
       ? `Si firmano gli accordi... ma appena l'inchiostro è asciutto il vostro notaio impallidisce: i Saraceni hanno nascosto delle clausole fra le righe in arabo. Per ${PACT_YEARS.clausole} anni il ${pct(CLAUSOLE_QUOTA)} delle vostre rendite andrà ai loro mercanti, oltre alle vele che torneranno più spesso.`
@@ -514,7 +519,7 @@ export function factionSentence(f: EventFact): string | undefined {
     ? `Il re dei Franchi, in guerra con gli Ungari, gli chiese ${n(LEVA_SOLDATI)} soldati.`
     : f.cigno
     ? `${cap(i.the)}, minacciati dalla sua ascesa verso il trono, gli mandarono contro un grande esercito.`
-    : `${i.headline.replace('la vostra', 'la sua')}`;
+    : `${i.headline.replace('la vostra', 'la sua')}${f.gabbo === 'scoperto' ? ' Offrì un riscatto di sacchi quasi vuoti, ma se ne accorsero e attaccarono.' : ''}`;
   if (f.cigno && f.win === false) return `${head} Resistette${f.nemici ? ` contro ${n(f.nemici)} nemici` : ''}, ma fu sconfitto: subì il saccheggio, e per ${GIOGO_ANNI} anni dovette dar loro metà delle sue rendite.`;
   if (f.chiamata !== undefined) {
     const h2 = `${cap(i.the)}, chiamati da un rivale, vennero a chiedergli il giogo.`;
@@ -534,11 +539,11 @@ export function factionSentence(f: EventFact): string | undefined {
     case 'tributo': return `${head} Preferì pagare un tributo di ${n(f.scudi)} scudi.`;
     case 'matrimonio': return `${head} Rispose con un matrimonio dinastico, e la dote gli costò ${n(f.scudi)} scudi.`;
     case 'mura': return `${head} Si chiuse nelle mura: nessuno morì, ma bruciarono ${n(f.grano ?? 0)} misure di grano e i campi.`;
-    case 'passaggio': return `${head} Pagò il passaggio con ${n(f.grano ?? 0)} misure di grano.`;
+    case 'passaggio': return `${head} Pagò il passaggio con ${n(f.grano ?? 0)} misure di grano e ${n(f.servi ?? 0)} servi.`;
     case 'vassallo': return `${head} Si fece suo vassallo, in cambio di una parte di ogni raccolto.`;
     case 'protettorato': return `${head} Accettò il protettorato dell'Impero d'Oriente.`;
     case 'corrompere': return `${head} Corruppe il governatore con ${n(f.scudi)} scudi.`;
-    case 'riscatto': return `${head} Pagò un riscatto e le navi ripresero il largo.`;
+    case 'riscatto': return f.gabbo ? `${head} Li gabbò con un riscatto di sacchi quasi vuoti, e le navi ripresero il largo.` : `${head} Pagò un riscatto e le navi ripresero il largo.`;
     case 'saccheggio': return `${head} Lasciò saccheggiare: nessuno morì, ma andarono perduti beni e botteghe.`;
     case 'accordi': return `${head} Strinse accordi commerciali con i mercanti d'oltremare.`;
     default: return head;
@@ -561,6 +566,21 @@ export function chiamataText(f: FactionId, p: Player, nome: string, giogo: numbe
     ]),
     sound: pick(['TUM! TUM!', "ALL'ARMI!"]),
     line: pick(['Il giogo, o la spada!', 'Pagate, o bruciate!', 'Vi manda un amico...']),
+  };
+}
+
+/** I Saraceni hanno aperto i sacchi del riscatto, quasi vuoti: titolo, sottotitolo e testi della vignetta. */
+export const tornatiHead = { name: 'Saraceni: sono tornati', headline: 'I Saraceni gabbati col riscatto di sacchi quasi vuoti sono tornati.' };
+export const scopertiHead = { name: "Saraceni: l'inganno è scoperto", headline: 'I Saraceni hanno aperto i sacchi del riscatto: erano quasi vuoti. Ora attaccano.' };
+export function scopertiText(p: Player): ComicText {
+  const h = honorific(p);
+  return {
+    caption: pick([
+      `Se ne sono accorti, ${h}! Sotto due dita di grano i sacchi erano pieni di paglia. Le navi hanno virato e tornano al porto: non resta che difendersi.`,
+      `Il loro capo ha affondato la mano nel sacco, ${h}, e ha trovato sabbia. Ora non vogliono più un riscatto: vogliono la città.`,
+    ]),
+    sound: pick(["ALL'ARMI!", 'AL PORTO! AL PORTO!']),
+    line: pick(['Sacchi vuoti!', 'Ci hanno ingannati!', 'La pagherete cara!']),
   };
 }
 

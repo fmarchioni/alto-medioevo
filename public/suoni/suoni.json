@@ -27,6 +27,13 @@
     "campana": { "file": "campana.mp3", "volume": 0.9 },
     "galoppo": { "file": "galoppo.mp3", "volume": 0.6 },
     "passi": { "file": "passi.mp3", "volume": 0.45 },
-    "allarme": { "file": "campanello.mp3", "volume": 0.7, "durata": 2.5 }
+    "marcia": { "file": "marcia.mp3", "volume": 0.6 },
+    "allarme": { "file": "campanello.mp3", "volume": 0.7, "durata": 2.5 },
+    "vocePesteBorghi": { "file": "voci/peste-borghi.mp3", "volume": 0.9 },
+    "vocePesteCitta": { "file": "voci/peste-citta.mp3", "volume": 0.9 },
+    "voceLadro": { "file": "voci/ladro.mp3", "volume": 0.9 },
+    "voceFuoco": { "file": "voci/fuoco.mp3", "volume": 0.9 },
+    "voceCavallette": { "file": "voci/cavallette.mp3", "volume": 0.9 },
+    "voceRibellione": { "file": "voci/ribellione.mp3", "volume": 0.9 }
   }
 }

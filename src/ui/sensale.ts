@@ -80,7 +80,7 @@ export function renderSensaleOffer(g: Game, say?: string): string {
     <details class="sensale-info"><summary>Il sensale di piazza: cosa fa e quanto costa</summary><ul class="ext-ledger">
       <li>Quest'anno alla vostra porta bussa <b>${info.name}</b>. Gira osterie, mulini e banchi del mercato, e sa cosa pensano popolo e mercanti delle vostre gabelle.</li>
       <li>Quando fissate le gabelle vi dice se sono <b>basse</b>, <b>eque</b> o <b>inique</b>: per il popolo (bevere e macina) e per i mercanti (commerzio). Giudica la gabella, cioè dove porta i sudditi se la tenete così:<ul><li><b>Iniqua</b>: a lungo andare saranno scontenti, e rivolte o mercanti in fuga diventeranno probabili.</li><li><b>Equa</b>: secondo lui resteranno contenti. Ma se si sbaglia, qualche guaio resta possibile.</li><li><b>Bassa</b>: resteranno contenti comunque; però state lasciando scudi in tasca ai sudditi.</li></ul></li>
-      <li>L'umore cambia piano, di anno in anno. Se oggi il popolo o i mercanti sono scontenti, anche con gabelle eque o basse lo saranno <b>ancora</b> l'anno prossimo, e ve lo dice: per farli risalire prima, abbassate ancora.</li>
+      <li>L'umore cambia piano, di anno in anno. Se oggi il popolo o i mercanti sono scontenti, anche con gabelle eque o basse lo saranno <b>ancora</b> l'anno prossimo: per farli risalire prima, abbassate ancora.</li>
       <li>Tiene conto del grano dato e venduto quest'anno. Ma è un uomo, non un oracolo: la sua stima può sbagliare fino a <b>${info.err} punti</b> su cento, e vicino al limite il suo giudizio può essere sbagliato. Chi sbaglia di più dice "bassa" solo con un margine più largo.</li>
       <li>Il suo consiglio vale per un anno solo: popolo e mercanti cambiano umore di anno in anno anche senza una ragione che il signore possa vedere. Lui lo sente in piazza; dal castello non si indovina.</li>
       <li>Ogni anno se ne presenta uno dei tre, a caso; il compenso raddoppia a ogni rango (voi siete ${RANK_NAMES[rk]}, ×${SENSALE_RANK[rk]}):</li>
@@ -93,14 +93,16 @@ const stesse = (a: Rates, b: Rates) => a.bevere === b.bevere && a.macina === b.m
 /** Il giudizio lo dà il consigliere di corte, che non sa che cosa è successo durante l'anno. */
 const daPalazzo = (g: Game) => !!g.state.sensale?.[g.state.current]?.palazzo;
 
-/** I tre consigli, senza ripetere quelli uguali: per lasciarli come sono, per più rendita, per migliorare l'umore. */
-type Consiglio1 = { which: 'mantenere' | 'ideali' | 'rapide'; label: string; rates: Rates };
+/** I tre consigli, senza ripetere quelli uguali: gabelle medie (popolo e mercanti restano come sono), per migliorare l'umore, e il massimo al limite dell'iniquo. */
+type Consiglio1 = { which: 'mantenere' | 'rapide' | 'massimo'; label: string; rates: Rates };
 export function consigliGabelle(g: Game): Consiglio1[] {
   const c = sensaleConsiglio(g);
   if (!c) return [];
-  const out: Consiglio1[] = [{ which: 'mantenere', label: 'Lasciarli come sono', rates: c.mantenere }];
-  if (!stesse(c.ideali, c.mantenere)) out.push({ which: 'ideali', label: 'Più rendita', rates: c.ideali });
+  // nell'ordine: far risalire l'umore, le gabelle adatte all'anno, quelle aggressive (senza ripetere aliquote uguali)
+  const out: Consiglio1[] = [];
   if (c.rapide && !stesse(c.rapide, c.mantenere)) out.push({ which: 'rapide', label: "Migliorare l'umore", rates: c.rapide });
+  out.push({ which: 'mantenere', label: 'Gabelle medie', rates: c.mantenere });
+  if (!out.some(x => stesse(x.rates, c.massimo))) out.push({ which: 'massimo', label: 'Spremiamo il massimo', rates: c.massimo });
   return out;
 }
 
@@ -127,7 +129,7 @@ export function consiglioLine(g: Game): string {
 }
 
 /** Come il consigliere dice le scelte dei pulsanti. */
-const SCELTA: Record<Consiglio1['which'], string> = { mantenere: 'lasciarli come sono', ideali: 'spillare qualche scudo in più', rapide: "migliorare il loro umore" };
+const SCELTA: Record<Consiglio1['which'], string> = { mantenere: 'gabelle medie', rapide: "migliorare il loro umore", massimo: 'spremere il massimo' };
 
 /** Frase del sensale appena assoldato. */
 export const hiredLine = (g: Game) => `Affare fatto, ${honorific(g.player)}. ${consiglioLine(g)}`;
@@ -136,9 +138,9 @@ export const hiredLine = (g: Game) => `Affare fatto, ${honorific(g.player)}. ${c
 export const sensaleBadges: RateBadges = (g, r) => {
   const v = sensaleVerdict(g, r);
   if (!v) return null;
-  const b = (who: string, x: string) => `<span class="verdict ${x}" title="${SENSALI[sensaleNow(g)].name}, sensale">${who}: <b>${x}</b></span>`;
-  const still = (on: boolean, x: string) => (on && x !== 'iniqua' ? ` <span class="verdict-ancora" title="secondo il sensale l'anno prossimo saranno ancora scontenti">ancora scontenti</span>` : '');
-  const pop = b('popolo', v.popolo) + still(v.popoloAncora, v.popolo), mer = b('mercanti', v.mercanti) + still(v.mercantiAncora, v.mercanti);
+  // l'anno prossimo ancora scontenti, anche con una gabella giusta: solo nel suggerimento, sulla pagina sarebbe quasi fisso
+  const b = (who: string, x: string, ancora: boolean) => `<span class="verdict ${x}" title="${SENSALI[sensaleNow(g)].name}, sensale${ancora && x !== 'iniqua' ? ": l'anno prossimo saranno ancora scontenti" : ''}">${who}: <b>${x}</b></span>`;
+  const pop = b('popolo', v.popolo, v.popoloAncora), mer = b('mercanti', v.mercanti, v.mercantiAncora);
   return { bevere: pop, macina: pop, commerzio: mer };
 };
 

@@ -25,6 +25,8 @@ export interface TradeUi {
   qty: number;
   /** la replica del dialogo appena fatto, da leggere prima della Delibera (src/ui/dialoghi.ts) */
   replica?: Replica;
+  /** la finestra per comprare l'eccedenza del borgo `i` (src/ui/borghi.ts) */
+  compra?: { i: number; qty: number };
 }
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -132,12 +134,13 @@ const signoriArt = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true"
   <g fill="#e3bb4f" stroke="#a8801f"><ellipse cx="32" cy="42" rx="5" ry="2"/><ellipse cx="32" cy="39" rx="5" ry="2"/></g>
 </svg>`;
 
+/** sub: la spiegazione, nel riquadro di lato; stato: la notizia del momento, sempre visibile. */
 /** Nei dispendimenti, una carta grande come quelle del cantiere che apre un menu (Guerra, Fra signori, Dinastia, Fine anno...). */
-export function menuBuildCard(art: string, title: string, sub: string, attrs: string, label = 'Apri', cls = ''): string {
+export function menuBuildCard(art: string, title: string, sub: string, attrs: string, label = 'Apri', cls = '', stato = ''): string {
   return `<div class="build-card ${cls}">${art}
       <div class="build-body">
         <div class="build-head"><span class="build-title">${title}</span></div>
-        <p class="build-effect">${sub}</p>
+        ${stato ? `<div class="build-owned">${stato}</div>` : ''}${sub ? `<p class="build-effect">${sub}</p>` : ''}
         <button ${attrs} class="primary">${label}</button>
       </div>
     </div>`;
@@ -163,7 +166,7 @@ export function renderGuerraBuildCard(cards: ExtCard[]): string {
 
 /** Le carte senza menu (es. la fiera nei dispendimenti), grandi come quelle del cantiere. */
 export function renderExtBuildCards(cards: ExtCard[]): string {
-  return cards.map(c => menuBuildCard(c.art, c.title, c.sub, `data-act="extOpen" data-panel="${c.panel}"${c.disabled ? ' disabled' : ''}`)).join('');
+  return cards.map(c => menuBuildCard(c.art, c.title, '', `data-act="extOpen" data-panel="${c.panel}"${c.disabled ? ' disabled' : ''}`, 'Apri', '', c.sub)).join('');
 }
 
 /** Carte di un'espansione ("Fra signori"), in Delibera e nei dispendimenti. */

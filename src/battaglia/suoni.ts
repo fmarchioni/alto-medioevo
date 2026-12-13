@@ -5,7 +5,7 @@
  * cento uomini non diventino un rumore solo. Il browser li lascia partire solo dopo un clic o un tasto (sblocca). M: muto.
  * Le frecce che arrivano, i colpi di spada e i morti non sono eventi della simulazione: si vedono confrontando i fotogrammi.
  */
-import { BATTAGLIA } from './percorsi';
+import { BASE, BATTAGLIA } from './percorsi';
 import { toWorld } from '../ui/citta/iso';
 import type { Assalto, Evento, Proiettile, Unita } from './sim';
 import { Banditore, VOCI } from './banditore';
@@ -27,6 +27,8 @@ const FOLLA_BASSA = 0.06, FOLLA_ALTA = 1.1, MISCHIA = 2.5, PIENA = 8;
 const MUTO = 'alto-medioevo/assalto-muto';
 /** la voce del consigliere: volume; il silenzio in testa e in coda si salta (sotto la soglia, lasciandone `margine` secondi) */
 const VOCE = { vol: 1.1, soglia: 0.03, margine: 0.05 };
+/** il volume della marcia (come in città, public/suoni/suoni.json) */
+const MARCIA = 0.6;
 
 export class Suoni {
   private ctx = new AudioContext();
@@ -44,6 +46,8 @@ export class Suoni {
   private banditore = new Banditore(v => this.voci.get(v)?.dura ?? 0);
   /** quante volte è partito ciascuno, per la prova (?provaaudio) */
   private contati: Partial<Record<Nome, number>> = {};
+  /** la marcia di un esercito che se ne va (public/suoni/marcia.mp3, quella della città) */
+  private marce?: AudioBuffer;
   muto = localStorage.getItem(MUTO) === '1';
 
   constructor(private cam: { x: number; y: number; z: number }) {
@@ -54,6 +58,7 @@ export class Suoni {
         this.buf.set(n, b);
         if (n === 'battaglia') this.avviaFolla();
       }).catch(() => undefined);
+    fetch(`${BASE}suoni/marcia.mp3`).then(r => r.arrayBuffer()).then(b => this.ctx.decodeAudioData(b)).then(b => (this.marce = b)).catch(() => undefined);
     for (const v of VOCI)
       fetch(`${BATTAGLIA}voci/${v}.mp3`).then(r => r.arrayBuffer()).then(b => this.ctx.decodeAudioData(b)).then(b => this.voci.set(v, { b, ...parlato(b) })).catch(() => undefined);
   }
@@ -137,7 +142,49 @@ export class Suoni {
    */
   consigliere(voce: string | undefined): void {
     if (!this.attivo || (voce && !this.voci.has(voce))) return;
-    const nome = this.banditore.passo(this.ctx.currentTime, voce), v = nome && this.voci.get(nome);
+    const nome = this.banditore.passo(this.ctx.currentTime, voce);
+    if (nome) this.dici(nome);
+  }
+
+  /** "Soldati, pronti ai miei ordini!": la battuta d'apertura. Quanto dura, in secondi; 0 se non è partita (ad audio fermo, o non ancora caricata). */
+  apri(): number {
+    const b = this.voci.get('pronti');
+    if (!this.attivo || !b) return 0;
+    this.dici(this.banditore.grida(this.ctx.currentTime, 'pronti'));
+    return b.dura;
+  }
+
+  /** Una battuta detta adesso, se l'audio va ed è già caricata: true se è partita (chi chiama riprova al fotogramma dopo). */
+  annuncia(voce: string): boolean {
+    if (!this.attivo || !this.voci.has(voce)) return false;
+    this.grida(voce);
+    return true;
+  }
+
+  /** La marcia di chi arriva o se ne va, per `secondi`, sfumando verso la fine: true se è partita (audio fermo o non caricata: no). */
+  marcia(secondi: number): boolean {
+    const b = this.marce, ora = this.ctx.currentTime;
+    if (!b || !this.attivo || secondi <= 0.3) return false;
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    src.buffer = b;
+    src.loop = true;
+    g.gain.setValueAtTime(MARCIA, ora);
+    g.gain.setValueAtTime(MARCIA, ora + secondi * 0.5);
+    g.gain.linearRampToValueAtTime(0, ora + secondi);
+    src.connect(g).connect(this.uscita);
+    src.start();
+    src.stop(ora + secondi + 0.1);
+    return true;
+  }
+
+  /** Un grido per un fatto della battaglia (il nemico fugge, la vittoria): subito, sopra il consiglio in corso. */
+  grida(voce: string): void {
+    if (!this.attivo || !this.voci.has(voce)) return;
+    this.dici(this.banditore.grida(this.ctx.currentTime, voce));
+  }
+
+  private dici(nome: string): void {
+    const v = this.voci.get(nome);
     if (!v) return;
     this.parla?.stop();
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain();

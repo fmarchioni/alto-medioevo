@@ -59,7 +59,7 @@
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
  */
-import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, pesteCitta, recluteDisponibili } from '../../domain/borghi';
+import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, pesteCitta, recluteDisponibili, uominiPartiti } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
@@ -76,6 +76,7 @@ import type { DispaccioCasata } from '../../domain/prestiti';
 import { livelloOf, RIOT_EVENT, sereno, umoreOf } from '../../domain/gabelle';
 import type { ActionResult, EsitoScontro, EventOutcome, Player, Scontro } from '../../domain/types';
 import { CAMPI_MAX, CAMPO_BRUCIATO } from '../../domain/fazioni';
+import { VOCI_RESA, type PagamentoResa, type VoceResa } from '../../domain/resa';
 import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
 import { LEVA_ANNI, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore } from '../../domain/fazioni';
 import {
@@ -112,7 +113,7 @@ export const TORRE_LONTANO = 2;
 /** armi per ogni soldato arruolato */
 export const RECRUIT_COST = 2;
 /** soldo annuo per soldato, pagato a fine anno */
-export const SOLDO = 1;
+export let SOLDO = 1;
 /** l'esercito non supera questa quota di servi + soldati */
 export const ARMY_MAX_SHARE = 0.25;
 /** Dinastia a vocazioni: la milizia cittadina del mercante non supera questa quota di servi + soldati */
@@ -129,35 +130,35 @@ export const WAR_MIN = 50;
 /** costo della campagna per ogni soldato mandato */
 export const CAMPAIGN_COST = 1;
 /** contro le orde delle fazioni: forza di un soldato (in nemici) e difesa in più per cerchia di mura */
-export const SOLDIER_VS_HORDE = 3;
-export const WALL_VS_HORDE = 0.2;
+export let SOLDIER_VS_HORDE = 3;
+export let WALL_VS_HORDE = 0.2;
 
 /** servi che difendono il feudo come milizia: dieci servi valgono un soldato */
-export const MILITIA = 0.1;
+export let MILITIA = 0.1;
 /** quota dei servi che ogni anno accetta di arruolarsi, in pace e con la guerra in vista */
-export const VOLUNTEERS = 0.1;
-export const VOLUNTEERS_WAR = 0.04;
+export let VOLUNTEERS = 0.1;
+export let VOLUNTEERS_WAR = 0.04;
 /** con il popolo infelice o furioso i volontari si dimezzano */
 export const VOLUNTEERS_UNHAPPY = 0.5;
 /** forza in battaglia di una leva arruolata con la guerra alle porte, nell'anno dell'arruolamento */
-export const LEVY_STRENGTH = 0.5;
+export let LEVY_STRENGTH = 0.5;
 /** in guerra ogni cerchia di mura vale come 40 difensori e moltiplica la difesa: +50% per cerchia */
-export const WALL_MEN = 40;
-export const WALL_BONUS = 0.5;
+export let WALL_MEN = 40;
+export let WALL_BONUS = 0.5;
 /** catapulte: costo, manutenzione annua, quante ne servono per aprire una breccia in una cerchia */
 export const CATAPULT_COST = 1200;
 export const CATAPULT_UPKEEP = 60;
 export const CATAPULTS_PER_RING = 2;
 export const CATAPULT_MAX = MURA_MAX * CATAPULTS_PER_RING;
 /** le catapulte oltre quelle che aprono le mura bombardano il feudo: fino a questa quota dei servi per ogni coppia in più, vinca o perda l'assalto */
-export const BOMBARD_KILL = 0.02;
+export let BOMBARD_KILL = 0.02;
 /** ogni cerchia riduce del 12% le perdite contro Longobardi e briganti */
 export const WALL_EVENT_SHIELD = 0.12;
-export const LOOT_SCUDI = 8;
-export const LOOT_GRANO = 20;
+export let LOOT_SCUDI = 8;
+export let LOOT_GRANO = 20;
 /** assedio: servi uccisi e grano bruciato a ogni vittoria; vittorie per far cadere il feudo */
-export const SIEGE_KILL = 0.2;
-export const SIEGE_BURN = 0.3;
+export let SIEGE_KILL = 0.2;
+export let SIEGE_BURN = 0.3;
 /** al più tanti assalti vinti per far cadere un feudo (quanti ne servono lo dice siegeNeed) */
 export const SIEGE_FALL_WINS = 5;
 /** popolo e soldati che tengono in piedi un feudo assediato: ogni soglia vale un assalto in più */
@@ -167,7 +168,7 @@ export const SIEGE_SOLDATI_STEP = 100;
 export const SIEGE_MORALE_YEARS = 3;
 export const SIEGE_MORALE_MAX = 2;
 /** ogni anno d'assedio la malattia nel campo porta via fino a questa quota degli assedianti */
-export const SIEGE_ATTRITION = 0.08;
+export let SIEGE_ATTRITION = 0.08;
 /** leva dei Franchi: quota degli uomini che tornano a casa (minima e massima) */
 export const LEVA_RITORNO = [0.5, 0.8] as const;
 /** il feudo cade anche quando gli restano meno servi di così */
@@ -177,10 +178,10 @@ export const PEACE_PER_SOLDIER = 5;
 /** quota dei servi del feudo caduto che passa al vincitore */
 export const CONQUEST_SERVI = 0.5;
 /** quota delle rendite sottratta dai briganti al feudo che li ospita */
-export const BRIGAND_TAX = 0.25;
-export const BRIGAND_PAY = 600;
+export let BRIGAND_TAX = 0.25;
+export let BRIGAND_PAY = 600;
 /** forza della banda di briganti quando la si vuole scacciare */
-export const BRIGAND_BAND = 150;
+export let BRIGAND_BAND = 150;
 /** imprevisti in cui le mura riducono le perdite: Longobardi e briganti del listato, e gli attacchi delle fazioni */
 export const RAID_EVENTS = [1, 7, 10, 11, 12, 13, 14];
 export const BRIGAND_EVENT = 7;
@@ -190,7 +191,7 @@ export const SPY_YEARS = 2;
 /** bottino minimo perché il medio pensi alla guerra */
 export const MEDIO_MIN_LOOT = 1200;
 /** perdite per malattia al ritorno: fino al 5% per ogni anno di viaggio */
-export const MARCH_SICKNESS = 0.05;
+export let MARCH_SICKNESS = 0.05;
 /** i signori del computer stimano meno il bottino di un feudo lontano (due anni senza soldati) */
 export const FAR_LOOT_WEIGHT = 0.6;
 /** il medio non muove guerra prima di questo anno (q) e lascia questi anni fra due campagne */
@@ -246,9 +247,11 @@ export interface WarResult {
   /** il traditore del difensore faceva il doppio gioco e gli ha aperto le porte */
   tradito?: boolean;
   /** attacco comune: l'alleato che ha combattuto con l'assalitore, con la sua parte (i campi sopra sono dell'assalitore) */
-  alleato?: { owner: number; sent: number; lost: number; scudi: number; grano: number; cat: number; catLost: number };
+  alleato?: { owner: number; sent: number; lost: number; scudi: number; grano: number; cat: number; catLost: number; /** la sua parte di quel che si paga per la resa */ resa?: number };
   /** soldati alleati arrivati in difesa del feudo, e quanti ne sono caduti */
   aiuto?: { n: number; lost: number };
+  /** il difensore si è arreso (battaglie animate): quel che ha pagato, e gli scudi per quel che gli mancava; l'esercito torna a casa */
+  resa?: { in: VoceResa; qty: number; scudi?: number };
 }
 
 /** Notizie per un signore, lette all'inizio del suo turno. */
@@ -628,7 +631,9 @@ export function volunteersOf(g: Game, i = g.state.current): number {
   const p = g.state.players[i];
   const pool = Math.max(0, p.servi) + levyOf(g, i).n;
   const unhappy = p.umore !== undefined && !sereno(livelloOf(p.umore)) && livelloOf(p.umore) !== 'normale';
-  return INT(pool * (warLooms(g, i) ? VOLUNTEERS_WAR : VOLUNTEERS) * (unhappy ? VOLUNTEERS_UNHAPPY : 1));
+  // chi è partito per i borghi quest'anno era fra quelli che si sarebbero fatti avanti: un volontario in meno ciascuno
+  const fuori = uominiPartiti(p, g.state.q);
+  return Math.max(0, INT((pool + fuori) * (warLooms(g, i) ? VOLUNTEERS_WAR : VOLUNTEERS) * (unhappy ? VOLUNTEERS_UNHAPPY : 1)) - fuori);
 }
 
 /** Quanti se ne possono ancora arruolare quest'anno: volontari rimasti e tetto dell'esercito. */
@@ -936,7 +941,7 @@ let spia: ((s: Scontro) => void) | null = null;
 const esitoAnimato = (st: SpadeState, attacker: number, target: number, round: number) => st.esitiAnimati?.find(x => x.attacker === attacker && x.target === target && x.round === round);
 
 /** quante volte la difesa che vede deve avere il capitano, per restare all'assedio senza ordini (come il medio, bot) */
-export const CAPITANO_FORZA = 1.6;
+export let CAPITANO_FORZA = 1.6;
 
 /**
  * Coi dadi, "All'attacco" lo decide il capitano: se l'esercito (con mercenari e alleato) vale almeno CAPITANO_FORZA volte la
@@ -946,6 +951,35 @@ function capitanoDistrugge(g: Game, c: Campaign, p?: Campaign): boolean {
   const st = ss(g), d = g.state.players[c.target], cat = c.cat + (p?.cat ?? 0);
   const forza = c.n + (c.merc ?? 0) + (p ? p.n + (p.merc ?? 0) : 0);
   return forza >= CAPITANO_FORZA * defenseOf(d, fieldSoldiers(g, c.target) + mercsOf(g, st, c.target) + aidAtOf(st, c.target, g.state.q), st.mura[c.target], cat);
+}
+
+/** Muove `n` servi, soldati, grano o scudi del signore `i` (negativo: li toglie). `rango`: dei soldati che arrivano. */
+function muovi(g: Game, i: number, voce: VoceResa, n: number, rango = 1): void {
+  const st = ss(g);
+  if (voce !== 'soldati') {
+    g.state.players[i][voce] += n;
+    return;
+  }
+  if (n > 0) arruolaRango(st, i, n, rango);
+  st.soldati[i] += n;
+}
+
+/**
+ * Le condizioni della resa: il difensore paga quel che si è scelto sul campo, e l'assalitore lo riceve. Se intanto (un'altra
+ * battaglia dello stesso anno) gliene è rimasto di meno, il resto lo paga in scudi, anche a credito.
+ */
+function pagaResa(g: Game, attacker: number, target: number, r: PagamentoResa): NonNullable<WarResult['resa']> {
+  const d = g.state.players[target], ha = r.in === 'soldati' ? ss(g).soldati[target] : d[r.in];
+  const qty = r.in === 'scudi' ? r.qty : Math.min(r.qty, INT(Math.max(0, ha)));
+  const resto = r.qty > qty ? INT(r.valore * (1 - qty / r.qty)) : 0;
+  const rango = rangoOf(ss(g), target);
+  muovi(g, target, r.in, -qty);
+  muovi(g, attacker, r.in, qty, rango);
+  if (resto) {
+    muovi(g, target, 'scudi', -resto);
+    muovi(g, attacker, 'scudi', resto);
+  }
+  return { in: r.in, qty, ...(resto ? { scudi: resto } : {}) };
 }
 
 /** `fuoco`: con le battaglie animate chi assale decide sul campo se dar fuoco alla città (Scontro.fuoco) */
@@ -998,7 +1032,7 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
     if (e.campi > 0) d.grano -= INT(Math.max(0, d.grano) * Math.min(CAMPI_MAX, e.campi * CAMPO_BRUCIATO));
   }
 
-  let scudi = 0, grano = 0, rings = 0;
+  let scudi = 0, grano = 0, rings = 0, resa: WarResult['resa'];
   if (win) {
     // anche i mercenari rimasti in piedi fanno bottino per il loro signore
     const survivors = n - attackerLost + INT(merc * (n ? 1 - attackerLost / n : 0.9));
@@ -1008,7 +1042,8 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
     d.grano -= grano;
     p.scudi += scudi;
     p.grano += grano;
-    if (destroy) {
+    if (e?.resa) resa = pagaResa(g, attacker, target, e.resa);
+    else if (destroy) {
       // l'assedio brucia i granai e, con le catapulte (o le brecce aperte sul campo), abbatte una cerchia
       if (!e) d.grano -= INT(d.grano * SIEGE_BURN);
       if ((e ? e.brecce > 0 : cat - catLost >= CATAPULTS_PER_RING) && st.mura[target] > 0) {
@@ -1019,7 +1054,7 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   }
   const w: WarResult = { q: g.state.q, anni: travelYears(g, attacker, target), attacker, defender: target, goal, sent: n, win, attackerLost, defenderLost, serviLost, scudi, grano, acri: 0, cat, catLost, rings, round, ...(bombard ? { bombard } : {}),
     ...(merc ? { merc } : {}), ...(mercDef ? { mercDef } : {}), ...(tr.played ? { traditore: tr.help ? ('aperte' as const) : ('chiuse' as const) } : {}), ...(tr.betrayed ? { tradito: true } : {}),
-    ...(aidN ? { aiuto: { n: aidN, lost: aidLost } } : {}) };
+    ...(aidN ? { aiuto: { n: aidN, lost: aidLost } } : {}), ...(resa ? { resa } : {}) };
   return ally ? splitAlly(g, w, n1, cat1, ally) : w;
 }
 
@@ -1043,10 +1078,17 @@ function splitAlly(g: Game, w: WarResult, n1: number, cat1: number, ally: Alleat
   lead.grano -= g2;
   a.scudi += s2;
   a.grano += g2;
+  // e così quel che si è pagato per la resa
+  const r2 = w.resa ? INT(w.resa.qty * quota(vivi2, vivi1 + vivi2)) : 0;
+  if (w.resa && r2) {
+    muovi(g, w.attacker, w.resa.in, -r2);
+    muovi(g, ally.owner, w.resa.in, r2, rangoOf(ss(g), w.defender));
+  }
   return {
     ...w, sent: n1, attackerLost: lost1, cat: cat1, catLost: catLost1, scudi: w.scudi - s2, grano: w.grano - g2,
     ...(w.merc ? { merc: w.merc - ally.merc } : {}),
-    alleato: { owner: ally.owner, sent: ally.n, lost: lost2, scudi: s2, grano: g2, cat: ally.cat, catLost: catLost2 },
+    ...(w.resa ? { resa: { ...w.resa, qty: w.resa.qty - r2 } } : {}),
+    alleato: { owner: ally.owner, sent: ally.n, lost: lost2, scudi: s2, grano: g2, cat: ally.cat, catLost: catLost2, ...(w.resa ? { resa: r2 } : {}) },
   };
 }
 
@@ -1055,7 +1097,8 @@ export function perAlleato(w: WarResult): WarResult {
   const x = w.alleato!;
   return {
     ...w, attacker: x.owner, sent: x.sent, attackerLost: x.lost, scudi: x.scudi, grano: x.grano, cat: x.cat, catLost: x.catLost,
-    anni: w.anni, alleato: { owner: w.attacker, sent: w.sent, lost: w.attackerLost, scudi: w.scudi, grano: w.grano, cat: w.cat ?? 0, catLost: w.catLost ?? 0 },
+    ...(w.resa ? { resa: { in: w.resa.in, qty: x.resa ?? 0 } } : {}),
+    anni: w.anni, alleato: { owner: w.attacker, sent: w.sent, lost: w.attackerLost, scudi: w.scudi, grano: w.grano, cat: w.cat ?? 0, catLost: w.catLost ?? 0, ...(w.resa ? { resa: w.resa.qty } : {}) },
   };
 }
 
@@ -1070,6 +1113,9 @@ function loseAid(st: SpadeState, to: number, q: number, frac: number): number {
   return lost;
 }
 
+/** La resa per la cronaca, che tiene solo numeri: quanto, e la voce per posto in VOCI_RESA. */
+const datiResa = (w: WarResult): Record<string, number> => (w.resa ? { resa: w.resa.qty, resaIn: VOCI_RESA.indexOf(w.resa.in) } : {});
+
 /** Pubblica l'esito: storia, notizie e cronaca. */
 function publish(g: Game, w: WarResult): void {
   const st = ss(g);
@@ -1078,14 +1124,14 @@ function publish(g: Game, w: WarResult): void {
   g.pericolo(w.attacker, 'battaglia', w.win ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
   g.pericolo(w.defender, 'battaglia', w.win ? RISCHIO_BATTAGLIA.persa : RISCHIO_BATTAGLIA.vinta);
   send(st, w.defender, { k: 'attacked', war: w });
-  const data = { target: w.defender, win: w.win ? 1 : 0, goal: w.goal === 'distruzione' ? 1 : 0, sent: w.sent, lost: w.attackerLost, scudi: w.scudi, grano: w.grano, acri: w.acri, round: w.round ?? 1, fell: w.fell ? 1 : 0, cat: w.cat ?? 0 };
+  const data = { target: w.defender, win: w.win ? 1 : 0, goal: w.goal === 'distruzione' ? 1 : 0, sent: w.sent, lost: w.attackerLost, scudi: w.scudi, grano: w.grano, acri: w.acri, round: w.round ?? 1, fell: w.fell ? 1 : 0, cat: w.cat ?? 0, ...datiResa(w) };
   note(g, w.attacker, 'war', data);
-  note(g, w.defender, 'besieged', { attacker: w.attacker, held: w.win ? 0 : 1, lost: w.defenderLost, servi: w.serviLost, scudi: w.scudi, grano: w.grano, acri: w.acri, round: w.round ?? 1, rings: w.rings ?? 0, bombard: w.bombard ?? 0, ...(w.alleato ? { ally: w.alleato.owner } : {}) });
+  note(g, w.defender, 'besieged', { attacker: w.attacker, held: w.win ? 0 : 1, lost: w.defenderLost, servi: w.serviLost, scudi: w.scudi, grano: w.grano, acri: w.acri, round: w.round ?? 1, rings: w.rings ?? 0, bombard: w.bombard ?? 0, ...datiResa(w), ...(w.alleato ? { ally: w.alleato.owner } : {}) });
   // attacco comune: anche l'alleato ha combattuto, con la sua parte di perdite e bottino
   const x = w.alleato;
   if (x) {
     g.pericolo(x.owner, 'battaglia', w.win ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
-    note(g, x.owner, 'war', { ...data, sent: x.sent, lost: x.lost, scudi: x.scudi, grano: x.grano, cat: x.cat, ally: w.attacker });
+    note(g, x.owner, 'war', { ...data, sent: x.sent, lost: x.lost, scudi: x.scudi, grano: x.grano, cat: x.cat, ...datiResa(perAlleato(w)), ally: w.attacker });
   }
 }
 
@@ -1234,7 +1280,8 @@ function openBattle(g: Game, c: Campaign, p?: Campaign): void {
   if (p) combatteRango(g, p.owner, p.n, w.alleato!.lost, false, false);
   const left = c.n - w.attackerLost, catLeft = c.cat - (w.catLost ?? 0);
   const left2 = p ? p.n - w.alleato!.lost : 0, catLeft2 = p ? p.cat - w.alleato!.catLost : 0;
-  if (goal === 'distruzione' && w.win && (left + left2 >= WAR_MIN || falls(g, c.target, 1))) {
+  // chi si arrende paga e l'esercito torna a casa: niente assedio
+  if (goal === 'distruzione' && w.win && !w.resa && (left + left2 >= WAR_MIN || falls(g, c.target, 1))) {
     if (falls(g, c.target, 1)) {
       conquer(g, c.owner, c.target, w, p ? { owner: p.owner, quota: left2 / Math.max(1, left + left2) } : undefined);
       goHome(g, st, c.owner, left, catLeft, c.target);
@@ -1382,7 +1429,8 @@ function siegeRound(g: Game, s: Siege, s2?: Siege): void {
     st.assedi = (st.assedi ?? []).filter(x => !camps.includes(x));
     for (const x of camps) goHome(g, st, x.owner, x.n, x.cat, x.target);
   };
-  if (w.win && falls(g, s.target, Math.max(s.wins, s2?.wins ?? 0))) {
+  if (w.resa) leave();
+  else if (w.win && falls(g, s.target, Math.max(s.wins, s2?.wins ?? 0))) {
     st.assedi = (st.assedi ?? []).filter(x => !camps.includes(x));
     conquer(g, s.owner, s.target, w, s2 ? { owner: s2.owner, quota: s2.n / Math.max(1, tot) } : undefined);
     leave();
@@ -3009,6 +3057,8 @@ export const rules: ExpansionRules = {
     }
   },
 
+  arruolati: g => levyOf(g, g.state.current).n,
+
   perdeSoldati(g, n) {
     ss(g).soldati[g.state.current] -= n;
   },
@@ -3126,4 +3176,48 @@ export const rules: ExpansionRules = {
     botDoni(c);
     botGarrison(c);
   },
+};
+
+/** Le costanti regolabili dalle Impostazioni (src/impostazioni/registro.ts): si cambiano qui sotto, senza toccare le altre. */
+export const REGOLABILI = {
+  get SOLDIER_VS_HORDE() { return SOLDIER_VS_HORDE; },
+  set SOLDIER_VS_HORDE(v: number) { SOLDIER_VS_HORDE = v; },
+  get WALL_VS_HORDE() { return WALL_VS_HORDE; },
+  set WALL_VS_HORDE(v: number) { WALL_VS_HORDE = v; },
+  get WALL_BONUS() { return WALL_BONUS; },
+  set WALL_BONUS(v: number) { WALL_BONUS = v; },
+  get WALL_MEN() { return WALL_MEN; },
+  set WALL_MEN(v: number) { WALL_MEN = v; },
+  get LEVY_STRENGTH() { return LEVY_STRENGTH; },
+  set LEVY_STRENGTH(v: number) { LEVY_STRENGTH = v; },
+  get MILITIA() { return MILITIA; },
+  set MILITIA(v: number) { MILITIA = v; },
+  get VOLUNTEERS() { return VOLUNTEERS; },
+  set VOLUNTEERS(v: number) { VOLUNTEERS = v; },
+  get VOLUNTEERS_WAR() { return VOLUNTEERS_WAR; },
+  set VOLUNTEERS_WAR(v: number) { VOLUNTEERS_WAR = v; },
+  get LOOT_SCUDI() { return LOOT_SCUDI; },
+  set LOOT_SCUDI(v: number) { LOOT_SCUDI = v; },
+  get LOOT_GRANO() { return LOOT_GRANO; },
+  set LOOT_GRANO(v: number) { LOOT_GRANO = v; },
+  get SIEGE_KILL() { return SIEGE_KILL; },
+  set SIEGE_KILL(v: number) { SIEGE_KILL = v; },
+  get SIEGE_BURN() { return SIEGE_BURN; },
+  set SIEGE_BURN(v: number) { SIEGE_BURN = v; },
+  get SIEGE_ATTRITION() { return SIEGE_ATTRITION; },
+  set SIEGE_ATTRITION(v: number) { SIEGE_ATTRITION = v; },
+  get BOMBARD_KILL() { return BOMBARD_KILL; },
+  set BOMBARD_KILL(v: number) { BOMBARD_KILL = v; },
+  get MARCH_SICKNESS() { return MARCH_SICKNESS; },
+  set MARCH_SICKNESS(v: number) { MARCH_SICKNESS = v; },
+  get CAPITANO_FORZA() { return CAPITANO_FORZA; },
+  set CAPITANO_FORZA(v: number) { CAPITANO_FORZA = v; },
+  get SOLDO() { return SOLDO; },
+  set SOLDO(v: number) { SOLDO = v; },
+  get BRIGAND_BAND() { return BRIGAND_BAND; },
+  set BRIGAND_BAND(v: number) { BRIGAND_BAND = v; },
+  get BRIGAND_PAY() { return BRIGAND_PAY; },
+  set BRIGAND_PAY(v: number) { BRIGAND_PAY = v; },
+  get BRIGAND_TAX() { return BRIGAND_TAX; },
+  set BRIGAND_TAX(v: number) { BRIGAND_TAX = v; },
 };

@@ -7,7 +7,7 @@
  * (effects.ts) quando la sua chiave cambia.
  */
 import { pesteCitta } from '../../domain/borghi';
-import { fireTarget, hasEffetto, INCENDIO_FOCOLAI } from '../../domain/fatti';
+import { CAVALLETTE_SCIAMI, CAVALLETTE_SECONDI, fireTarget, hasEffetto, INCENDIO_FOCOLAI } from '../../domain/fatti';
 import { ABILITA, type Abilita } from '../../domain/events';
 import type { FactionId } from '../../domain/fazioni';
 import type { EventOutcome, GameState } from '../../domain/types';
@@ -53,6 +53,8 @@ export interface Gruppo {
   bersaglio?: boolean;
   /** secondi prima di muoversi */
   attesa?: number;
+  /** i soldati della colonna della guerra (uscita o ritorno): finché camminano si sente la marcia (citta/ambiente.ts) */
+  marcia?: boolean;
   /** secondi per arrivare: si parte lungo la strada, a quella distanza dalla meta (la preda che deve uscire in fretta) */
   durata?: number;
 }
@@ -81,6 +83,8 @@ export interface Scena {
   alluvione?: boolean;
   /** le falle dell'argine da chiudere con un clic, entro `secondi` (l'alluvione con la città) */
   falle?: number;
+  /** gli sciami di cavallette sui campi da scacciare con un clic, entro `secondi` (le cavallette con la città) */
+  sciami?: number;
   /**
    * Con bersagli da cliccare (focolai spegnibili, falle, omini bersaglio): i secondi concessi, poi la città dice quanti se ne
    * sono presi (abilitaCitta). Assente: INCENDIO_SECONDI.
@@ -113,6 +117,9 @@ const fazione = (f: FactionId, n = 5): Copione => {
   const k = FAZIONI[f];
   return { nemici: true, gruppi: [g(k.sprite, n, k.da, k.a, k.speed)], ...k.extra };
 };
+
+/** I doni portati da una fazione (imprevisto 2 con un'espansione o la Dinastia): i suoi uomini e l'asino carico, al palazzo. */
+const doni = (f: FactionId): Copione => ({ gruppi: [g(FAZIONI[f].sprite, 3, 'nord', 'palazzo', 1.8), g('mercante-asino', 1, 'nord', 'palazzo', 1.8, 'arriva', { attesa: 2.5 })], monete: { dove: 'palazzo' } });
 
 /** Imprevisti (src/domain/events.ts) e carte delle espansioni. */
 const EVENTI: Record<number, Copione> = {
@@ -176,12 +183,12 @@ function colonnaGuerra(st: GameState, i: number, q: number): Gruppo[] {
     // in doppia fila: ogni fila di due tiene FILA tessere
     for (const [sprite, n] of [[aoe ? 'fante' : 'soldato', k.fanti], [aoe ? 'arciere' : 'soldato', k.arcieri]] as const) {
       if (!n) continue;
-      out.push(g(sprite, n, 'caserma', 'uscita-caserma', V, 'va', { attesa }));
+      out.push(g(sprite, n, 'caserma', 'uscita-caserma', V, 'va', { attesa, marcia: true }));
       attesa += (Math.ceil(n / 2) * FILA) / V + 0.3;
     }
     // i trabucchi, ingombranti, uno dietro l'altro
     for (let t = 0; t < k.trabucchi; t++) {
-      out.push(g(aoe ? 'trabucco-carro' : 'carretto', 1, 'caserma', 'uscita-caserma', V, 'va', { attesa: attesa + 0.4 }));
+      out.push(g(aoe ? 'trabucco-carro' : 'carretto', 1, 'caserma', 'uscita-caserma', V, 'va', { attesa: attesa + 0.4, marcia: true }));
       attesa += 2.2 / V;
     }
     attesa += 1;
@@ -211,11 +218,11 @@ export function ritornoSoldati(st: GameState, i: number): Gruppo[] {
   let attesa = 0.8;
   for (const [sprite, q] of [[aoe ? 'fante' : 'soldato', k.fanti], [aoe ? 'arciere' : 'soldato', k.arcieri]] as const) {
     if (!q) continue;
-    out.push(g(sprite, q, 'uscita-caserma', 'caserma', V, 'va', { attesa }));
+    out.push(g(sprite, q, 'uscita-caserma', 'caserma', V, 'va', { attesa, marcia: true }));
     attesa += (Math.ceil(q / 2) * FILA) / V + 0.3;
   }
   for (let t = 0; t < k.trabucchi; t++) {
-    out.push(g(aoe ? 'trabucco-carro' : 'carretto', 1, 'uscita-caserma', 'caserma', V, 'va', { attesa: attesa + 0.4 }));
+    out.push(g(aoe ? 'trabucco-carro' : 'carretto', 1, 'uscita-caserma', 'caserma', V, 'va', { attesa: attesa + 0.4, marcia: true }));
     attesa += 2.2 / V;
   }
   return out;
@@ -268,6 +275,16 @@ const CACCIA: Record<'fuga' | 'preso' | 'fuggito', Copione> = {
   preso: { gruppi: [g('soldato', 2, 'piazza', 'palazzo', 1.1, 'arriva'), g('ciambellano', 1, 'piazza', 'palazzo', 1.1, 'arriva', { attesa: 0.4 })], monete: { dove: 'palazzo' } },
   fuggito: { folla: 0.6, monete: { dove: 'palazzo', verso: 'nord' } },
 };
+
+/**
+ * Le cavallette con la città (Game.scacciaCavallette): gli sciami ronzano sui campi e i contadini scappano; scacciati tutti,
+ * i contadini tornano ai campi; se no, la nube e la fuga di sempre.
+ */
+function cavallette(presi?: number): Copione {
+  if (presi === undefined) return { folla: 0.6, sciami: CAVALLETTE_SCIAMI, secondi: CAVALLETTE_SECONDI, gruppi: [g('contadino', 3, 'campi', 'case', 2.4), g('contadina', 2, 'campi', 'case', 2.4, 'arriva', { attesa: 0.6 })] };
+  if (presi >= CAVALLETTE_SCIAMI) return { folla: 0.7, gruppi: [g('contadino', 3, 'case', 'campi', 1.4), g('contadina', 2, 'case', 'campi', 1.4, 'arriva', { attesa: 0.6 })] };
+  return FATTI.cavallette;
+}
 
 const FATTI: Record<string, Copione> = {
   ciambellano: EVENTI[8],
@@ -389,17 +406,22 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
       const caccia = ph.eventId === 8 && (ph.caccia || ph.outcome?.preso !== undefined);
       // la rivolta e l'alluvione con la città: prima i bersagli da cliccare, poi l'esito secondo quanti se ne sono presi
       const k = ph.abilita ?? (ph.outcome?.riusciti !== undefined ? (ph.eventId === ABILITA.rivolta.evento ? 'rivolta' : ph.eventId === ABILITA.alluvione.evento ? 'alluvione' : null) : null);
-      const base = k ? abilita(k, ph.awaitingChoice ? undefined : ph.outcome?.riusciti) : caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : EVENTI[ph.eventId] ?? {};
+      const base = k ? abilita(k, ph.awaitingChoice ? undefined : ph.outcome?.riusciti) : caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : ph.outcome?.dono ? doni(ph.outcome.dono) : EVENTI[ph.eventId] ?? {};
       const esito = base.nemici && !ph.awaitingChoice ? esitoOf(ph.outcome) : null;
       c = esito ? conEsito(base, esito) : base;
-      tag = k ? `${ph.eventId}:abilita-${ph.awaitingChoice ? 'prima' : ph.outcome?.riusciti}` : `${ph.eventId}:${ph.faction ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;
+      tag = k ? `${ph.eventId}:abilita-${ph.awaitingChoice ? 'prima' : ph.outcome?.riusciti}` : `${ph.eventId}:${ph.faction ?? ph.outcome?.dono ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;
       ricorda('evento');
     } else if (ph.kind === 'fatto') {
       // l'incendio con la città: i focolai da spegnere; poi brucia (nessuno spento) o è domato
       const fuoco = ph.id === 'incendio' && (ph.fiamme || ph.outcome?.danno !== undefined || !!st.options?.citta);
       const fase = ph.fiamme && ph.awaitingChoice ? 'fiamme' : ph.outcome?.danno !== undefined ? 'domato' : 'acceso';
-      c = fuoco ? incendio(st, i, fase) : FATTI[ph.id] ?? {};
-      tag = fuoco ? `incendio-${fase}` : ph.id;
+      // le cavallette con la città: prima gli sciami da scacciare, poi l'esito secondo quanti se ne sono scacciati
+      const sciami = ph.id === 'cavallette' && (ph.sciami || ph.outcome?.presi !== undefined);
+      // il ciambellano con la città: prima la fuga, poi preso (portato a palazzo) o fuggito
+      const fuga = ph.id === 'ciambellano' && (ph.caccia || ph.preso || ph.outcome?.preso !== undefined);
+      const stato = ph.caccia && ph.awaitingChoice ? 'fuga' : ph.preso || ph.outcome?.preso ? 'preso' : 'fuggito';
+      c = fuoco ? incendio(st, i, fase) : sciami ? cavallette(ph.sciami && ph.awaitingChoice ? undefined : ph.outcome?.presi) : fuga ? CACCIA[stato] : FATTI[ph.id] ?? {};
+      tag = fuoco ? `incendio-${fase}` : sciami ? `cavallette-${ph.sciami && ph.awaitingChoice ? 'prima' : ph.outcome?.presi}` : fuga ? `ciambellano-${stato}` : ph.id;
       ricorda('fatto');
     } else {
       // finita la vignetta, l'imprevisto (o il fatto) resta sulla mappa fino alla fine del turno
@@ -474,7 +496,7 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
     vita, gruppi: c.gruppi ?? [], fuochi: c.fuochi ?? [],
     ...(c.monete ? { monete: c.monete } : {}), ...(c.polvere ? { polvere: c.polvere } : {}), ...(c.tinta ? { tinta: c.tinta } : {}),
     ...(c.alluvione ? { alluvione: true } : {}), ...(c.barca ? { barca: true } : {}), ...(c.croci ? { croci: true } : {}), ...(c.festa ? { festa: true } : {}),
-    ...(c.falle ? { falle: c.falle } : {}), ...(c.secondi ? { secondi: c.secondi } : {}),
+    ...(c.falle ? { falle: c.falle } : {}), ...(c.sciami ? { sciami: c.sciami } : {}), ...(c.secondi ? { secondi: c.secondi } : {}),
     ...(!quiet && i === st.current && ph.kind === 'investimenti' ? { cantiere: true } : {}),
   };
 }

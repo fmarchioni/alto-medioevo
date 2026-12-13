@@ -10,6 +10,7 @@
 import type { Modo } from './campo';
 import type { Assalto, Setup, Strategia } from './sim';
 import { illustrationUrl } from '../ui/citta/assets';
+import { c64ify } from '../ui/theme';
 
 type Rgb = [number, number, number];
 
@@ -94,9 +95,9 @@ export function modoBriganti(q: URLSearchParams): ModoBriganti {
         ? `<button data-c="combatti" class="via"><b>⚔ Esci a combatterli</b><small>con i tuoi <b>${soldati}</b> soldati</small></button>`
         : `<label class="servi">Servi da armare <input id="v-servi" type="number" min="1" max="${servi}" value="${milizia}"> su ${servi}</label>
            <button data-c="combatti" class="via"><b>⚔ Scacciali coi servi</b><small>non hai soldati: si armano i servi alla meglio</small></button>`;
-      box.innerHTML = `<div class="testa"><div><h1>${G?.titolo ?? 'Briganti!'}</h1><p>${G?.sottotitolo ?? 'Una banda di briganti esce dal bosco e minaccia la campagna.'}</p></div></div>
+      box.innerHTML = c64ify(`<div class="testa"><div><h1>${G?.titolo ?? 'Briganti!'}</h1><p>${G?.sottotitolo ?? 'Una banda di briganti esce dal bosco e minaccia la campagna.'}</p></div></div>
         <figure><img src="${illustrationUrl('briganti')}" alt="Briganti"><figcaption>${G?.didascalia ? `${G.didascalia} ` : ''}Sono <b>${s.soldati}</b>, ${arcieri} con l'arco. Che si fa, mio signore?</figcaption></figure>
-        <div class="scelte">${scelte}${G?.riscatto === null ? '' : `<button data-c="riscatto"><b>💰 Paga il riscatto</b><small>${G?.riscatto ?? 'se ne vanno senza combattere'}</small></button>`}</div>`;
+        <div class="scelte">${scelte}${G?.riscatto === null ? '' : `<button data-c="riscatto"><b>💰 Paga il riscatto</b><small>${G?.riscatto ?? 'se ne vanno senza combattere'}</small></button>`}</div>`);
       box.hidden = false;
       box.onclick = e => {
         const b = (e.target as HTMLElement).closest('button');

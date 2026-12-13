@@ -3,14 +3,15 @@
  * guida mura, esercito, guerra e briganti. Solo presentazione: le regole sono
  * in rules.ts.
  */
+import { quantoResa, VOCI_RESA } from '../../domain/resa';
 import { FEUDI, titleName, wealthIndex } from '../../domain/rank';
 import { cronacaBattaglia } from './cronaca-battaglia';
 import { vietato } from '../../domain/vocazioni';
-import { BORGHI, recluteBorghi } from '../../domain/borghi';
+import { BORGHI, recluteBorghi, uominiPartiti } from '../../domain/borghi';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
 import { helmet, person, shield, spear } from '../../ui/comics';
-import { MAP_POS, MAP_SIZE, mapBackground, markerPos } from '../../ui/map';
+import { MAP_POS, MAP_SIZE, mapBackground, markerPos, medalPos } from '../../ui/map';
 import { dispatchScrolls, type ScrollItem } from '../../ui/scrolls';
 import { dispaccioCasata } from '../../ui/prestiti';
 import { piuForte } from '../../ui/stacchi';
@@ -264,8 +265,20 @@ function cardWords(w: WarResult, forAttacker: boolean): string {
   return out.length ? ` ${out.join(' ')}` : '';
 }
 
+/** Quel che si è pagato per la resa: "200 servi", con gli scudi per quel che mancava. */
+const prezzoResa = (w: WarResult) => (w.resa ? [w.resa.qty ? quantoResa(w.resa.in, w.resa.qty) : '', w.resa.scudi ? quantoResa('scudi', w.resa.scudi) : ''].filter(Boolean).join(' e ') : '');
+
+/** La resa sul campo (battaglie animate), dopo il racconto della battaglia. */
+function resaWords(w: WarResult, forAttacker: boolean): string {
+  if (!w.resa) return '';
+  const x = prezzoResa(w);
+  return forAttacker
+    ? ` <b>Il nemico si è arreso</b>${x ? `: per le condizioni che avete dettato ha pagato <b>${x}</b>` : ''}.`
+    : ` <b>Vi siete arresi</b>${x ? `: per le condizioni avete pagato <b>${x}</b>` : ''}, e il nemico è tornato a casa.`;
+}
+
 function warText(w: WarResult, ps: Player[], forAttacker: boolean): string {
-  return warTextBase(w, ps, forAttacker) + allyWords(w, ps, forAttacker) + cardWords(w, forAttacker);
+  return warTextBase(w, ps, forAttacker) + resaWords(w, forAttacker) + allyWords(w, ps, forAttacker) + cardWords(w, forAttacker);
 }
 
 /** Alleanze: chi ha combattuto con l'assalitore (attacco comune), e chi ha mandato soldati in difesa. */
@@ -350,6 +363,7 @@ export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
     `<span><small>caduti di ${esc(D.name)}</small><b>${n(w.defenderLost)}</b></span>`,
     w.serviLost + (w.bombard ?? 0) ? `<span><small>servi uccisi</small><b>${n(w.serviLost + (w.bombard ?? 0))}</b></span>` : '',
     w.rings ? `<span><small>mura crollate</small><b>${w.rings}</b></span>` : '',
+    prezzoResa(w) ? `<span class="bt-bottino"><small>per la resa</small><b>${prezzoResa(w)}</b></span>` : '',
     w.win && bottino ? `<span class="bt-bottino"><small>bottino</small><b>${bottino}</b></span>` : '',
   ].filter(Boolean).join('');
   const html = `<div class="bt bt-${esito}">
@@ -370,7 +384,7 @@ export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
 function battleTaleBody(w: WarResult, head: string, spoils: string): string {
   const shots = w.bombard ? ` Il tiro dei trabucchi ha ucciso ${plural(w.bombard, 'servo', 'servi')}.` : '';
   if (!w.win) return `${head} <b>Le difese hanno retto</b>: l'assalitore lascia sul campo ${plural(w.attackerLost, 'soldato', 'soldati')}.${shots}`;
-  return `${head} <b>Le difese sono crollate</b>${spoils ? `: bottino di ${spoils}` : ''}${w.rings ? ', e una cerchia di mura è crollata' : ''}.${shots}${w.siege ? " L'esercito resta sotto le mura: l'assedio continua." : ''}`;
+  return `${head} <b>${w.resa ? "Il difensore si è arreso" : "Le difese sono crollate"}</b>${prezzoResa(w) ? `, e ha pagato ${prezzoResa(w)}` : ""}${spoils ? `: bottino di ${spoils}` : ''}${w.rings ? ', e una cerchia di mura è crollata' : ''}.${shots}${w.siege ? " L'esercito resta sotto le mura: l'assedio continua." : ''}`;
 }
 
 /** Le notizie della protezione (e dell'alleanza sciolta con un mercante): le scrive protezione-view.ts. */
@@ -558,7 +572,7 @@ function eserPanel(g: Game, st: SpadeState): string {
       <button data-act="ext" data-op="disband" ${s === 0 ? 'disabled' : ''}>Congeda</button>
     </div>
     ${informazioni(`
-      <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.</li>
+      <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.${uominiPartiti(p, g.state.q) ? ` ${plural(uominiPartiti(p, g.state.q), 'uomo partito', 'uomini partiti')} quest'anno per i borghi vicini non si possono più arruolare.` : ''}</li>
       ${milizia ? '' : '<li>Solo i soldati nel fortino difendono il feudo e si possono congedare: chi marcia, assedia o torna resta soldato (e vuole il soldo) fino al ritorno.</li>'}
       <li>Il rango: le reclute valgono l'85% di un soldato medio, i veterani il 120%. ${milizia ? `La milizia sale di rango solo quando respinge un assalto, e non oltre "medio"` : 'Ogni battaglia combattuta, vinta o persa, fa salire di rango chi l\'ha combattuta'}; chi si arruola entra recluta e abbassa la media; perdere più del ${Math.round(RANGO.perdite * 100)}% degli uomini in una battaglia fa scendere il rango (i veterani muoiono).</li>
       <li>In difesa combattono anche i servi: ogni ${Math.round(1 / MILITIA)} servi valgono un soldato (oggi ${n(Math.floor(Math.max(0, p.servi) * MILITIA))}).</li>
@@ -755,6 +769,25 @@ const PANELS: Record<string, { title: string; render: (g: Game, st: SpadeState) 
 };
 
 // ---------------------------------------------------------------- vista
+
+/**
+ * Due signori alleati in guerra: intorno ai due medaglioni lo stesso anello (giallo a tratti neri; se le alleanze
+ * sono più d'una, ognuna ha la sua trama). Disegnato sopra il bordo del medaglione, sotto il cartiglio del nome.
+ */
+const TRAME: [string, string][] = [['#e3bb4f', '#1e1a18'], ['#f6ead0', '#b3202a'], ['#7fc4e8', '#16324f'], ['#a5d67a', '#2b2118']];
+function anelliAlleanza(st: SpadeState, ps: Player[]): string {
+  return (st.alleanze ?? []).filter(x => ps[x.a]?.caduto === undefined && ps[x.b]?.caduto === undefined).map((x, k) => {
+    const [fondo, tratti] = TRAME[k % TRAME.length];
+    const titolo = `alleati: ${ps[x.a].name} e ${ps[x.b].name}`;
+    return [x.a, x.b].map(i => {
+      const [cx, cy, r] = medalPos(ps[i].feudo), rr = r + 10;
+      return `<g class="map-alleanza"><title>${titolo}</title>
+        <circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="#2b2118" stroke-width="9"/>
+        <circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${fondo}" stroke-width="6"/>
+        <circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${tratti}" stroke-width="6" stroke-dasharray="4 8"/></g>`;
+    }).join('');
+  }).join('');
+}
 
 export const view: ExpansionView = {
   title: 'Spade e Castelli',
@@ -986,7 +1019,7 @@ export const view: ExpansionView = {
       const [x, y] = markerPos(ps[st.brigands].feudo);
       return brigandToken(x, y);
     })();
-    return wars + band;
+    return anelliAlleanza(st, ps) + wars + band;
   },
 
   open(g, panel) {
@@ -1306,6 +1339,7 @@ export const view: ExpansionView = {
           return frase.replace(/\.$/, `, insieme al suo alleato ${P(ally)}.`);
         }
         const spoils = [d.scudi ? `${n(d.scudi)} scudi` : '', d.grano ? `${n(d.grano)} misure di grano` : '', d.acri ? `${n(d.acri)} acri di terra` : ''].filter(Boolean).join(', ');
+        if (d.resaIn !== undefined) return `Mosse guerra a ${P(d.target)}, che si arrese${d.resa ? ` e pagò ${quantoResa(VOCI_RESA[d.resaIn], d.resa)}` : ''}${spoils ? `; il bottino fu di ${spoils}` : ''}.`;
         if (d.fell) return `Prese il feudo di ${P(d.target)}, che cadde dopo l'assedio${spoils ? `, e ne ebbe ${spoils}` : ''}.`;
         if ((d.round ?? 1) > 1) return d.win ? `Tornò all'assalto di ${P(d.target)} (${d.round}° assalto dell'assedio) e vinse${spoils ? `, prendendo ${spoils}` : ''}.` : `Tornò all'assalto di ${P(d.target)} (${d.round}° assalto dell'assedio), ma fu respinto.`;
         if (d.goal === 1) return d.win ? `Mosse guerra a ${P(d.target)} per distruggerlo, vinse e ne pose l'assedio.` : `Mosse guerra a ${P(d.target)} per distruggerlo, ma fu respinto e perse ${n(d.lost)} uomini.`;
@@ -1318,6 +1352,7 @@ export const view: ExpansionView = {
           const { ally, ...solo } = d;
           return (view.chronicle!({ ...f, data: solo }, players) ?? '').replace(P(d.attacker), `${P(d.attacker)} e del suo alleato ${P(ally)}`);
         }
+        if (d.resaIn !== undefined) return `Si arrese a ${P(d.attacker)}${d.resa ? ` e pagò ${quantoResa(VOCI_RESA[d.resaIn], d.resa)}` : ''}.`;
         if ((d.round ?? 1) > 1) return d.held ? `Resistette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.bombard ? `, ma i trabucchi gli uccisero ${n(d.bombard)} servi` : ''}.` : `Cedette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.rings ? ', che gli abbatté una cerchia di mura' : ''}.`;
         return d.held
         ? `Resistette all'assalto di ${P(d.attacker)}${d.bombard ? `, ma i trabucchi gli uccisero ${n(d.bombard)} servi` : ''}.`

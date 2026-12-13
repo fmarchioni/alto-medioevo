@@ -5,7 +5,7 @@
  */
 
 export type Tono =
-  | 'sciagura' | 'fortuna' | 'ventura' | 'stranieri' | 'mistero' | 'guerra' | 'pace'
+  | 'sciagura' | 'fortuna' | 'ventura' | 'stranieri' | 'mistero' | 'guerra' | 'pace' | 'alleanza'
   | 'morte' | 'nozze' | 'nascita' | 'lutto' | 'casata' | 'corona' | 'sale' | 'scende' | 'rovina';
 
 /** `luogo`: le città, "Ravenna" o "Ravenna e Verona". */
@@ -38,6 +38,10 @@ const ATTACCHI: Record<Tono, ((luogo: string) => string)[]> = {
   pace: [
     l => `Pace fra i signori: tacquero le armi a ${l}, e i contadini tornarono ai campi.`,
     l => `Si firmò la pace a ${l}, e i notai suggellarono la pergamena con cera rossa.`,
+  ],
+  alleanza: [
+    l => `Un patto fra i signori di ${l}: si strinsero la mano davanti al vescovo e giurarono sul Vangelo.`,
+    l => `Da ${l} giunse notizia di un'alleanza, e i signori vicini ne presero nota con inquietudine.`,
   ],
   morte: [
     l => `Lutto nel reame! Le campane di ${l} suonarono a morto per tre giorni e tre notti.`,
@@ -105,6 +109,11 @@ const CHIUSE: Record<Tono, string[]> = {
   ],
   pace: [
     'Benedetti gli operatori di pace, dice il Vangelo, e il cronista lo ricorda.',
+    'Ma i savi sanno che i patti durano quanto la buona volontà di chi li firma.',
+  ],
+  alleanza: [
+    'Chi tocca l\'uno tocca l\'altro, si disse nelle corti del regno.',
+    'Si scambiarono doni e ostaggi, come vuole l\'uso dei grandi.',
     'Ma i savi sanno che i patti durano quanto la buona volontà di chi li firma.',
   ],
   morte: [

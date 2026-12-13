@@ -14,7 +14,8 @@
 import { BATTLE_OPTIONS, FACTION_OPTIONS, FACTION_STRENGTH, FACTIONS, type FactionId, type FactionOption } from '../domain/fazioni';
 import type { Player } from '../domain/types';
 import { illustrationUrl } from '../ui/citta/assets';
-import { crest, INFO, optionText, testoResa } from '../ui/fazioni';
+import { c64ify } from '../ui/theme';
+import { crest, INFO, optionText, sceltaFrase, testoResa } from '../ui/fazioni';
 export { breveResa, testoResa } from '../ui/fazioni';
 import { C, RING_2 } from '../ui/citta/layout';
 import { apri, portaVicina, STRATEGIA_SIGNORI, type Assalto, type Setup, type Strategia, type Struttura } from './sim';
@@ -112,7 +113,12 @@ export interface ModoFazioni {
   gioco?: VignettaGioco;
   /** nel gioco: la scelta fatta nella vignetta */
   scelta?: FactionOption;
+  /** un loro cavaliere aspetta la risposta in città, vicino ai tuoi soldati (campo.ts, il messaggero) */
+  messaggero: true;
 }
+
+/** Le scelte con cui si paga (oro, dote o grano): il messaggero torna al campo con le monete che luccicano. */
+export const PAGAMENTI: FactionOption[] = ['tributo', 'riscatto', 'corrompere', 'passaggio', 'matrimonio', 'sottomettersi'];
 
 /** Una scelta dell'imprevisto, come la mostra il gioco: `ok` false se non si può (e `sub` dice perché). */
 export interface SceltaVignetta { id: FactionOption; ok: boolean; label: string; emblem: string; sub: string }
@@ -165,7 +171,7 @@ export function modo(q: URLSearchParams): ModoFazioni {
   };
 
   const m: ModoFazioni = {
-    fazione, totale, colore: F.colore,
+    fazione, totale, colore: F.colore, messaggero: true,
 
     setup(q) {
       const soldati = q.has('soldati') ? Number(q.get('soldati')) : Math.round(500 * FACTION_STRENGTH[fazione]);
@@ -244,13 +250,18 @@ export function modo(q: URLSearchParams): ModoFazioni {
       });
       const carte = scelte.map(c => {
         const guerra = BATTLE_OPTIONS.includes(c.id);
-        return `<button data-opt="${c.id}" class="${guerra ? 'via' : ''}" ${c.ok ? '' : 'disabled'}><b>${c.emblem} ${c.label}</b><small>${guerra && c.ok ? 'si combatte qui, sul campo: difendi tu' : c.sub}</small></button>`;
+        // sul campo niente percentuali: la battaglia la combatti tu
+        const sub = guerra && c.ok ? `si combatte qui; ${c.sub.replace(/^vittoria [^;]*; /, '')}` : c.sub;
+        // nel pulsante solo il titolo; la spiegazione compare passandoci sopra (chi non si può scegliere dice perché, in chiaro)
+        return `<button data-opt="${c.id}" class="${guerra ? 'via' : ''}" data-tip="${sub.replace(/"/g, '&quot;')}" ${c.ok ? '' : 'disabled'}><b>${c.emblem} ${c.label}</b>${c.ok ? '' : `<small>${sub}</small>`}</button>`;
       }).join('');
       const didascalia = G?.didascalia ?? (totale ? `Non vengono per il bottino, mio signore: è la vendetta per lo sgarro che avete fatto ${info.the.replace(/^(i|gli) /, 'ai ')}. Bruceranno tutto.` : info.captions('mio signore')[Math.floor(Math.random() * 2)]);
-      box.innerHTML = `<div class="testa">${crest(fazione, 48)}<div><h1>${G?.titolo ?? info.name}</h1><p>${G?.sottotitolo ?? `${info.headline} Prendono di mira: ${info.target}.`}</p></div></div>
-        <figure><img src="${illustrationUrl(fazione)}" alt="${info.name}"><figcaption>${didascalia}</figcaption><div class="battuta">${info.lines[Math.floor(Math.random() * info.lines.length)]}</div></figure>
+      box.innerHTML = c64ify(`<div class="testa">${crest(fazione, 48)}<div><h1>${G?.titolo ?? info.name}</h1></div></div>
+        <p class="arrivo">${didascalia}</p>
+        <p class="arrivo domanda">${G?.sottotitolo ?? `${info.headline} ${sceltaFrase(scelte.filter(c => c.ok).map(c => c.label))}`}</p>
+        <figure><img src="${illustrationUrl(fazione)}" alt="${info.name}"><div class="battuta">${info.lines[Math.floor(Math.random() * info.lines.length)]}</div></figure>
         <p class="forze">${forze}</p>
-        <div class="scelte">${carte}</div>`;
+        <div class="scelte">${carte}</div>`);
       box.hidden = false;
       box.onclick = e => {
         const b = (e.target as HTMLElement).closest('button');

@@ -7,7 +7,7 @@ import { EVENTS } from '../domain/events';
 import { FEUDI, titleName } from '../domain/rank';
 import type { ChronicleEntry, ChronicleFact, GameState, Player } from '../domain/types';
 import type { ExpansionView } from '../expansions/types';
-import { eventMiniature } from './comics';
+import { DONI_FAZIONE, eventMiniature } from './comics';
 import { aThe, factionSentence } from './fazioni';
 import { annualSentence, fattoSentence, fattoTitle } from './fatti';
 import { impresaHeadline, impresaSentence } from './imprese';
@@ -68,7 +68,10 @@ function eventSentence(f: Facts<'event'>[number]): string {
         ? `Quando ${who} vennero a pretendere tributo, scese in campo e li mise in fuga: il bottino fu di ${n(f.scudi)} scudi, ${servi}.`
         : `Quando ${who} vennero a pretendere tributo, accettò la pugna, ma la sorte gli fu avversa: la guerra costò ${n(f.scudi)} scudi, ${servi}.`;
     }
-    case 2: return `Un principe saraceno giunse alla sua corte con sete e spezie, e gli fece dono di ${n(f.scudi)} scudi.`;
+    case 2: {
+      const d = f.dono ? DONI_FAZIONE[f.dono] : undefined;
+      return d ? `${d.chi} giunse alla sua corte con ${d.cosa}, e gli fece dono di ${n(f.scudi)} scudi.` : `Un principe saraceno giunse alla sua corte con sete e spezie, e gli fece dono di ${n(f.scudi)} scudi.`;
+    }
     case 3: return `La peste entrò nel suo feudo e si portò via ${n(f.servi)} anime.`;
     case 4: return `Le sue schiere tornarono vittoriose da una campagna contro i nemici, con un bottino di ${n(f.scudi)} scudi.`;
     case 5: return `Il fiume ruppe gli argini e annegò ${n(f.servi)} dei suoi villici.`;
@@ -206,7 +209,7 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
         const s = view.salient(f, py.index, players);
         if (!s) continue;
         inPrima.add(f);
-        add(s.prio, s.title, view.chronicle(f, players) ?? '', s.group?.startsWith('pace') ? 'pace' : 'guerra', { art: s.art, group: s.group });
+        add(s.prio, s.title, view.chronicle(f, players) ?? '', s.group?.startsWith('pace') ? 'pace' : s.group?.startsWith('alleanza') ? 'alleanza' : 'guerra', { art: s.art, group: s.group });
       }
     }
     if (end?.won) add(1, p.gender === 1 ? "Il re d'Italia" : "La regina d'Italia", `${nameAt(p, end.titleAfter)} fu incoronat${p.gender === 1 ? 'o re' : 'a regina'}.`, 'corona', { art: 'titolo-re' });
@@ -219,6 +222,9 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
         add(1, f.leva !== undefined ? 'La leva dei Franchi' : `Il grande esercito: ${ev?.title ?? ''}`, eventSentence(f), 'guerra', { art: f.option === 'concedere' ? 'franchi' : battleArtOf(f), ev: f });
         continue;
       }
+      // i doni di una fazione: il titolo e il dipinto della fazione
+      const dono = f.dono ? DONI_FAZIONE[f.dono] : undefined;
+      if (dono) { add(2, dono.titolo, eventSentence(f), tonoEvento(f), { art: dono.art, group: `ev-${f.id}`, ev: f, titolo: l => `${dono.titolo} a ${l}` }); continue; }
       add(2, ev?.title ?? 'Un fatto mirabile', eventSentence(f), tonoEvento(f), { art: eventArt(f.id), group: `ev-${f.id}`, ev: f, titolo: titoloEvento(f.id, ev?.title) });
     }
     for (const f of py.of('fatto')) add(2, fattoTitle(f.o.id), fattoSentence(f.o), tonoFatto(f.o), { art: fattoArt(f.o.id), group: `fatto-${f.o.id}`, titolo: TITOLI_FATTO[f.o.id] ?? (l => `${fattoTitle(f.o.id)} a ${l}`) });
@@ -295,13 +301,22 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
     }[f.scelta]);
   }
   for (const f of py.of('borgo')) {
+    if (f.scelta === 'compra') {
+      put(0.8, `Comprò ${n(f.qty)} misure di grano dall'eccedenza di ${f.nome}, per ${n(f.scudi)} scudi.`);
+      continue;
+    }
     const gente = f.gente ? `, e ${n(f.gente)} dei suoi vennero a servirlo` : '';
     put(f.scelta === 'dona' ? 1.5 : 0.8, f.scelta === 'vendi' ? `Vendette ${n(f.qty)} misure di grano a ${f.nome} per ${n(f.scudi)} scudi${gente}.`
       : f.scelta === 'dona' ? `Donò ${n(f.qty)} misure di grano a ${f.nome}, che pativa la fame${gente}.` : `Prestò ${n(f.qty)} misure di grano a ${f.nome}${gente}.`);
   }
+  for (const f of py.of('uomini')) {
+    if (f.scudi !== undefined) put(1, `Mandò ${n(f.n)} uomini a lavorare per un anno a ${f.nome}, per ${n(f.scudi)} scudi.`);
+    else if (f.morti) put(2.5, `Degli uomini mandati a ${f.nome}, ${n(f.morti)} morirono di peste.`);
+  }
   for (const f of py.of('borghi')) {
     if (f.rifiutati?.length) put(2, `Negò il grano a ${f.rifiutati.join(' e ')}, che ${f.rifiutati.length > 1 ? 'morivano' : 'moriva'} di fame.`);
     if (f.peste?.length) put(4, `La peste scoppiò a ${f.peste.join(' e a ')}, alle porte del feudo.`);
+    if (f.tributo) put(1, `I borghi vicini gli pagarono il vassallaggio: ${n(f.tributo)} scudi.`);
     if (f.ripresa) put(3, 'Finita la peste, i mercanti tornarono in folla e i commerci ripresero di slancio.');
     for (const nome of f.covi ?? []) put(3, `${nome}, abbandonato alla fame, divenne un covo di briganti.`);
   }

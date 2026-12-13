@@ -31,7 +31,7 @@ export interface AvvisoFine {
 
 const n = (v: number) => Math.floor(Math.abs(v)).toLocaleString('it-IT');
 
-function scroll(title: string, body: string, buttons: string, cls = '', html = false): string {
+export function scroll(title: string, body: string, buttons: string, cls = '', html = false): string {
   return `<div class="notice-backdrop" role="dialog" aria-modal="true" aria-labelledby="notice-title">
     <div class="notice ${cls}">
       <div class="deed-roll top" aria-hidden="true"></div>

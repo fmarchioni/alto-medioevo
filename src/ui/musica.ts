@@ -13,6 +13,9 @@
  * - La peste: quando scoppia suona la sua traccia, tutta intera; poi niente musica (né sottofondo né tracce brevi, solo gli
  *   effetti sonori) finché la peste non è finita (musicaPeste).
  *
+ * - La guerra: quando comincia una battaglia animata con un altro signore o con una fazione, al posto del sottofondo suona il
+ *   tema dell'attacco o della difesa, da capo finché dura l'anno; dall'anno dopo sfuma e torna il sottofondo (musicaGuerra).
+ *
  * I browser non suonano prima di un gesto del giocatore: la musica parte al primo clic o tasto.
  * La scelta sì/no del giocatore si ricorda. Se il file di configurazione manca, valgono i valori qui sotto.
  */
@@ -37,7 +40,11 @@ const JINGLE_MAX_S = 90;
 const FINO_A_PROSEGUI: readonly Stacco[] = ['vittoria', 'sconfitta', 'nozze'];
 export const CODA_BATTAGLIA_MS = 10000;
 
+/** I temi di guerra, secondo la parte di chi gioca. */
+export type TemaGuerra = 'attacco' | 'difesa';
+
 export interface ConfigMusica {
+  guerra: Record<TemaGuerra, string>;
   /** tracce di sottofondo per modalità: 'base' o l'id dell'espansione */
   modalita: Record<string, string[]>;
   momenti: Record<Stacco, string>;
@@ -55,6 +62,7 @@ export const CONFIG_DEFAULT: ConfigMusica = {
     'spade-castelli': ['main_battle_expansion.mp3', 'main_battle_expansion2.mp3', 'Vows_of_the_Stone_Road.mp3'],
   },
   momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3', peste: 'peste.mp3' },
+  guerra: { attacco: 'attack.mp3', difesa: 'defense.mp3' },
   volume: 0.35,
   sfumatura: 6,
   silenzio: 3,
@@ -72,6 +80,7 @@ export function leggiConfig(j: unknown): ConfigMusica {
   return {
     modalita: { ...CONFIG_DEFAULT.modalita, ...liste },
     momenti,
+    guerra: Object.fromEntries((['attacco', 'difesa'] as const).map(t => [t, typeof o.guerra?.[t] === 'string' ? o.guerra[t] : CONFIG_DEFAULT.guerra[t]])) as Record<TemaGuerra, string>,
     volume: num(o.volume, CONFIG_DEFAULT.volume, 1),
     sfumatura: num(o.sfumatura, CONFIG_DEFAULT.sfumatura, 60),
     silenzio: num(o.silenzio, CONFIG_DEFAULT.silenzio, 60),
@@ -167,7 +176,7 @@ function attacca(): void {
   pausa = null;
   // durante una traccia breve il sottofondo tace: la traccia seguente aspetta che finisca
   // (anche quando la traccia breve è partita nel silenzio fra due tracce: prima le suonava sopra)
-  if (sospesa || stacco || muta()) {
+  if (sospesa || stacco || guerra || muta()) {
     pausa = setTimeout(attacca, 1000);
     return;
   }
@@ -214,6 +223,10 @@ function passa(): void {
  * lascia suonare.
  */
 function vigila(): void {
+  if (guerra) {
+    if (!stacco && (!tema || tema.paused)) temaSu();
+    return;
+  }
   if (!avviata || !musicaAccesa() || pausa || sospesa || stacco || typeof Audio === 'undefined') return;
   if (audio && !audio.paused) return;
   if (audio) ferma(audio);
@@ -224,6 +237,10 @@ function vigila(): void {
 
 /** Suona, se accesa e se non sta già suonando. */
 function suona(): void {
+  if (guerra) {
+    temaSu();
+    return;
+  }
   if (!musicaAccesa() || (audio && !audio.paused) || pausa) return;
   void caricaConfig().then(() => {
     if (!musicaAccesa() || (audio && !audio.paused) || pausa) return;
@@ -266,6 +283,8 @@ export function cambiaMusica(): boolean {
     if (audio) ferma(audio);
     audio = null;
     sospesa = false;
+    if (tema) ferma(tema);
+    tema = null;
     chiudiStacco(true);
     // riaccesa nell'anno in cui la peste è scoppiata, la sua traccia ricomincia
     if (lamento) ferma(lamento);
@@ -286,7 +305,7 @@ let ritorno: ReturnType<typeof setTimeout> | null = null;
 
 /** Il sottofondo messo in pausa da una traccia breve riparte da dove era, da zero volume. */
 function riprendi(): void {
-  if (!sospesa) return;
+  if (!sospesa || guerra) return;
   sospesa = false;
   const a = audio;
   if (!a || !musicaAccesa()) return;
@@ -315,12 +334,16 @@ function chiudiStacco(subito = false, ms = SFUMA_STACCO_MS, torna = true): void 
   if (!torna) return;
   const su = () => {
     ritorno = null;
+    if (guerra) {
+      temaSu(ms);
+      return;
+    }
     riprendi();
     if (audio && !finendo && musicaAccesa()) sfuma(audio, livello(), ms);
   };
   // il sottofondo rientra a metà della sfumatura, per non mescolarsi alla traccia breve; nelle sfumature lunghe
   // (la coda delle battaglie) solo negli ultimi due secondi
-  if (sospesa && s && !subito) ritorno = setTimeout(su, ms <= 4000 ? ms / 2 : ms - 2000);
+  if ((sospesa || guerra) && s && !subito) ritorno = setTimeout(su, ms <= 4000 ? ms / 2 : ms - 2000);
   else su();
 }
 
@@ -357,6 +380,17 @@ export function suonaStacco(tipo: Stacco, key: string): void {
     }
     avviaAudio(s, () => stacco === s && chiudiStacco(true));
   };
+  // durante la guerra cala il suo tema, che riprende dopo da dove era; a guerra finita, quello che già sfumava cala in fretta
+  const t = guerra ? tema : temaVecchio;
+  if (t && !t.paused) {
+    sfuma(t, 0, ZITTO_MS);
+    setTimeout(() => {
+      if (stacco !== s) return;
+      ferma(t);
+      parti();
+    }, ZITTO_MS + 20);
+    return;
+  }
   // il sottofondo cala a zero e si mette in pausa (al suo punto), poi la traccia breve attacca da sola
   const a = audio;
   if (!a || a.paused) {
@@ -374,6 +408,81 @@ export function suonaStacco(tipo: Stacco, key: string): void {
     }
     parti();
   }, ZITTO_MS + 20);
+}
+
+// ---------------------------------------------------------------- la guerra
+
+/** la battaglia dell'anno `anno` (q), e il tema che suona al posto del sottofondo */
+let guerra: { parte: TemaGuerra; anno: number } | null = null;
+let tema: HTMLAudioElement | null = null;
+/** il tema che sfuma, finita la guerra */
+let temaVecchio: HTMLAudioElement | null = null;
+
+/** Il tema di guerra attacca, o riprende da dove era, salendo piano. */
+function temaSu(ms = ATTACCO_MS): void {
+  if (!guerra || !musicaAccesa() || typeof Audio === 'undefined') return;
+  if (!tema) {
+    tema = new Audio(CARTELLA + config.guerra[guerra.parte]);
+    tema.loop = true;
+    tema.volume = 0;
+  }
+  const a = tema;
+  if (a.paused) avviaAudio(a, () => tema === a && (tema = null));
+  sfuma(a, livello(), ms);
+}
+
+/**
+ * Comincia una battaglia: via il sottofondo (si ferma al suo punto) e la traccia breve, suona il tema di chi attacca o di chi
+ * difende. Un'altra battaglia dello stesso anno dalla stessa parte non lo fa ricominciare.
+ */
+export function musicaGuerra(parte: TemaGuerra, anno: number): void {
+  const prima = guerra;
+  guerra = { parte, anno };
+  if (prima?.parte !== parte && tema) {
+    const t = tema;
+    tema = null;
+    sfuma(t, 0, ZITTO_MS, () => t.pause());
+  }
+  if (stacco) chiudiStacco(false, ZITTO_MS, false);
+  if (lamento) {
+    const s = lamento;
+    lamento = null;
+    sfuma(s, 0, ZITTO_MS, () => s.pause());
+  }
+  const a = audio;
+  if (a && !a.paused) {
+    // un timer a parte, come in suonaStacco: la sfumatura del sottofondo può interrompersi
+    sfuma(a, 0, ZITTO_MS);
+    sospesa = true;
+    setTimeout(() => audio === a && sospesa && ferma(a), ZITTO_MS + 20);
+  }
+  void caricaConfig().then(() => setTimeout(() => guerra && !stacco && temaSu(), ZITTO_MS));
+}
+
+/**
+ * A ogni ridisegno: l'anno della partita (null: nessuna partita in corso). Passato l'anno della battaglia il tema sfuma e torna
+ * il sottofondo, da dove era.
+ */
+export function annoMusica(anno: number | null): void {
+  if (!guerra || guerra.anno === anno) return;
+  guerra = null;
+  const t = tema, ms = t && !t.paused ? config.sfumatura * 1000 : 0;
+  tema = null;
+  if (t) {
+    temaVecchio = t;
+    if (ms) sfuma(t, 0, ms, () => t.pause());
+    else ferma(t);
+  }
+  setTimeout(() => {
+    // una traccia breve in corso, o un'altra guerra: ci penserà lei, finendo
+    if (guerra || stacco || ritorno) return;
+    if (!sospesa) {
+      vigila();
+      return;
+    }
+    riprendi();
+    if (audio && !finendo && musicaAccesa()) sfuma(audio, livello(), ATTACCO_MS);
+  }, ms);
 }
 
 // ---------------------------------------------------------------- la peste
@@ -446,5 +555,6 @@ export function preparaMusica(doc: Document = document): void {
 /** Il giocatore ha mosso il cursore "Musica": sottofondo e traccia breve prendono subito il nuovo volume. */
 export function aggiornaVolumeMusica(): void {
   if (audio && !finendo && !sospesa && !sfumature.has(audio)) audio.volume = livello();
+  if (tema && !sfumature.has(tema)) tema.volume = livello();
   for (const a of [stacco, lamento]) if (a && !sfumature.has(a)) a.volume = STACCO_VOLUME * (volumeMusica() / 100);
 }

@@ -6,7 +6,7 @@
 import {
   CIAMBELLANO_BONUS, CIAMBELLANO_THEFT_CHANCE, CIAMBELLANO_YEARS, DECIMA, fireTarget, IMMIGRANT_FOOD, immigrantCount,
   MULINO_BONUS, MULINO_YEARS, mulinoCost, MUFFA, PROCESSO_COST, rebuildCost, RELIQUIA_YEARS, SDEGNO_MALUS, SDEGNO_YEARS,
-  visitCost, INCENDIO_FOCOLAI, type Effetto, type FattoId, type FattoOutcome,
+  visitCost, CAVALLETTE_SCIAMI, INCENDIO_FOCOLAI, type Effetto, type FattoId, type FattoOutcome,
 } from '../domain/fatti';
 import type { Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -149,7 +149,11 @@ export function fattoCaption(o: FattoOutcome, p: Player): string {
   const h = honorific(p);
   switch (o.id) {
     case 'piogge': return `Quest'anno sul mercato ci sono ${n(o.raccolto ?? 0)} misure di grano in più, ${h}.${o.annata ? ` Le piogge cambiano l'annata: è un anno di abbondanza, e il grano scende di ${n(o.prezzo ?? 0)} scudi ogni mille.` : ''}`;
-    case 'cavallette': return `Le cavallette si mangiano ${n(o.raccolto ?? 0)} misure del raccolto, e il grano rincara di ${n(o.prezzo ?? 0)} scudi ogni mille.`;
+    case 'cavallette': {
+      // con la città: quanti sciami si sono scacciati (a parole, come l'incendio)
+      const k = o.presi ?? 0, quanti = o.presi === undefined || k === 0 ? '' : k >= CAVALLETTE_SCIAMI ? 'Tutti gli sciami sono stati scacciati dai campi, ma qualcuno ha fatto in tempo a mangiare: ' : k >= CAVALLETTE_SCIAMI / 2 ? 'Buona parte degli sciami è stata scacciata: ' : 'Solo uno sciame è stato scacciato: ';
+      return `${quanti}${quanti ? 'l' : 'L'}e cavallette si mangiano ${n(o.raccolto ?? 0)} misure del raccolto, e il grano rincara di ${n(o.prezzo ?? 0)} scudi ogni mille.`;
+    }
     case 'mulino': return o.option === 'finanziare' ? `Il mulino nuovo gira già: quest'anno ${n(o.raccolto ?? 0)} misure in più, e così per ${MULINO_YEARS} anni.` : 'Il mastro se ne va a cercare un altro signore.';
     case 'immigrati': return o.option === 'accogliere' ? `Le famiglie${o.da ? ` di ${o.da}` : ''} si stabiliscono nel feudo: ${o.servi >= 0 ? `${n(o.servi)} servi in più` : `ma portano una malattia, e i servi calano di ${n(o.servi)}`}, sfamati con ${n(o.grano)} misure di grano.` : 'Le famiglie riprendono la strada, verso un altro feudo.';
     case 'eredita':
@@ -168,6 +172,9 @@ export function fattoCaption(o: FattoOutcome, p: Player): string {
       if (o.opifici) return "L'opificio bruciato resta un cumulo di cenere.";
       return `Non c'erano botteghe: il fuoco si prende ${n(o.grano)} misure di grano.`;
     case 'ciambellano':
+      // con la città: fuggito col denaro, o preso in tempo (il denaro è tornato)
+      if (o.preso === false) return `Troppo tardi: il ciambellano è passato dalla porta con <b>${n(o.furto ?? 0)} scudi</b> del tesoro, e non lo rivedrete più.`;
+      if (o.preso) return `Preso in tempo: il denaro è tornato al tesoro. ${o.option === 'processare' ? `Il processo costa ${PROCESSO_COST} scudi, ma il ladro finisce in catene.` : 'Resta al suo posto: è bravo, ma va tenuto d\'occhio.'}`;
       return `Il ciambellano aveva già sottratto ${n(o.furto ?? 0)} scudi. ${o.option === 'processare' ? `Il processo costa ${PROCESSO_COST} scudi, ma il ladro finisce in catene.` : 'Resta al suo posto: è bravo, ma va tenuto d\'occhio.'}`;
     case 'reliquia': return `Per ${RELIQUIA_YEARS} anni i pellegrini lasceranno offerte (1 scudo ogni 10 servi)${o.umore ? ', e il popolo festeggia' : ''}.`;
     case 'visitaRe': return o.option === 'sontuosa' ? `Banchetti, tornei e cantori: ${n(o.scudi)} scudi spesi, e il prestigio del casato cresce di ${n(o.prestigio ?? 0)}.` : `Il re riparte con la bocca storta, ${h}: per ${SDEGNO_YEARS} anni le rendite caleranno.`;
@@ -181,7 +188,8 @@ export function fattoCaption(o: FattoOutcome, p: Player): string {
 export function fattoBadges(o: FattoOutcome): string {
   const b = (v: number | undefined, unit: string) => (!v ? '' : `<span class="badge ${v > 0 ? 'gain' : 'loss'}">${v > 0 ? '+' : '−'}${n(v)} ${unit}</span>`);
   const all = b(o.scudi, 'scudi') + b(o.servi, 'servi') + b(o.grano, 'grano') + b(o.raccolto, 'raccolto') + b(o.acri, 'acri') + b(o.mercati, 'mercati') + b(o.opifici, 'opifici') + b(o.prestigio, 'prestigio') + b(o.umore, 'umore');
-  return `<div class="badges">${all || '<span class="badge">nessun effetto immediato</span>'}</div>`;
+  // niente badge se l'effetto non è immediato (mulino guasto, decima, reliquia…): lo dice già la didascalia
+  return all ? `<div class="badges">${all}</div>` : '';
 }
 
 /** Effetti in corso di un signore, per la striscia sotto la barra delle risorse. */
@@ -207,12 +215,14 @@ export function effettiStrip(p: Player): string {
 export function fattoSentence(o: FattoOutcome): string {
   switch (o.id) {
     case 'piogge': return `Le piogge furono generose, e il raccolto crebbe di ${n(o.raccolto ?? 0)} misure${o.annata ? ': fu un anno di abbondanza' : ''}.`;
-    case 'cavallette': return `Le cavallette divorarono ${n(o.raccolto ?? 0)} misure del raccolto.`;
+    case 'cavallette': return o.presi ? `Le cavallette scesero sui campi; i contadini ne scacciarono buona parte col fumo, ma divorarono ${n(o.raccolto ?? 0)} misure del raccolto.` : `Le cavallette divorarono ${n(o.raccolto ?? 0)} misure del raccolto.`;
     case 'mulino': return o.option === 'finanziare' ? `Finanziò un mulino di nuova fattura, con ${n(o.scudi)} scudi.` : 'Rifiutò di finanziare il mulino di un mastro forestiero.';
     case 'immigrati': return o.option === 'accogliere' ? `Accolse nelle sue terre famiglie di profughi${o.da ? ` da ${o.da}, dov'era carestia` : ''}${o.servi > 0 ? `: ${n(o.servi)} nuovi servi` : ', che portarono però una malattia'}.` : `Respinse le famiglie di profughi${o.da ? ` che da ${o.da}, dov'era carestia,` : ' che'} chiedevano asilo.`;
     case 'eredita': return `Un nobile senza eredi lasciò i suoi beni al casato${o.acri ? `: ${o.acri} acri di terra` : o.mercati ? ': un mercato' : o.opifici ? ': un opificio' : `: ${n(o.scudi)} scudi`}.`;
     case 'incendio': return o.danno !== undefined ? `Un incendio divampò ${o.grano ? 'nei granai' : 'fra le botteghe'}, ma fu domato prima che divorasse tutto.` : o.option === 'ricostruire' ? `Un incendio devastò le botteghe, ed egli le fece ricostruire con ${n(o.scudi)} scudi.` : `Un incendio devastò ${o.mercati ? 'un mercato' : o.opifici ? 'un opificio' : 'i granai'}${o.option ? ', ed egli non lo ricostruì' : ''}.`;
-    case 'ciambellano': return `Il ciambellano fu sorpreso a rubare ${n(o.furto ?? 0)} scudi; ${o.option === 'processare' ? 'fu processato e messo in catene' : 'il signore chiuse un occhio'}.`;
+    case 'ciambellano': return o.preso === false ? `Il ciambellano fuggì dalla città con ${n(o.furto ?? 0)} scudi del tesoro, e non fu più ripreso.`
+      : o.preso ? `Il ciambellano fu sorpreso a rubare e ripreso prima delle mura col denaro; ${o.option === 'processare' ? 'fu processato e messo in catene' : 'il signore chiuse un occhio'}.`
+      : `Il ciambellano fu sorpreso a rubare ${n(o.furto ?? 0)} scudi; ${o.option === 'processare' ? 'fu processato e messo in catene' : 'il signore chiuse un occhio'}.`;
     case 'reliquia': return 'Nella pieve si trovarono le spoglie di un santo, e i pellegrini presero a giungere da ogni dove.';
     case 'visitaRe': return o.option === 'sontuosa' ? `Il re visitò il feudo, accolto con feste che costarono ${n(o.scudi)} scudi e diedero gran lustro al casato.` : 'Il re visitò il feudo e ne ripartì offeso per la povera accoglienza.';
     case 'mulinoGuasto': return 'La ruota del mulino si spezzò, e per un anno si macinò a mano.';

@@ -163,7 +163,7 @@ function createCity(): City {
    * I bersagli da cliccare: i focolai (Fuoco.spegnibili) e le falle dell'argine (Scena.falle), ognuno coi suoi effetti, e gli
    * omini bersaglio (Gruppo.bersaglio, presi: `presi`); e se la prova ha già avuto il suo esito.
    */
-  let focolai: { tipo: 'fuoco' | 'falla'; x: number; y: number; effetti: Emitter[]; spento: boolean }[] = [];
+  let focolai: { tipo: 'fuoco' | 'falla' | 'sciame'; x: number; y: number; effetti: Emitter[]; spento: boolean }[] = [];
   const presi = new Set<Walker>();
   /** È un omino bersaglio della scena (Gruppo.bersaglio)? */
   const bersaglio = (w: Walker) => w.id.startsWith('scena') && !!scene?.gruppi[Number(w.id.split('-')[1])]?.bersaglio;
@@ -272,6 +272,30 @@ function createCity(): City {
       const getto = effects.add({ kind: 'goccia', x: p.x, y: p.y - 6, rate: 75, spread: 14, group: 'scena' });
       const schiuma = effects.add({ kind: 'polvere', x: p.x, y: p.y - 2, rate: 6, spread: 14, group: 'scena' });
       focolai.push({ tipo: 'falla', x: p.x, y: p.y, effetti: [getto, schiuma], spento: false });
+    }
+    // gli sciami di cavallette: sui campi che si vedono, il più possibile lontani fra loro; un clic li scaccia
+    if (scene.sciami) {
+      const visto = (p: { x: number; y: number }) => {
+        if (!inquadra) return true;
+        const sx = (p.x - inquadra.x) * inquadra.z + vw / 2, sy = (p.y - inquadra.y) * inquadra.z + vh / 2;
+        return sx > 50 && sx < vw - 50 && sy > 70 && sy < vh - 50;
+      };
+      const campi = [...new Map(Array.from({ length: 80 }, (_, k) => placeOf(m, 'campi', k)).map(t => [`${t[0]},${t[1]}`, center(t[0], t[1])])).values()];
+      const scelti: { x: number; y: number }[] = [];
+      const pool = campi.filter(visto).length >= scene.sciami ? campi.filter(visto) : campi;
+      while (scelti.length < scene.sciami && pool.length) {
+        // il primo a caso (secondo la città), poi ogni volta il campo più lontano da quelli già presi
+        const best = scelti.length ? pool.reduce((a, b) => (Math.min(...scelti.map(s => Math.hypot(s.x - b.x, s.y - b.y))) > Math.min(...scelti.map(s => Math.hypot(s.x - a.x, s.y - a.y))) ? b : a))
+          : pool[Math.floor(hash(m.seed, 7, 1, 59) * pool.length)];
+        scelti.push(best);
+        pool.splice(pool.indexOf(best), 1);
+      }
+      for (const p of scelti) {
+        // la nube: le cavallette e sotto un'ombra di polvere, così lo sciame si vede anche da lontano
+        const nube = effects.add({ kind: 'locusta', x: p.x, y: p.y - 16, rate: 150, spread: 40, group: 'scena' });
+        const ombra = effects.add({ kind: 'polvere', x: p.x, y: p.y - 4, rate: 10, spread: 34, group: 'scena' });
+        focolai.push({ tipo: 'sciame', x: p.x, y: p.y, effetti: [nube, ombra], spento: false });
+      }
     }
     // una prova senza bersagli (nessuna strada, nessuna riva in vista: non dovrebbe succedere) non resta appesa: nessuno preso
     if ((scene.secondi || scene.fuochi.some(f => f.spegnibili)) && !quantiBersagli()) {
@@ -473,6 +497,26 @@ function createCity(): City {
   const boatFigure = (out: Figure[]) => {
     const gy = Math.max(15.5, 34 - (clock - sceneAt) * 2.2), gx = BANK_X + 2.4;
     const p = toWorld(gx, gy), sway = Math.sin(clock * 2) * 1.2;
+    // con la grafica di AoE il suo peschereccio (edifici-aoe.ts), che dondola piano, con l'ombra sull'acqua
+    const e = EDIFICI_AOE.barca, img = assets.get('aoe-edificio:barca');
+    if (e && img) {
+      const k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, w = e.cw * k, h = e.ch * k;
+      out.push({
+        x: p.x - e.ax * k - 4, y: p.y - e.ay * k - 4, w: w + 8, h: h + 8, depth: gx + gy,
+        paint(c) {
+          c.save();
+          c.translate(p.x, p.y + sway);
+          c.fillStyle = 'rgba(20, 40, 50, .3)';
+          c.beginPath();
+          c.ellipse(0, 3, w * 0.42, h * 0.1, -0.46, 0, Math.PI * 2);
+          c.fill();
+          c.rotate(Math.sin(clock * 1.3) * 0.02);
+          c.drawImage(img, 0, 0, e.cw, e.ch, -e.ax * k, -e.ay * k, w, h);
+          c.restore();
+        },
+      });
+      return;
+    }
     out.push({
       x: p.x - 34, y: p.y - 58, w: 68, h: 70, depth: gx + gy,
       paint(c) {
@@ -710,6 +754,8 @@ function createCity(): City {
     else ambiente.aggiorna(dt, {
       chiesa: model.objects.some(o => o.kind === 'chiesa'),
       bestie: [...folk, ...cast].some(w => w.moving && w.alpha > 0.5 && BESTIA.test(w.sprite) && siVede(w)),
+      // la colonna della guerra (scene.ts, Gruppo.marcia): gli omini della scena si chiamano scena-<gruppo>-<n>
+      marcia: cast.some(w => w.moving && !!scene?.gruppi[Number(w.id.split('-')[1])]?.marcia),
       folla: scene?.vita.folla ?? 0.5,
     });
     predaVista = null;
@@ -787,11 +833,18 @@ function createCity(): City {
     const r = canvas.getBoundingClientRect(), wx = f.x + (e.clientX - r.left - r.width / 2) / f.z, wy = f.y + (e.clientY - r.top - r.height / 2) / f.z;
     const m = 12 / f.z;
     // un focolaio acceso sotto il clic si spegne (resta un filo di fumo); una falla si chiude (uno sbuffo di terra, i sacchi)
-    const fiamma = fuocoChiuso ? undefined : focolai.find(x => !x.spento && Math.abs(wx - x.x) <= (x.tipo === 'falla' ? 16 : 14) + m && wy >= x.y - (x.tipo === 'falla' ? 30 : 46) - m && wy <= x.y + 8 + m);
+    const fiamma = fuocoChiuso ? undefined : focolai.find(x => !x.spento && (x.tipo === 'sciame'
+      ? Math.abs(wx - x.x) <= 26 + m && wy >= x.y - 36 - m && wy <= x.y + 6 + m
+      : Math.abs(wx - x.x) <= (x.tipo === 'falla' ? 16 : 14) + m && wy >= x.y - (x.tipo === 'falla' ? 30 : 46) - m && wy <= x.y + 8 + m));
     if (fiamma) {
       fiamma.spento = true;
       for (const em of fiamma.effetti) effects.remove(em);
       if (fiamma.tipo === 'falla') effects.add({ kind: 'polvere', x: fiamma.x, y: fiamma.y - 4, rate: 30, spread: 12, ttl: 0.8, group: 'scena' });
+      // lo sciame scacciato: un fumo di paglia bruciata, e le ultime cavallette che volano via
+      else if (fiamma.tipo === 'sciame') {
+        effects.add({ kind: 'fumo', x: fiamma.x, y: fiamma.y - 10, rate: 14, spread: 20, ttl: 1, group: 'scena' });
+        effects.add({ kind: 'locusta', x: fiamma.x, y: fiamma.y - 20, rate: 40, spread: 20, ttl: 0.4, vx: 60, group: 'scena' });
+      }
       else effects.add({ kind: 'fumo', x: fiamma.x, y: fiamma.y - 26, rate: 10, spread: 12, ttl: 1.2, group: 'scena' });
       return;
     }
@@ -817,7 +870,7 @@ function createCity(): City {
     if (!f) return [];
     const su = (wx: number, wy: number) => ({ x: Math.round(r.left + r.width / 2 + (wx - f.x) * f.z), y: Math.round(r.top + r.height / 2 + (wy - f.y) * f.z) });
     return [
-      ...focolai.filter(x => !x.spento).map(x => su(x.x, x.y - (x.tipo === 'falla' ? 8 : 20))),
+      ...focolai.filter(x => !x.spento).map(x => su(x.x, x.y - (x.tipo === 'falla' ? 8 : x.tipo === 'sciame' ? 14 : 20))),
       ...bersagliVisti.filter(v => !presi.has(v.w)).map(v => su(v.x + v.wd / 2, v.y + v.ht / 2)),
       ...(predaVista ? [su(predaVista.x + predaVista.wd / 2, predaVista.y + predaVista.ht / 2)] : []),
     ];

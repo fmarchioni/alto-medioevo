@@ -2,18 +2,21 @@
  * I suoni della città, mentre la si guarda (index.ts ne chiama `aggiorna` a ogni fotogramma e `ferma` quando la città sparisce):
  * - la campana della chiesa, un rintocco ogni CAMPANA_S secondi (se la chiesa c'è);
  * - il galoppo, in sottofondo finché si vede camminare una bestia (l'asino del mercante, il mulo del carretto, i cavalli);
- * - i passi della gente, sempre, piano: il volume va e viene fra basso e molto basso, e nei momenti più bassi il file riparte
- *   da un altro punto, così il rumore non si ripete uguale.
- * File e volumi in public/suoni/suoni.json (campana, galoppo, passi); sopra c'è il cursore "Suoni" del giocatore.
+ * - la marcia dei soldati, in ciclo (un pezzo di pochi passi) finché la colonna della guerra esce dalla città o vi rientra;
+ * - i passi della gente: un pezzo di 5 secondi che torna ogni 8-16 secondi, ogni volta a un volume a caso (fra metà e tutto
+ *   quello di suoni.json), così non è sempre uguale;
+ * File e volumi in public/suoni/suoni.json (campana, galoppo, marcia, passi); sopra c'è il cursore "Suoni" del giocatore.
  */
 import { datiSuono, volumeSuoni, type Suono } from '../suoni';
 
 export const CAMPANA_S = 30;
 /** il primo rintocco, dopo che la città è apparsa */
 const CAMPANA_PRIMA_S = 4;
-/** i passi: fra quanto del loro volume vanno (basso e molto basso), e quanto dura un'onda (da… a… secondi) */
-const PASSI_ALTO = 1, PASSI_BASSO = 0.3, PASSI_ONDA: [number, number] = [6, 14];
-/** secondi per arrivare al volume voluto (la sfumatura del galoppo e dei passi) */
+/** i passi: ogni quanti secondi tornano (da… a…, dall'inizio del pezzo precedente) e fra quanto del loro volume (metà… tutto) */
+const PASSI_OGNI: [number, number] = [8, 16], PASSI_VOL: [number, number] = [0.5, 1];
+/** il primo passaggio, dopo che la città è apparsa */
+const PASSI_PRIMA_S = 2;
+/** secondi per arrivare al volume voluto (la sfumatura del galoppo e della marcia) */
 const SFUMA_S = 1.2;
 
 /** chi va a quattro zampe (gli sprite delle persone in walkers.ts) */
@@ -24,6 +27,8 @@ export interface StatoAmbiente {
   chiesa: boolean;
   /** si vede camminare una bestia */
   bestie: boolean;
+  /** i soldati della guerra marciano, in uscita o di ritorno (Gruppo.marcia) */
+  marcia?: boolean;
   /** quanta gente c'è in giro (la vita della scena, 0..1) */
   folla: number;
 }
@@ -60,11 +65,6 @@ class Ciclo {
     a.volume = v;
     if (a.paused) void a.play()?.catch(() => undefined);
   }
-  /** riparte da un punto a caso del file */
-  salta(): void {
-    const a = this.a;
-    if (a && Number.isFinite(a.duration) && a.duration > 2) a.currentTime = Math.random() * (a.duration - 1);
-  }
   ferma(): void {
     this.vol = 0;
     this.a?.pause();
@@ -73,10 +73,10 @@ class Ciclo {
 
 export class Ambiente {
   private galoppo = new Ciclo('galoppo');
-  private passi = new Ciclo('passi');
+  private marcia = new Ciclo('marcia');
   private campana = CAMPANA_PRIMA_S;
-  /** l'onda dei passi: dove va il volume, e fra quanto cambia */
-  private onda = { verso: PASSI_ALTO, resta: 0 };
+  /** fra quanto tornano i passi */
+  private passi = PASSI_PRIMA_S;
   private acceso = false;
 
   aggiorna(dt: number, s: StatoAmbiente): void {
@@ -90,14 +90,13 @@ export class Ambiente {
       }
     }
     this.galoppo.verso(s.bestie ? 1 : 0, dt);
-    // i passi: un'onda lenta fra basso e molto basso; giù in fondo il file riparte altrove
-    this.onda.resta -= dt;
-    if (this.onda.resta <= 0) {
-      const giu = this.onda.verso === PASSI_ALTO;
-      if (giu) this.passi.salta();
-      this.onda = { verso: giu ? PASSI_BASSO : PASSI_ALTO, resta: PASSI_ONDA[0] + Math.random() * (PASSI_ONDA[1] - PASSI_ONDA[0]) };
+    this.marcia.verso(s.marcia ? 1 : 0, dt);
+    // i passi: ogni tanto qualcuno passa, più vicino o più lontano
+    this.passi -= dt;
+    if (this.passi <= 0) {
+      this.passi = PASSI_OGNI[0] + Math.random() * (PASSI_OGNI[1] - PASSI_OGNI[0]);
+      void colpo('passi', PASSI_VOL[0] + Math.random() * (PASSI_VOL[1] - PASSI_VOL[0]));
     }
-    this.passi.verso(this.onda.verso * Math.min(1, Math.max(0.6, s.folla)), dt / 4);
   }
 
   /** la città non si vede più: silenzio, e il prossimo rintocco riparte da capo */
@@ -105,16 +104,20 @@ export class Ambiente {
     if (!this.acceso) return;
     this.acceso = false;
     this.galoppo.ferma();
-    this.passi.ferma();
+    this.marcia.ferma();
     this.campana = CAMPANA_PRIMA_S;
+    this.passi = PASSI_PRIMA_S;
   }
 }
 
-async function rintocco(): Promise<void> {
+const rintocco = () => colpo('campana', 1);
+
+/** Un suono suonato una volta, a una parte (0..1) del suo volume. */
+async function colpo(suono: Suono, parte: number): Promise<void> {
   const pref = volumeSuoni() / 100;
   if (pref <= 0 || typeof Audio === 'undefined') return;
-  const d = await datiSuono('campana');
+  const d = await datiSuono(suono);
   const a = new Audio(d.url);
-  a.volume = Math.min(1, d.volume * pref);
+  a.volume = Math.min(1, d.volume * parte * pref);
   void a.play()?.catch(() => undefined);
 }

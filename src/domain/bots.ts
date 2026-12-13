@@ -15,7 +15,7 @@ import { crescitaConviene, spesaCitta } from './citta';
 import { botteghe, prossimaOpera, puoCostruireOpera, RISPARMIO_DA } from './ere';
 import { fiduciaOf, livelloMid, livelloOf, MARKET_MULT, OPIFICIO_MULT, workFactor } from './gabelle';
 import { granaryCapacity, MACINA_MOOD_WEIGHT, RIOT_MOOD, SETTLER_MEDIA_PRICE, umoreOf } from './gabelle';
-import { BATTLE_OPTIONS, CITY_WEIGHTS, FACTIONS, LEVA_SOLDATI, marriageCost, type FactionId, type FactionOption } from './fazioni';
+import { BATTLE_OPTIONS, CITY_WEIGHTS, FACTIONS, LEVA_SOLDATI, marriageCost, quotaPassaggio, type FactionId, type FactionOption } from './fazioni';
 import { botPrestiti, debitoCasata } from './prestiti';
 import { etaP, fazioniSposabili, figliDi, nozzeDi, pretendenti, prudente, ripudiabili, signoreP, sposabili, type Sposo } from './famiglia';
 import { canInvest, COSTS, type InvestmentKind } from './investments';
@@ -27,7 +27,7 @@ import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP,
 import type { Game } from './turn';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
-import { costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
+import { compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
 
@@ -170,6 +170,15 @@ function trade(c: Ctx, level: BotLevel): void {
   // quanto si può comprare con il tesoro, senza ricorrere agli usurai
   const affordable = () => Math.floor((Math.max(0, p.scudi) * 1000) / Math.max(1, sc.prezzo));
   const buy = (q: number, useCredit = false) => {
+    // prima l'eccedenza dei borghi amici, se costa meno che in città (il facile non ci pensa)
+    if (level !== 'facile') (sc.borghi ?? []).forEach((r, i) => {
+      const b = p.borghi?.[i];
+      if (!b || r.prezzo >= sc.prezzo) return;
+      const k = Math.min(Math.floor(q), compraMax(p, b, r), affordable());
+      if (k <= 0 || !g.compraBorgo(i, k).ok) return;
+      q -= k;
+      log.push(`compra ${n(k)} misure di grano a ${b.nome} a ${r.prezzo} scudi ogni mille`);
+    });
     q = Math.max(0, Math.min(Math.floor(q), maxBuyable(p, sc), useCredit ? Infinity : affordable()));
     if (q > 0 && g.buy(q).ok) log.push(`compra ${n(q)} misure di grano a ${sc.prezzo} scudi ogni mille`);
   };
@@ -252,6 +261,9 @@ function fatto(g: Game, level: BotLevel, rng: Rng): void {
   // l'incendio da spegnere nella città (chi gioca in automatico): nessun focolaio spento, poi la scelta di sempre
   const fuoco = g.state.phase;
   if (fuoco.kind === 'fatto' && fuoco.fiamme && fuoco.awaitingChoice) g.spegniIncendio(0);
+  // e le cavallette da scacciare, il ciambellano da inseguire: nessuno preso
+  if (fuoco.kind === 'fatto' && fuoco.sciami && fuoco.awaitingChoice) g.scacciaCavallette(0);
+  if (fuoco.kind === 'fatto' && fuoco.caccia && fuoco.awaitingChoice) g.inseguiCiambellanoFatto(false);
   const ph = g.state.phase;
   if (ph.kind !== 'fatto') return;
   if (ph.awaitingChoice) {
@@ -293,13 +305,13 @@ function factionChoice(c: Ctx, level: BotLevel, f: FactionId): FactionOption {
   const trade = p.mercato - 1 + (p.opificio - 1);
   if (level === 'medio') {
     if (rnd() < win) return fight;
-    if (careful && f === 'ungari') return p.grano * 0.25 * 30 / 1000 < 1500 ? 'passaggio' : 'mura';
+    if (careful && f === 'ungari') return p.grano * quotaPassaggio(p) * 30 / 1000 < 1500 ? 'passaggio' : 'mura';
     const peaceful = opts.filter(o => o !== fight);
     return peaceful[Math.floor(rnd() * peaceful.length)];
   }
   switch (f) {
     case 'franchi': return has('matrimonio') && p.palazzo < 11 && marriageCost(p) <= 6000 ? 'matrimonio' : win >= 0.45 ? fight : 'tributo';
-    case 'ungari': return win >= 0.5 ? fight : p.grano * 0.25 * 30 / 1000 < 1500 ? 'passaggio' : careful ? 'mura' : fight;
+    case 'ungari': return win >= 0.5 ? fight : p.grano * quotaPassaggio(p) * 30 / 1000 < 1500 ? 'passaggio' : careful ? 'mura' : fight;
     case 'longobardi': return win >= 0.45 ? fight : 'tributo';
     case 'bizantini': return trade >= 6 ? 'protettorato' : win >= 0.45 ? fight : 'corrompere';
     case 'saraceni': return p.mercato - 1 >= 6 ? 'accordi' : win >= 0.45 ? fight : 'riscatto';
@@ -326,6 +338,12 @@ function event(c: Ctx, level: BotLevel): void {
     const option = factionChoice(c, level, ph.faction);
     g.chooseFaction(option);
     log.push(`risponde ai ${ph.faction}: ${option}`);
+    // i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: resta la difesa
+    const poi = g.state.phase;
+    if (poi.kind === 'evento' && poi.awaitingChoice && poi.scoperti) {
+      g.chooseFaction('difendere');
+      log.push('i Saraceni hanno scoperto l\'inganno: difende il porto');
+    }
   } else if (ph.awaitingChoice) {
     // la pugna vale in media +0,5 scudi e +0,5 servi; il riscatto costa in media 400 scudi
     // Dinastia: un signore prudente paga invece di battersi
@@ -649,6 +667,18 @@ function invest(c: Ctx, level: BotLevel): void {
       if (!pick) break;
       buy(pick);
     }
+  }
+  // gli uomini chiesti dai borghi: partono i servi rimasti senza lavoro, se la paga vale più di quel che rendono in città
+  // (il facile ci pensa una volta su due, e non fa conti); chi ha arruolato soldati non ne ha più da mandare
+  if (g.state.scalars.borghi && (level !== 'facile' || rnd() < 0.5)) {
+    const rende = p.servi > 0 ? Math.max(0, p.credito - p.vassalli) / p.servi : 0;
+    const richieste = (p.borghi ?? []).map((_, i) => ({ i, c: g.uominiPerBorgo(i) })).filter(x => x.c && (level === 'facile' || x.c.paga > rende));
+    let mandati = 0;
+    for (const { i } of richieste.sort((a, b) => b.c!.paga - a.c!.paga)) {
+      const k = g.uominiPerBorgo(i)?.max ?? 0;
+      if (k > 0 && g.mandaUomini(i, k).ok) mandati += k;
+    }
+    if (mandati) log.push(`manda ${mandati} uomini a lavorare nei borghi`);
   }
   const parts = [
     built.terre ? `${built.terre * 25} acri` : '',

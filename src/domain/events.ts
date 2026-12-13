@@ -79,8 +79,6 @@ export function rollEvent(rng: Rng, options: Options, riotSlots = 0, attackSlots
   }
   const card = impresa ? impresaOfSlot(kj) : undefined;
   if (card) return EVENTS.find(e => e.id === IMPRESE[card].event)!;
-  // con i fatti del reame il ciambellano infedele diventa un fatto con una scelta: la sua casella resta vuota
-  if (options.fatti && kj === 8) return null;
   return EVENTS.find(e => e.id === kj && e.effect.kind !== 'rivolta' && e.effect.kind !== 'fuga' && e.effect.kind !== 'fazione' && e.effect.kind !== 'impresa' && e.effect.kind !== 'carta') ?? null;
 }
 
@@ -92,9 +90,9 @@ export function rollEvent(rng: Rng, options: Options, riotSlots = 0, attackSlots
  * rivolta del popolo furioso pesa 12 (40%). Rivolta e attacchi si aggiungono alle
  * altre carte, senza renderle più rare.
  */
-export const PESO_CHANCE = 1 / 30;
+export let PESO_CHANCE = 1 / 30;
 /** La cloaca romana si rompe solo da questo anno (q) in poi: all'inizio sarebbe troppo gravosa. */
-export const CLOACA_DAL = 5;
+export let CLOACA_DAL = 5;
 /** Imprevisti del listato tolti dal mazzo: tributo longobardo (doppione dei Longobardi) e campagna vittoriosa. */
 export const FUORI_MAZZO = [1, 4];
 const CLOACA = 6;
@@ -107,7 +105,7 @@ export const PESTE = 3;
  * fugge per le vie e chi lo trova e lo clicca in tempo riprende il tesoro. I bot lo prendono una volta su CIAMBELLANO_BOT.
  */
 export const CIAMBELLANO = 8;
-export const CIAMBELLANO_BOT = 3;
+export let CIAMBELLANO_BOT = 3;
 /** L'alluvione: annega il 10% dei servi. */
 export const ALLUVIONE = 5;
 
@@ -122,7 +120,7 @@ export const ABILITA: Record<Abilita, { evento: number; n: number; secondi: numb
   rivolta: { evento: RIOT_EVENT, n: 3, secondi: 5 },
   alluvione: { evento: ALLUVIONE, n: 4, secondi: 5 },
 };
-export const ABILITA_MIN = 0.2, ABILITA_BOT = 3;
+export let ABILITA_MIN = 0.2, ABILITA_BOT = 3;
 /** L'imprevisto di abilità di questo evento (null: nessuno). */
 export const abilitaDi = (id: number): Abilita | null => (Object.keys(ABILITA) as Abilita[]).find(k => ABILITA[k].evento === id) ?? null;
 /** La parte del danno che resta con `riusciti` bersagli presi su ABILITA[k].n. */
@@ -201,7 +199,7 @@ export function drawEvent(rng: Rng, ctx: DrawCtx): RandomEvent | null {
  * scelte (dote, corruzione, mulino, ricostruzione, processo, visita del re)
  * né per le imprese temerarie, che si giocano a discrezione.
  */
-export const INIZIO_MITE_SCUDI = 200;
+export let INIZIO_MITE_SCUDI = 200;
 /** Scudi massimi che la sorte può spostare quest'anno (Infinity: nessun limite). */
 export const luckCap = (o: Options, q: number) => (o.inizioMite && q < INIZIO_MITE_ANNI ? INIZIO_MITE_SCUDI : Infinity);
 export const capLuck = (v: number, cap: number) => Math.max(-cap, Math.min(cap, v));
@@ -255,3 +253,19 @@ export function resolveChoice(p: Player, choice: 'pugna' | 'riscatto', rng: Rng,
   if (options.clampServants && p.servi < 0) p.servi = 0;
   return { scudi: bottino, servi: de, choice };
 }
+
+/** Le costanti regolabili dalle Impostazioni (src/impostazioni/registro.ts): si cambiano qui sotto, senza toccare le altre. */
+export const REGOLABILI = {
+  get PESO_CHANCE() { return PESO_CHANCE; },
+  set PESO_CHANCE(v: number) { PESO_CHANCE = v; },
+  get CLOACA_DAL() { return CLOACA_DAL; },
+  set CLOACA_DAL(v: number) { CLOACA_DAL = v; },
+  get CIAMBELLANO_BOT() { return CIAMBELLANO_BOT; },
+  set CIAMBELLANO_BOT(v: number) { CIAMBELLANO_BOT = v; },
+  get ABILITA_MIN() { return ABILITA_MIN; },
+  set ABILITA_MIN(v: number) { ABILITA_MIN = v; },
+  get ABILITA_BOT() { return ABILITA_BOT; },
+  set ABILITA_BOT(v: number) { ABILITA_BOT = v; },
+  get INIZIO_MITE_SCUDI() { return INIZIO_MITE_SCUDI; },
+  set INIZIO_MITE_SCUDI(v: number) { INIZIO_MITE_SCUDI = v; },
+};

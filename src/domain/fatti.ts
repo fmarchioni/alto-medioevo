@@ -1,8 +1,8 @@
 /**
  * Fatti del reame: ogni anno, all'inizio del turno, in una delle città accade
  * un fatto notevole (piogge, cavallette, un'eredità, la visita del re...).
- * Si aggiunge agli imprevisti del listato, che restano, tranne il ciambellano
- * infedele: qui diventa un fatto con una scelta.
+ * Si aggiunge agli imprevisti del listato, che restano tutti: il ciambellano
+ * infedele è sempre l'imprevisto (il fatto del ciambellano non si sorteggia più).
  *
  * Quanti fatti per anno dipende da quanto il signore "teme la sorte": chi la
  * sfida ne vede di più.
@@ -57,28 +57,42 @@ export interface Effetto {
 
 // ---------------------------------------------------------------- numeri
 
-export const PIOGGE_BONUS = 0.2;
-export const CAVALLETTE_LOSS = 0.2;
-export const CAVALLETTE_PRICE = 0.2;
-export const MULINO_BONUS = 0.1;
-export const MULINO_YEARS = 5;
-export const IMMIGRANT_FOOD = 3;
-export const IMMIGRANT_SICK = 0.1;
-export const RELIQUIA_YEARS = 5;
-export const RELIQUIA_MOOD = 10;
-export const CIAMBELLANO_BONUS = 0.05;
-export const CIAMBELLANO_THEFT_CHANCE = 0.2;
-export const CIAMBELLANO_YEARS = 10;
-export const PROCESSO_COST = 500;
-export const SDEGNO_MALUS = 0.05;
-export const SDEGNO_YEARS = 5;
-export const DECIMA = 0.05;
-export const MUFFA = 0.2;
+export let PIOGGE_BONUS = 0.2;
+export let CAVALLETTE_LOSS = 0.2;
+export let CAVALLETTE_PRICE = 0.2;
+export let MULINO_BONUS = 0.1;
+export let MULINO_YEARS = 5;
+export let IMMIGRANT_FOOD = 3;
+export let IMMIGRANT_SICK = 0.1;
+export let RELIQUIA_YEARS = 5;
+export let RELIQUIA_MOOD = 10;
+export let CIAMBELLANO_BONUS = 0.05;
+export let CIAMBELLANO_THEFT_CHANCE = 0.2;
+export let CIAMBELLANO_YEARS = 10;
+export let PROCESSO_COST = 500;
+export let SDEGNO_MALUS = 0.05;
+export let SDEGNO_YEARS = 5;
+export let DECIMA = 0.05;
+export let MUFFA = 0.2;
 /**
  * L'incendio con la città (Game.spegniIncendio): INCENDIO_FOCOLAI focolai da spegnere con un clic. Ognuno spento toglie la sua parte
  * del danno, ma ne resta almeno INCENDIO_MIN. I bot li spengono tutti una volta su INCENDIO_BOT, le altre nessuno.
  */
-export const INCENDIO_FOCOLAI = 4, INCENDIO_MIN = 0.2, INCENDIO_BOT = 3;
+export let INCENDIO_FOCOLAI = 4, INCENDIO_MIN = 0.2, INCENDIO_BOT = 3;
+
+/**
+ * Le cavallette con la città (Game.scacciaCavallette): CAVALLETTE_SCIAMI sciami sui campi da scacciare con un clic entro
+ * CAVALLETTE_SECONDI. Come l'incendio: ognuno scacciato toglie la sua parte del danno (raccolto perso e rincaro), ne resta
+ * almeno INCENDIO_MIN; i bot li scacciano tutti una volta su INCENDIO_BOT.
+ */
+export let CAVALLETTE_SCIAMI = 4, CAVALLETTE_SECONDI = 5;
+export const dannoCavallette = (presi: number) => Math.max(INCENDIO_MIN, 1 - presi / CAVALLETTE_SCIAMI);
+/**
+ * Il ciambellano dei fatti del reame con la città (Game.inseguiCiambellanoFatto): fugge col denaro per la città come quello
+ * dell'imprevisto. Preso, il denaro torna e resta la scelta (processarlo o chiudere un occhio); fuggito, il denaro è perduto e
+ * lui non torna (nessuna scelta). I bot lo prendono una volta su CIAMBELLANO_FATTO_BOT.
+ */
+export let CIAMBELLANO_FATTO_BOT = 3;
 
 /** La parte del danno che resta con `spenti` focolai spenti. */
 export const dannoIncendio = (spenti: number) => Math.max(INCENDIO_MIN, 1 - spenti / INCENDIO_FOCOLAI);
@@ -162,12 +176,13 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   const r = new Mulberry32(f.rng);
   const ps = st.players;
   const leader = ps.reduce((a, _, i) => (wealthIndex(ps[i]) > wealthIndex(ps[a]) ? i : a), 0);
-  // con il mazzo degli imprevisti il ciambellano resta solo fra gli imprevisti: niente doppione fra i fatti
+  // il ciambellano resta solo fra gli imprevisti (il ciambellano infedele): niente doppione fra i fatti, col mazzo o senza (dal
+  // 2026-12-11; prima, senza il mazzo, era un fatto con una scelta). Il suo peso è zero: il sorteggio consuma lo stesso numero
   const pausa = (id: FattoId) => !!st.options.ricorrenza && inPausa(ps[who], fattoKey(id), st.q);
   // il re d'Italia (Dinastia) non riceve la visita del re: il re è lui. Con la peste in città le porte sono chiuse: non entrano il re,
   // i pellegrini del santo e il mastro del mulino nuovo
   const chiuse = pesteCitta(ps[who], st.q);
-  const escluso = (id: FattoId) => (id === 'ciambellano' && !!st.options.mazzo) || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'))
+  const escluso = (id: FattoId) => id === 'ciambellano' || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'))
     || (sorteMite(st.options, st.q) && FATTI_AVVERSI.includes(id));
   // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
   const borghi = who === st.current ? st.scalars.borghi : undefined;
@@ -244,6 +259,10 @@ export interface FattoOutcome {
   danno?: number;
   /** e quanti focolai si sono spenti, su INCENDIO_FOCOLAI */
   spenti?: number;
+  /** le cavallette con la città: quanti sciami si sono scacciati, su CAVALLETTE_SCIAMI (il danno ridotto sta in `danno`) */
+  presi?: number;
+  /** il ciambellano con la città: preso (il furto è tornato) o fuggito col denaro */
+  preso?: boolean;
 }
 
 /** Un fatto può avere opzioni non praticabili (mancano scudi o grano). */
@@ -297,6 +316,8 @@ export function resolveFatto(
   id: FattoId, opt: string | undefined, q: number, rnd: () => number,
   /** inizio mite: scudi massimi che la sorte sposta (l'eredità, il furto); le spese scelte restano intere */
   cap = Infinity,
+  /** la parte del danno che resta (le cavallette scacciate nella città, dannoCavallette); 1 è il danno pieno */
+  fattore = 1,
 ): FattoOutcome {
   const out: FattoOutcome = { id, ...(opt ? { option: opt } : {}), scudi: 0, servi: 0, grano: 0 };
   const scudi = (v: number) => { v = INT(v); p.scudi += v; out.scudi += v; };
@@ -313,10 +334,11 @@ export function resolveFatto(
       break;
     }
     case 'cavallette': {
-      const lost = INT(sc.raccolto * CAVALLETTE_LOSS);
+      const lost = INT(sc.raccolto * CAVALLETTE_LOSS * fattore);
       sc.raccolto -= lost;
       out.raccolto = -lost;
-      const up = (v: number) => Math.round(v * (1 + CAVALLETTE_PRICE));
+      if (fattore < 1) out.danno = fattore;
+      const up = (v: number) => Math.round(v * (1 + CAVALLETTE_PRICE * fattore));
       const before = sc.prezzo;
       sc.prezzo = up(sc.prezzo);
       if (sc.prezzoVendita !== undefined) sc.prezzoVendita = up(sc.prezzoVendita);
@@ -425,3 +447,53 @@ export function fattoOptions(p: Player, id: FattoId): readonly string[] {
   if (id === 'incendio' && fireTarget(p) === 'grano') return [];
   return FATTO_OPTIONS[id] ?? [];
 }
+
+/** Le costanti regolabili dalle Impostazioni (src/impostazioni/registro.ts): si cambiano qui sotto, senza toccare le altre. */
+export const REGOLABILI = {
+  get PIOGGE_BONUS() { return PIOGGE_BONUS; },
+  set PIOGGE_BONUS(v: number) { PIOGGE_BONUS = v; },
+  get CAVALLETTE_LOSS() { return CAVALLETTE_LOSS; },
+  set CAVALLETTE_LOSS(v: number) { CAVALLETTE_LOSS = v; },
+  get CAVALLETTE_PRICE() { return CAVALLETTE_PRICE; },
+  set CAVALLETTE_PRICE(v: number) { CAVALLETTE_PRICE = v; },
+  get MULINO_BONUS() { return MULINO_BONUS; },
+  set MULINO_BONUS(v: number) { MULINO_BONUS = v; },
+  get MULINO_YEARS() { return MULINO_YEARS; },
+  set MULINO_YEARS(v: number) { MULINO_YEARS = v; },
+  get IMMIGRANT_FOOD() { return IMMIGRANT_FOOD; },
+  set IMMIGRANT_FOOD(v: number) { IMMIGRANT_FOOD = v; },
+  get IMMIGRANT_SICK() { return IMMIGRANT_SICK; },
+  set IMMIGRANT_SICK(v: number) { IMMIGRANT_SICK = v; },
+  get RELIQUIA_YEARS() { return RELIQUIA_YEARS; },
+  set RELIQUIA_YEARS(v: number) { RELIQUIA_YEARS = v; },
+  get RELIQUIA_MOOD() { return RELIQUIA_MOOD; },
+  set RELIQUIA_MOOD(v: number) { RELIQUIA_MOOD = v; },
+  get CIAMBELLANO_BONUS() { return CIAMBELLANO_BONUS; },
+  set CIAMBELLANO_BONUS(v: number) { CIAMBELLANO_BONUS = v; },
+  get CIAMBELLANO_THEFT_CHANCE() { return CIAMBELLANO_THEFT_CHANCE; },
+  set CIAMBELLANO_THEFT_CHANCE(v: number) { CIAMBELLANO_THEFT_CHANCE = v; },
+  get CIAMBELLANO_YEARS() { return CIAMBELLANO_YEARS; },
+  set CIAMBELLANO_YEARS(v: number) { CIAMBELLANO_YEARS = v; },
+  get PROCESSO_COST() { return PROCESSO_COST; },
+  set PROCESSO_COST(v: number) { PROCESSO_COST = v; },
+  get SDEGNO_MALUS() { return SDEGNO_MALUS; },
+  set SDEGNO_MALUS(v: number) { SDEGNO_MALUS = v; },
+  get SDEGNO_YEARS() { return SDEGNO_YEARS; },
+  set SDEGNO_YEARS(v: number) { SDEGNO_YEARS = v; },
+  get DECIMA() { return DECIMA; },
+  set DECIMA(v: number) { DECIMA = v; },
+  get MUFFA() { return MUFFA; },
+  set MUFFA(v: number) { MUFFA = v; },
+  get INCENDIO_FOCOLAI() { return INCENDIO_FOCOLAI; },
+  set INCENDIO_FOCOLAI(v: number) { INCENDIO_FOCOLAI = v; },
+  get INCENDIO_MIN() { return INCENDIO_MIN; },
+  set INCENDIO_MIN(v: number) { INCENDIO_MIN = v; },
+  get INCENDIO_BOT() { return INCENDIO_BOT; },
+  set INCENDIO_BOT(v: number) { INCENDIO_BOT = v; },
+  get CAVALLETTE_SCIAMI() { return CAVALLETTE_SCIAMI; },
+  set CAVALLETTE_SCIAMI(v: number) { CAVALLETTE_SCIAMI = v; },
+  get CAVALLETTE_SECONDI() { return CAVALLETTE_SECONDI; },
+  set CAVALLETTE_SECONDI(v: number) { CAVALLETTE_SECONDI = v; },
+  get CIAMBELLANO_FATTO_BOT() { return CIAMBELLANO_FATTO_BOT; },
+  set CIAMBELLANO_FATTO_BOT(v: number) { CIAMBELLANO_FATTO_BOT = v; },
+};

@@ -14,9 +14,13 @@ import { c64ify } from '../ui/theme';
 import { cadute, caricaEdifici, edificioAoe, quotaAoe, scartoTorre } from './edifici-aoe';
 import { AOE, BARRA, massoAoe, pratoAoe, preparaGrafica, ritrattoAoe, unitaAoe, type Tinte } from './grafica-aoe';
 import { Suoni } from './suoni';
-import { breveResa, testoResa, type ModoFazioni } from './fazioni';
+import { breveResa, PAGAMENTI, testoResa, type ModoFazioni } from './fazioni';
+import type { FactionOption } from '../domain/fazioni';
 import { consiglio, type Consiglio, type Memoria } from './consigliere';
-import { Assalto, CAVALLERIA, COMANDANTI, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, SCHERMAGLIA, sgombro, type Gruppo, type Struttura, type Unita } from './sim';
+import { quantoResa, type CondizioniGuerra } from '../domain/resa';
+import { AI, NOMI, SU } from './regista';
+import { TABELLA, type Reparto as RepartoTabella } from './tabella';
+import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, SCHERMAGLIA, sgombro, type Gruppo, type Struttura, type Unita } from './sim';
 
 import './battaglia.css';
 
@@ -35,6 +39,10 @@ export interface Config {
    * vincendo l'esercito resta all'assedio. Si legge alla fine in Assalto.setup.incendio.
    */
   fuoco?: boolean;
+  /** il via della battaglia (contro una fazione: si è scelto di combattere), una volta */
+  inizio?: () => void;
+  /** la resa fra signori: le condizioni fra cui si sceglie a battaglia finita (src/domain/resa.ts); la scelta va in Assalto.condizioni */
+  condizioni?: (a: Assalto) => CondizioniGuerra;
   /** riga in cima alla finestra di fine, prima del resoconto (chi contro chi) */
   titolo?: string;
   /** il consigliere di guerra in alto a sinistra (consigliere.ts): l'opzione "Aiuto battaglie", che fa anche lampeggiare nella pulsantiera i comandi consigliati; nelle prove ?aiuto=0 lo spegne */
@@ -49,7 +57,8 @@ export interface Config {
  */
 /** Quel che la battaglia chiede a chi la guida (una fazione, i briganti). */
 /** `gioco`: nel gioco, i testi della vignetta (la fazione o i briganti): senza, fuori dalle prove la vignetta non si apre */
-export type Modo = Pick<ModoFazioni, 'comanda' | 'pannello' | 'esito' | 'avvia' | 'condizioni'> & { gioco?: unknown };
+/** `scelta` e `messaggero`: solo le fazioni, che mandano un cavaliere ad aspettare la risposta in città */
+export type Modo = Pick<ModoFazioni, 'comanda' | 'pannello' | 'esito' | 'avvia' | 'condizioni'> & { gioco?: unknown; scelta?: string; messaggero?: true };
 
 export function apriBattaglia(cfg: Config, dove: HTMLElement = document.body): Promise<Assalto> {
   return new Promise(fatto => campo(cfg, dove, fatto));
@@ -83,6 +92,8 @@ function nuovo(x: Setup): Assalto {
   const y = CAMPALE || x.strategiaDif ? x : { ...x, strategiaDif: STRATEGIA_SIGNORI };
   const b = new Assalto(DIFENDO && !y.strategia ? { ...y, strategia: STRATEGIA_SIGNORI } : y);
   b.difesaAuto = !DIFENDO;
+  // chi gioca e difende sceglie su chi tirano i suoi arcieri: all'inizio sui trabucchi, o sugli arieti se non ne hanno (mireDif)
+  if (DIFENDO && !CAMPALE) b.miraDif = conArieti(b) ? 'arieti' : 'trabucchi';
   if (!DIFENDO && !CAMPALE && !q.get('auto')) {
     // chi gioca parte dalla strategia dei signori e la cambia dalla pulsantiera
     const st = STRATEGIA_SIGNORI;
@@ -111,13 +122,39 @@ type Reparto = 'fanti' | 'arcieri' | 'cavalieri' | 'trabucco';
 const REPARTI: Reparto[] = ['fanti', 'arcieri', 'cavalieri', 'trabucco'];
 const ORDINI: Record<Reparto, { c: string; nome: string }[]> = {
   fanti: [{ c: 'form-lunga', nome: 'Fila lunga' }, { c: 'form-compatta', nome: 'Fila compatta' }, { c: 'fanti-arretra', nome: 'Arretra' }],
-  arcieri: [{ c: 'arc-dietro', nome: 'Dietro' }, { c: 'arc-avanti', nome: 'Ai lati' }, { c: 'arc-sinistra', nome: 'A sinistra' }, { c: 'arc-destra', nome: 'A destra' }, { c: 'arc-assalto', nome: "All'assalto" }],
+  arcieri: [{ c: 'arc-dietro', nome: 'Dietro' }, { c: 'arc-avanti', nome: 'Ai lati' }, { c: 'arc-sinistra', nome: 'A sinistra' }, { c: 'arc-destra', nome: 'A destra' }, { c: 'arc-assalto', nome: "All'assalto" }, { c: 'tiro-arcieri', nome: 'Sugli arcieri' }],
   cavalieri: [{ c: 'cavalleria', nome: 'Carica' }],
   trabucco: [{ c: 'trabucco', nome: 'Punta le mura' }, { c: 'trab-unita', nome: 'Punta unità' }],
 };
-const TASTI_ORDINI = ['q', 'w', 'e', 'r'];
+const TASTI_ORDINI = ['q', 'w', 'e', 'r', 't', 'y'];
+/**
+ * Con la battaglia a tabella (regista.ts) gli ordini sono le sue mosse: i fanti tengono la linea o serrano i ranghi, arcieri e
+ * cavalieri scelgono il bersaglio (il più pericoloso, da sé, o quello ordinato), la cavalleria carica una volta.
+ */
+const MIRE: { su: RepartoTabella | 'auto'; nome: string }[] = [
+  { su: 'auto', nome: 'Il più pericoloso' }, { su: 'fanti', nome: 'Sui fanti' }, { su: 'arcieri', nome: 'Sugli arcieri' }, { su: 'cavalieri', nome: 'Sui cavalieri' }, { su: 'trabucchi', nome: 'Sui trabucchi' },
+];
+function ordiniTabella(r: Reparto): { c: string; nome: string }[] {
+  const n = a.regista!.b.e.dif, mire = (k: string) => MIRE.filter(m => m.su === 'auto' || a.regista!.b.forza(n, m.su) >= 1).map(m => ({ c: `mira-${k}-${m.su}`, nome: m.nome }));
+  if (r === 'fanti') return [{ c: 'form-lunga', nome: 'Tenete la linea' }, { c: 'form-compatta', nome: 'Serrate i ranghi' }];
+  if (r === 'arcieri') return mire('arc');
+  if (r === 'cavalieri') return [{ c: 'cavalleria', nome: 'Carica' }, ...mire('cav')];
+  return ORDINI[r];
+}
 /** Gli ordini del reparto adesso: gli arcieri senza più soldati da seguire possono solo andare all'assalto da soli. */
-const ordiniDi = (r: Reparto) => (r !== 'arcieri' ? ORDINI[r] : ORDINI.arcieri.filter(o => (o.c === 'arc-assalto') === !a.di('fanti').length));
+const ordiniDi = (r: Reparto) => (a.regista?.attiva && !DIFENDO ? ordiniTabella(r) : r !== 'arcieri' ? ORDINI[r] : ORDINI.arcieri.filter(o => o.c === 'tiro-arcieri' ? ASSEDIO() : (o.c === 'arc-assalto') === !a.di('fanti').length));
+/** l'assedio di una città murata (contro le mura gli arcieri possono tirare agli arcieri dei merli) */
+const ASSEDIO = () => setup.mura > 0 && !CAMPALE;
+/** Con la tabella: il bersaglio di arcieri o cavalieri di chi assale, e lo stato della cavalleria. */
+function statoTabella(r: 'arcieri' | 'cavalieri'): string {
+  const b = a.regista!.b, e = b.e.att, x = b.bersaglio('att', r), scelto = e.mira[r] ? '' : ' (da sé)';
+  if (r === 'arcieri') return `${SU[x]}${scelto}`;
+  const c = e.cavalleria;
+  if (!c) return `pronti: ${SU[x]}${scelto}`;
+  if (b.t < c.da) return `si riformano: ${SU[x]}`;
+  if (!b.arrivata('att')) return `galoppano ${SU[x]}`;
+  return b.inCarica('att') ? `caricano ${NOMI[x]}!` : `addosso ${AI[x]}`;
+}
 
 /** I disegni degli schieramenti, per gli ordini della pulsantiera (64 x 30). */
 const BLU = '#4b86ee', ROSSO_ = '#e2482f', GIALLO = '#f5d04e', GRIGIO = '#9a8f80';
@@ -135,6 +172,7 @@ const DISEGNI: Record<string, string> = {
   'arc-sinistra': pallini(BLU, fila(38, 13, 5, 5, 2)) + pallini(ROSSO_, fila(13, 13, 2, 5, 2)),
   'arc-destra': pallini(BLU, fila(26, 13, 5, 5, 2)) + pallini(ROSSO_, fila(51, 13, 2, 5, 2)),
   'arc-assalto': '<rect x="27" y="2" width="10" height="7" fill="#8b6a3e"/>' + pallini(ROSSO_, fila(32, 25, 5)) + freccia('M32 20 L32 12', ROSSO_),
+  'tiro-arcieri': '<rect x="10" y="3" width="44" height="7" fill="#8b8274"/>' + pallini(GRIGIO, fila(32, 6, 5)) + pallini(ROSSO_, fila(32, 25, 5)) + freccia('M32 20 L32 12', ROSSO_),
   cavalleria: pallini(GRIGIO, fila(36, 6, 5)) + pallini(BLU, fila(36, 18, 5)) + pallini(GIALLO, fila(6, 24, 2, 5)) + freccia('M6 19 Q 6 6 20 6', GIALLO),
   trabucco: '<rect x="12" y="6" width="40" height="6" fill="#8b8274"/><rect x="28" y="4" width="8" height="10" fill="#6b4a2c"/>' + `<circle cx="32" cy="9" r="6" fill="none" stroke="${ROSSO_}" stroke-width="1.5"/><path d="M32 1v16M24 9h16" stroke="${ROSSO_}" stroke-width="1"/>` + pallini(BLU, fila(32, 25, 6)),
   'trab-unita': pallini(GRIGIO, fila(32, 9, 4, 4, 2)) + `<circle cx="32" cy="11" r="8" fill="none" stroke="${ROSSO_}" stroke-width="1.5"/><path d="M32 1v20M22 11h20" stroke="${ROSSO_}" stroke-width="1"/>` + pallini(BLU, fila(32, 26, 6)),
@@ -499,6 +537,7 @@ function disegna(): void {
     const t = porta ? depthOf(porta.gx, porta.gy, 1) + 2.2 : u.posto !== undefined ? depthOf(Math.floor(u.x), Math.floor(u.y), 1) + 0.6 : u.x + u.y;
     cose.push({ d: u.morto !== undefined ? t - 0.4 : t, f: () => omino(u) });
   }
+  for (const u of [mess?.u, re?.u]) if (u) cose.push({ d: u.x + u.y, f: () => omino(u) });
   cose.sort((p, r) => p.d - r.d);
   for (const c of cose) c.f();
 
@@ -573,6 +612,22 @@ function palazzo(): string {
 }
 
 /** I comandi di chi difende: la schermaglia (che costa all'ultima difesa) e il tutto per tutto. */
+/** su chi tirano gli arcieri di chi difende (Assalto.miraDif): i tasti 1-5 */
+const MIRE_DIF: { m: MiraDif; nome: string }[] = [
+  { m: 'trabucchi', nome: 'Sui trabucchi' },
+  { m: 'arcieri', nome: 'Sugli arcieri' },
+  { m: 'fanti', nome: 'Sui fanti' },
+  { m: 'cavalieri', nome: 'Sui cavalieri' },
+  { m: 'vicino', nome: 'Su tutti quelli vicino' },
+];
+/** Chi assale porta gli arieti e non i trabucchi (certe fazioni)? */
+function conArieti(b: Assalto): boolean {
+  const loro = b.unita.filter(u => u.parte === 'att' && u.tipo === 'catapulta');
+  return loro.some(u => u.ariete) && !loro.some(u => !u.ariete);
+}
+/** I tasti degli arcieri: contro gli arieti il primo tira su di loro, al posto dei trabucchi che non ci sono. */
+const mireDif = (): typeof MIRE_DIF => conArieti(a) ? [{ m: 'arieti', nome: 'Sugli arieti' }, ...MIRE_DIF.slice(1)] : MIRE_DIF;
+
 function comandiDifesa(): string {
   if (CAMPALE) {
     const p = a.postura;
@@ -583,11 +638,15 @@ function comandiDifesa(): string {
   const k = a.sacco, durante = !!k && !a.vita && !a.fine && k.ondata < ONDATE.length;
   const perche = !durante ? 'solo durante il saccheggio' : a.ricarica > 0 ? `pronti fra ${Math.ceil(a.ricarica)} s` : a.restanti() < a.costoSchermaglia() ? 'non resta nessuno' : `ultima difesa -${a.costoSchermaglia() * a.per}`;
   const tuttiFuori = !!k && !a.vita && !a.fine && a.restanti() > 0;
-  return `<button data-c="via" class="via">${inCorso ? 'Pausa' : a.t ? 'Riprendi' : 'Si combatte!'}<small>spazio</small></button><button data-c="veloce">${veloce}x<small>velocità</small></button>`
-    + `<button data-c="schermaglia" ${a.schermagliaPronta ? '' : 'disabled'}>S Schermaglia: ${SCHERMAGLIA.arcieri * a.per} arcieri e ${SCHERMAGLIA.fanti * a.per} uomini<small>${perche}</small></button>`
-    + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`
+  // contro un altro signore, prima del via: "Pronti" (quando il suo esercito è arrivato sotto le mura)
+  return `<button data-c="via" class="via" ${arrivo ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : FAZ ? 'Si combatte!' : 'Pronti'}<small>${arrivo ? 'arrivano...' : 'spazio'}</small></button><button data-c="veloce">${veloce}x<small>velocità</small></button>`
+    // la schermaglia e l'ultima difesa servono solo quando il nemico ha preso la piazza (il saccheggio)
+    + (!k ? '' : `<button data-c="schermaglia" ${a.schermagliaPronta ? '' : 'disabled'}>S Schermaglia: ${SCHERMAGLIA.arcieri * a.per} arcieri e ${SCHERMAGLIA.fanti * a.per} uomini<small>${perche}</small></button>`
+    + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`)
     + (a.unita.some(u => u.parte === 'dif' && u.squadrone) ? `<button data-c="cavalleria" class="${a.cavalleria.dif?.fase !== 'pronta' ? 'scelto' : ''}" ${a.squadrone('dif').length && a.cavalleria.dif?.fase === 'pronta' && !a.fine ? '' : 'disabled'}>C Carica cavalleria: ${a.squadrone('dif').length * a.per}<small>${cavallo('dif', false)}</small></button>` : '')
-    + `<button data-c="resa" ${a.resaPossibile ? '' : 'disabled'}>Resa<small>${a.resa ? 'il nemico ci pensa' : a.resaPossibile ? FAZ?.condizioni ? breveResa(FAZ.condizioni(a)) : 'si ferma tutto' :a.t ? 'rifiutata da poco' : 'a battaglia cominciata'}</small></button>`;
+    + `<button data-c="resa" ${a.resaPossibile ? '' : 'disabled'}>Resa<small>${a.resa ? 'il nemico ci pensa' : a.resaPossibile ? FAZ?.condizioni ? breveResa(FAZ.condizioni(a)) : 'si ferma tutto' :a.t ? 'rifiutata da poco' : 'a battaglia cominciata'}</small></button>`
+    // gli arcieri: su chi tirano, nella seconda riga
+    + `<div class="b-mire"><span class="b-gruppo">Arcieri:</span>` + mireDif().map((o, i) => `<button data-c="mira-dif-${o.m}" class="${a.miraDif === o.m ? 'scelto' : ''}">${i + 1} ${o.nome}</button>`).join('') + '</div>';
 }
 
 /**
@@ -614,14 +673,18 @@ function comandiAssalto(inizio: (g: Gruppo) => number): string {
   // i reparti: ritratto, quanti uomini restano, la barra del morale
   const tessera = (r: Reparto, i: number) => {
     const f = forze[r], img = ritrattoAoe(ritratti[r]);
-    const stato = f.rotta ? '<em>in rotta!</em>' : r === 'trabucco' ? (mira ? 'scegli il bersaglio' : a.mirino === 'unita' ? 'sugli uomini' : dove ? `contro ${dove}` : 'fermo') : r === 'cavalieri' ? cavallo('att', false)
+    const stato = f.rotta ? '<em>in rotta!</em>' : r === 'trabucco' ? (mira ? 'scegli il bersaglio' : a.mirino === 'unita' ? 'sugli uomini' : dove ? `contro ${dove}` : 'fermo')
+      : a.regista?.attiva && (r === 'arcieri' || r === 'cavalieri') ? statoTabella(r)
+      : r === 'cavalieri' ? cavallo('att', false)
+      : a.regista?.attiva && r === 'fanti' ? `${sc.formazione === 'lunga' ? 'in linea' : 'ranghi serrati'}, ${sc.fanti === 'carica' ? 'avanti!' : 'fermi'}`
       : r === 'fanti' ? `${sc.formazione === 'lunga' ? 'lunghi' : 'compatti'}, ${{ fermi: 'fermi', carica: 'carica!', arretra: 'arretrano' }[sc.fanti]}`
+      : r === 'arcieri' && a.tiroArcieri ? 'sugli arcieri delle mura'
       : { dietro: 'dietro i soldati', avanti: 'ai lati', sinistra: 'a sinistra', destra: 'a destra', assalto: "all'assalto" }[sc.arcieri];
     return `<button data-c="reparto-${r}" class="reparto${reparto === r ? ' scelto' : ''}" ${f.vivi > 0 ? '' : 'disabled'}>`
       + `${img ? `<img src="${img}" alt="">` : '<span class="ritratto"></span>'}<span><span class="tasto">${i + 1}</span> ${nomi[r]}: ${f.uomini}<small>${stato || '&nbsp;'}</small>${f.barra}</span></button>`;
   };
   // gli ordini del reparto scelto, sopra
-  const scelto = (c: string) => c.startsWith('form-') ? sc.formazione === c.slice(5) : c === 'fanti-arretra' ? sc.fanti === 'arretra' : c.startsWith('arc-') ? sc.arcieri === c.slice(4)
+  const scelto = (c: string) => c.startsWith('mira-') ? (a.regista?.b.e.att.mira[c.startsWith('mira-arc-') ? 'arcieri' : 'cavalieri'] ?? 'auto') === c.slice(9) : c.startsWith('form-') ? sc.formazione === c.slice(5) : c === 'fanti-arretra' ? sc.fanti === 'arretra' : c === 'tiro-arcieri' ? a.tiroArcieri : c.startsWith('arc-') ? !a.tiroArcieri && sc.arcieri === c.slice(4)
     : c === 'cavalleria' ? a.cavalleria.att?.fase !== 'pronta' : c === 'trabucco' ? mira || (a.mirino === 'mura' && !!bersaglio) : c === 'trab-unita' && a.mirino === 'unita';
   const ordini = reparto ? ordiniDi(reparto).map((o, i) => {
     const ok = !a.fine && forze[reparto!].vivi > 0 && (o.c !== 'cavalleria' || a.cavalleria.att?.fase === 'pronta');
@@ -660,6 +723,13 @@ function sceltaResa(): string {
 /** il consigliere di guerra: acceso dall'opzione (nelle prove, salvo ?aiuto=0); il consiglio di adesso e il suo ricordo */
 const AIUTO = cfg.prova ? q.get('aiuto') !== '0' : cfg.aiuto ?? true;
 let consigliato: Consiglio | null = null, memoria: Memoria = {};
+/** detta la battuta d'apertura ("Soldati, pronti ai miei ordini!"): prima di lei il consigliere tace */
+/**
+ * L'apertura ("Soldati, pronti ai miei ordini!"): detta (o lasciata perdere), e fino a quando (clock) la battaglia aspetta che
+ * finisca di dirla: i secondi per prepararsi, il nemico fermo. Ad audio fermo si aspetta poco (ATTESA_APERTURA) e si parte.
+ */
+let aperto = false, preparo = 0, attesa = -1;
+const ATTESA_APERTURA = 0.6;
 /** il riquadro scritto del consigliere: spento, per ora parla soltanto (la voce e il lampeggio nella pulsantiera) */
 const TESTO_CONSIGLIERE = false;
 
@@ -670,9 +740,20 @@ const TESTO_CONSIGLIERE = false;
 function consigliere(): void {
   const el = $('consigliere');
   // con la vignetta aperta si sceglie lì: il consigliere tace
-  consigliato = AIUTO && $('vignetta').hidden ? consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria) : null;
+  consigliato = !AIUTO || !$('vignetta').hidden ? null
+    // con la tabella consiglia le sue risposte (regista.ts)
+    : a.regista?.attiva && !DIFENDO ? a.regista.consiglio(inCorso)
+    : consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria);
+  // l'apertura, attaccando o difendendo: appena l'audio va (al primo clic). Se la battaglia è già andata avanti, non si dice più
+  // con la vignetta della fazione e il suo messaggero non si combatte ancora: la battuta aspetta il via
+  // chi difende la dice al via (Pronti, o la scelta di combattere); chi assale appena aperto il campo
+  if (AIUTO && !aperto && $('vignetta').hidden && !mess && !congedo && !arrivo && (!DIFENDO || inCorso)) {
+    const d = suoni.apri();
+    if (d > 0) preparo = clock + d;
+    aperto = d > 0 || a.t > 0;
+  }
   // la voce: quando gridare la battuta lo decide il banditore (banditore.ts)
-  suoni.consigliere(consigliato?.voce);
+  if (aperto) suoni.consigliere(a.regista && !DIFENDO && AIUTO ? a.regista.grido(consigliato?.voce) : consigliato?.voce);
   el.hidden = !consigliato || !TESTO_CONSIGLIERE;
   if (consigliato && TESTO_CONSIGLIERE) scrivi(el, `<span class="chi">Il consigliere di guerra</span><q>${consigliato.testo}</q><small>${consigliato.perche}</small>`);
 }
@@ -688,7 +769,7 @@ function daLampeggiare(k: Consiglio | null): Set<string> {
   for (const c of cs) {
     out.add(c);
     if (DIFENDO) continue;
-    const r = REPARTI.find(x => ORDINI[x].some(o => o.c === c));
+    const r = REPARTI.find(x => ordiniDi(x).some(o => o.c === c));
     if (r && reparto !== r) out.add(`reparto-${r}`);
   }
   return out;
@@ -734,7 +815,7 @@ const ESITI: Record<string, [string, string]> = {
   tramonto: ['È calato il sole', 'La città ha resistito fino a sera: si torna al campo.'],
   ritirata: ['Ritirata!', 'Fai suonare il corno e riporti indietro gli uomini rimasti.'],
   sbaragliati: ['Hai sbaragliato i difensori', 'Chi difendeva la città è fuggito dentro le mura: la campagna è tua.'],
-  resa: ['La città si arrende!', 'Hai accettato la resa: le condizioni le detterai con un dialogo, come quello della peste (da scrivere).'],
+  resa: ['La città si arrende!', 'Prepariamo le condizioni mio Signore!'],
 };
 
 const ESITI_DIFESA: Record<string, [string, string]> = {
@@ -744,7 +825,7 @@ const ESITI_DIFESA: Record<string, [string, string]> = {
   tramonto: ['È calato il sole', 'La città ha resistito fino a sera: il nemico torna al campo.'],
   ritirata: ['Il nemico si ritira', 'Suona il corno degli assalitori: se ne vanno a mani vuote.'],
   sbaragliati: ['I tuoi sono sbaragliati', 'Chi era uscito a combattere fugge dentro le mura: il nemico resta padrone del campo.'],
-  resa: ['Ti sei arreso', 'Il nemico ha accettato la resa: le sue condizioni arriveranno con un dialogo, come quello della peste (da scrivere).'],
+  resa: ['Ti sei arreso', 'Prepariamo le condizioni mio Signore!'],
 };
 
 /** Il conto delle distruzioni (Assalto.danni), voce per voce e in tutto. */
@@ -762,10 +843,42 @@ function sganciati(): string {
   return DIFENDO ? ` Mentre si sganciano ne abbattete ${n}.` : ` Sganciarsi dal nemico è costato ${n} uomini.`;
 }
 
-function mostraFine(): void {
-  const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = testo0 + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
+/** Gli esiti che sono una vittoria per chi gioca: alla fine il banditore grida "Vittoria!" */
+const VITTORIE = { attacco: ['bottino', 'conquista', 'sbaragliati', 'resa'], difesa: ['rotta', 'ritirata', 'tramonto'] };
+
+/** Le condizioni della resa fra signori, finché non si è scelto come si paga. */
+let patti: CondizioniGuerra | null = null;
+
+/** La finestra delle condizioni: una sola voce fra quelle che chi paga può permettersi. False: non c'è da scegliere. */
+function mostraCondizioni(): boolean {
+  if (a.fine !== 'resa' || !cfg.condizioni || a.condizioni) return false;
+  patti = cfg.condizioni(a);
+  // resta solo una cosa da dare (gli scudi), o non c'è più niente da prendere: nessuna scelta
+  if (patti.offerte.length < 2) {
+    a.condizioni = patti.offerte[0] ?? { in: 'scudi', qty: 0, valore: 0 };
+    return false;
+  }
+  const [titolo, testo] = (DIFENDO ? ESITI_DIFESA : ESITI).resa, g = patti.giro;
+  const giro = [g.scudi ? `${n(g.scudi)} scudi` : '', g.grano ? `${n(g.grano)} misure di grano` : ''].filter(Boolean).join(' e ');
   $('fine').hidden = false;
-  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
+  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><p>Un altro giro di saccheggio avrebbe fruttato ${giro}: ${DIFENDO ? 'il nemico ne vuole' : 'ne chiediamo'} il valore, ${n(patti.valore)} scudi, in una cosa sola. ${DIFENDO ? 'Con che cosa paghiamo?' : 'Con che cosa ci pagano?'}</p><div class="patti">${patti.offerte.map((o, i) => `<button data-c="patto-${i}">${quantoResa(o.in, o.qty)}</button>`).join('')}</div></div>`);
+  return true;
+}
+
+/** Il racconto della resa, a condizioni scelte. */
+function testoPatti(): string {
+  const c = a.condizioni!;
+  if (!c.qty) return DIFENDO ? 'In città non c\'è più niente da prendere: il nemico se ne va.' : 'In città non c\'è più niente da prendere: si torna a casa.';
+  const solo = patti && patti.offerte.length < 2 ? (DIFENDO ? 'Di servi, soldati e grano non ne abbiamo abbastanza: si paga in scudi. ' : 'Di servi, soldati e grano non ne hanno abbastanza: pagano in scudi. ') : '';
+  return `${solo}${DIFENDO ? 'Paghiamo' : 'Ci pagano'} ${quantoResa(c.in, c.qty)}, e ${DIFENDO ? 'il nemico se ne va' : "l'esercito torna a casa"}.`;
+}
+
+function mostraFine(): void {
+  if (mostraCondizioni()) return;
+  const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = (a.condizioni ? testoPatti() : testo0) + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
+  $('fine').hidden = false;
+  if (!FAZ && VITTORIE[DIFENDO ? 'difesa' : 'attacco'].includes(a.fine!)) suoni.grida('t-vittoria');
+  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${a.condizioni?.qty ? r('Condizioni della resa', quantoResa(a.condizioni.in, a.condizioni.qty)) : ''}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
 }
 
 // ---------------------------------------------------------------- comandi
@@ -773,12 +886,16 @@ function mostraFine(): void {
 function comando(c: string): void {
   if (c === 'via') {
     // con la vignetta aperta si sceglie lì (anche la battaglia): lo spazio non fa partire niente
-    if (!$('vignetta').hidden) return;
+    if (!$('vignetta').hidden || mess || congedo || arrivo) return;
     inCorso = !inCorso && !a.fine;
-    if (inCorso && a.t === 0) suoni.corno();
+    if (inCorso && a.t === 0) {
+      suoni.corno();
+      cfg.inizio?.();
+    }
     if (inCorso && !DIFENDO) a.assaltoGenerale();
   }
   else if (c === 'schermaglia') a.schermaglia();
+  else if (c.startsWith('mira-dif-') && DIFENDO && !CAMPALE && !a.fine) a.miraDif = c.slice(9) as MiraDif;
   else if (c === 'cavalleria' && a.cavalleria[DIFENDO ? 'dif' : 'att']?.fase === 'pronta' && !(inCorso && a.caricaCavalleria(DIFENDO ? 'dif' : 'att'))) {
     avviso = inCorso ? 'Nessun nemico a portata della cavalleria: dietro le mura non si arriva.' : 'La cavalleria carica solo a battaglia cominciata.';
     scade = clock + 4;
@@ -802,11 +919,22 @@ function comando(c: string): void {
     reparto = reparto === r && r !== 'trabucco' ? null : r;
     mira = false;
   }
+  else if (c.startsWith('mira-') && a.regista?.attiva) {
+    const r = c.startsWith('mira-arc-') ? 'arcieri' : 'cavalieri', su = c.slice(9) as RepartoTabella | 'auto';
+    const lanciata = r === 'cavalieri' && !!a.regista.b.e.att.cavalleria;
+    a.regista.mira(r, su === 'auto' ? null : su);
+    if (lanciata) {
+      avviso = `I cavalieri si ritirano e si riformano: ${TABELLA.cavalleria.cambio} secondi senza colpire.`;
+      scade = clock + 4;
+    }
+  }
+  else if (c === 'tiro-arcieri' && !a.fine && ASSEDIO()) a.controArcieri(!a.tiroArcieri);
   else if (c.startsWith('arc-')) a.schemaArcieri(c.slice(4) as SchemaArcieri);
   else if (c.startsWith('form-')) a.schemaFormazione(c.slice(5) as Formazione);
   else if (c === 'trab-unita' && !a.fine && a.di('catapulte').length) {
     mira = false;
     a.puntaTrabucco('unita' satisfies Mirino);
+    if (!a.t && !inCorso) comando('via');
   }
   // se il consigliere dice "fanti e cavalieri insieme", Attacco! manda anche la cavalleria, nello stesso istante: il colpo
   // combinato con due ordini separati arriva tardi (tools/taratura/voce.run.ts)
@@ -841,24 +969,89 @@ function comando(c: string): void {
       scade = clock + 5;
     }
   }
+  else if (c.startsWith('patto-') && patti && !a.condizioni) {
+    a.condizioni = patti.offerte[Number(c.slice(6))] ?? null;
+    mostraFine();
+  }
   else if (c === 'rivincita') ricomincia();
-  else if (c === 'chiudi' && a.fine) chiudi();
+  else if (c === 'chiudi' && a.fine && !(a.fine === 'resa' && cfg.condizioni && !a.condizioni)) chiudi();
 }
 
 function ricomincia(): void {
   a = nuovo({ ...setup, seme: Math.floor(Math.random() * 1e6) });
   memoria = {};
+  aperto = false;
+  preparo = 0;
+  attesa = -1;
   mira = false;
   reparto = 'arcieri';
   effects.reset();
   suoni.azzera();
   schegge = [];
   segni = [];
+  mess = null;
+  re = null;
+  congedo = null;
   inCorso = false;
   sporco = true;
   avviso = '';
   $('fine').hidden = true;
-  vignetta();
+  avvio();
+}
+
+/**
+ * L'inizio di una battaglia in cui difendi: l'esercito nemico sbuca da fuori marciando e si ferma dove si schiera, mentre il
+ * consigliere annuncia la visita (la fazione, il cui messaggero cavalca avanti ed entra in città dalle porte) o i nemici alla porta
+ * (un altro signore). Poi la vignetta della fazione (quando il messaggero aspetta in città e il loro re è uscito dalle file), o
+ * il pulsante Pronti.
+ */
+function avvio(): void {
+  arrivo = null;
+  marciaSuona = false;
+  re = null;
+  annuncio = FAZ?.messaggero ? 'visite' : DIFENDO && !CAMPALE ? 'nemici' : null;
+  const marciano = DIFENDO && !CAMPALE && !q.get('auto');
+  if (FAZ?.messaggero) mandaMessaggero(marciano);
+  if (marciano) {
+    const da = new Map<Unita, [number, number, number, number, number, number]>();
+    for (const u of a.unita) if (u.parte === 'att') {
+      const [vx, vy] = versore(u.x - C - 0.5, u.y - C - 0.5);
+      da.set(u, [u.x + vx * ARRIVO.tessere, u.y + vy * ARRIVO.tessere, u.x, u.y, u.fx, u.fy]);
+    }
+    arrivo = { t: 0, da };
+    muoviArrivo(0);
+  }
+  schierati();
+}
+
+/** Tutti al loro posto (l'esercito, il messaggero, il re)? Allora la vignetta. */
+function schierati(): void {
+  if (!arrivo && !mess?.entra && !re?.meta) vignetta();
+}
+
+/** L'arrivo del nemico: da quante tessere più in là, e a che passo (tessere al secondo). */
+const ARRIVO = { tessere: 9, passo: 1.5 };
+let arrivo: { t: number; da: Map<Unita, [number, number, number, number, number, number]> } | null = null;
+/** la battuta dell'arrivo ancora da dire ('visite' o 'nemici'), e se la marcia dell'arrivo suona già */
+let annuncio: string | null = null, marciaSuona = false;
+
+function muoviArrivo(dt: number): void {
+  if (!arrivo) return;
+  const dura = ARRIVO.tessere / ARRIVO.passo;
+  if (!marciaSuona) marciaSuona = suoni.marcia(dura - arrivo.t + 0.8);
+  arrivo.t += dt;
+  const k = Math.min(1, arrivo.t / dura);
+  for (const [u, [x0, y0, x1, y1, fx, fy]] of arrivo.da) {
+    u.x = x0 + (x1 - x0) * k;
+    u.y = y0 + (y1 - y0) * k;
+    u.va = k < 1;
+    [u.fx, u.fy] = k < 1 ? versore(x1 - x0, y1 - y0) : [fx, fy];
+    u.passo += ARRIVO.passo * dt;
+  }
+  if (k >= 1) {
+    arrivo = null;
+    schierati();
+  }
 }
 
 /**
@@ -868,17 +1061,237 @@ function ricomincia(): void {
 function vignetta(): void {
   if (!cfg.prova && !FAZ?.gioco) return;
   FAZ?.avvia(a, $('vignetta'), {
-    via: () => comando('via'),
-    chiudi: () => chiudi(),
+    // scelto: il messaggero torna al suo esercito; se si combatte la battaglia parte quando è arrivato, se no l'esercito se ne va
+    via: () => congeda(false, () => comando('via')),
+    chiudi: () => congeda(true, () => chiudi()),
     rifai: x => {
       Object.assign(setup, x);
       ricomincia();
     },
-    esito: (titolo, testo) => {
+    esito: (titolo, testo) => congeda(true, () => {
       $('fine').hidden = false;
       scrivi($('fine'), `<div><h1>${titolo}</h1><p>${testo}</p><button data-c="rivincita" class="via">Riprova</button></div>`);
-    },
+    }),
   });
+}
+
+// ---------------------------------------------------------------- il messaggero e le porte
+
+/**
+ * Le porte che si aprono a chi ci passa senza combattere (il messaggero; domani chi esce dalla città): la grata sale quando uno
+ * dei `passanti` è a meno di CANCELLO.vicino tessere dalla porta, e riscende quando s'è allontanato (Struttura.aperta, disegnata
+ * da edifici-aoe.ts). Le porte rotte o ferite restano come sono.
+ */
+const CANCELLO = { vicino: 2.6, secondi: 1.2 };
+function cancelli(dt: number, passanti: { x: number; y: number }[]): void {
+  for (const s of a.strutture) {
+    if (s.o.kind !== 'porta' || s.giu) continue;
+    const vuole = passanti.some(p => Math.hypot(p.x - s.o.gx - 0.5, p.y - s.o.gy - 0.5) < CANCELLO.vicino) ? 1 : 0, ora = s.aperta ?? 0;
+    s.aperta = Math.max(0, Math.min(1, ora + Math.sign(vuole - ora) * (dt / CANCELLO.secondi)));
+  }
+}
+/** Si può passare dalla tessera (gx, gy)? Sì, se non è una porta chiusa o se la sua grata è su (quasi) del tutto. */
+const passa = (gx: number, gy: number) => {
+  const s = a.strutturaA(Math.floor(gx), Math.floor(gy));
+  return !s || s.o.kind !== 'porta' || s.giu || (s.aperta ?? 0) >= 0.9;
+};
+
+/**
+ * Il messaggero della fazione: un loro cavaliere cavalca avanti all'esercito che arriva, entra in città per le porte (che gli si
+ * aprono) e aspetta la risposta vicino ai tuoi soldati; allora il tuo re esce dal palazzo e gli si ferma davanti, e la vignetta
+ * offre le scelte. Scelto, il re rientra nel palazzo e il messaggero torna dal suo esercito per le porte: con le monete che
+ * luccicano se si è pagato. Disegnati come unità della battaglia, ma fuori da essa (Assalto non li conosce).
+ */
+/** `entra`: sta ancora cavalcando verso la città; `parte`: scelto altro che la battaglia, arrivato marcia via coi suoi; `poi`: quel che segue, finché torna */
+interface Messaggero { u: Unita; strada: [number, number][]; entra: boolean; paga: boolean; parte: boolean; poi?: () => void; monete: number }
+let mess: Messaggero | null = null;
+/** il tuo re, e dove sta andando (null: è fermo davanti al messaggero); `via`: arrivato, sparisce nel palazzo */
+let re: { u: Unita; meta: [number, number] | null; via: boolean } | null = null;
+/** l'esercito della fazione che se ne va, fin quando (clock), e poi */
+let congedo: { fino: number; poi: () => void } | null = null;
+/** il passo del messaggero (tessere al secondo), ogni quanto luccica una moneta, quante tessere sotto il palazzo aspetta */
+const MESSAGGERO = { trotto: 2.6, monete: 0.12, piazza: 1.6 };
+/** quante tessere davanti alla prima fila della sua schiera torna il messaggero */
+const FRONTE = 1.3;
+/** il passo del re, a quante tessere dal messaggero (verso il palazzo) esce, e a quante gli si ferma davanti */
+const RE = { passo: 1.1, esce: 2.2, davanti: 1 };
+const CONGEDO = { secondi: 6, passo: 1.4 };
+const versore = (x: number, y: number) => {
+  const l = Math.hypot(x, y) || 1;
+  return [x / l, y / l];
+};
+/** Un personaggio fuori dalla battaglia (il messaggero, il re) della `parte`, in (x, y) rivolto verso (fx, fy). */
+const comparsa = (id: number, parte: Unita['parte'], aspetto: string, cavallo: boolean, [x, y]: [number, number], [fx, fy]: number[]): Unita => ({
+  id, parte, tipo: 'fante', x, y, dx: fx, dy: fy, hp: 1, max: 1, cd: 9, colpo: 99, colpi: 0, moto: false, passo: 0, ozio: 0, cavallo, aspetto, fx, fy, va: false, vx: 0, vy: 0,
+});
+
+/**
+ * La schiera della fazione, da dove sono ora i suoi: il punto FRONTE tessere davanti alla prima fila, verso la città, dove torna
+ * il messaggero.
+ */
+function schiera(): { fronte: [number, number] } {
+  const p = a.unita.filter(u => u.parte === 'att' && u.morto === undefined && !u.via).map(u => [u.x, u.y] as [number, number]);
+  const n = Math.max(1, p.length), tx = p.reduce((t, q) => t + q[0], 0) / n, ty = p.reduce((t, q) => t + q[1], 0) / n;
+  const [vx, vy] = versore(C + 0.5 - tx, C + 0.5 - ty);
+  // davanti alla prima fila, non in mezzo alla schiera
+  const davanti = Math.max(0, ...p.map(q => (q[0] - tx) * vx + (q[1] - ty) * vy)) + FRONTE;
+  return { fronte: [tx + vx * davanti, ty + vy * davanti] };
+}
+
+/**
+ * Il messaggero: aspetterà nella piazza davanti al palazzo. `entra`: parte con l'esercito che arriva da lontano e ci cavalca per
+ * le porte; se no (?auto=1) è già lì, e il re già davanti a lui.
+ */
+function mandaMessaggero(entra: boolean): void {
+  const miei = a.unita.filter(u => u.parte === 'dif' && u.morto === undefined);
+  // nella piazza davanti al palazzo, dalla parte del nemico (più in basso), in una tessera libera dove non c'è nessuno dei tuoi
+  const [cx, cy] = [C + 0.5, C + MESSAGGERO.piazza];
+  let posto: [number, number] = [cx, cy], bd = Infinity;
+  // che si veda: nessuna casa subito davanti a lui, né mura a due tessere (alte: con due cerchie, aspetta fuori da quella interna)
+  const coperto = (gx: number, gy: number) => [[1, 0], [0, 1], [1, 1], [2, 0], [0, 2], [2, 1], [1, 2], [2, 2]].some(([dx, dy]) => {
+    const s = a.strutturaA(gx + dx, gy + dy);
+    return !!s && !s.giu && (s.forte || (dx < 2 && dy < 2));
+  });
+  for (let gx = Math.floor(cx) - 4; gx <= cx + 4; gx++) for (let gy = Math.floor(cy) - 3; gy <= cy + 5; gy++) {
+    if (!a.percorribile(gx, gy) || coperto(gx, gy) || miei.some(u => Math.hypot(u.x - gx - 0.5, u.y - gy - 0.5) < 0.9)) continue;
+    const d = Math.hypot(gx + 0.5 - cx, gy + 0.5 - cy);
+    if (d < bd) [posto, bd] = [[gx + 0.5, gy + 0.5], d];
+  }
+  const cavaliere = a.unita.find(u => u.parte === 'att' && u.cavallo && u.tipo === 'fante');
+  const aspetto = cavaliere?.aspetto ?? 'cav-cavaliere';
+  // rivolto al palazzo, dove aspetta la risposta
+  const palazzo = versore(C + 0.5 - posto[0], C + 0.5 - posto[1]);
+  if (!entra) {
+    mess = { u: comparsa(9973, 'att', aspetto, true, posto, palazzo), strada: [], entra: false, paga: false, parte: false, monete: 0 };
+    const { davanti } = reggia(mess.u);
+    re = { u: comparsa(9974, 'dif', 're', false, davanti, [-palazzo[0], -palazzo[1]]), meta: null, via: false };
+    return;
+  }
+  // da lontano come l'esercito (ARRIVO.tessere più in là), fino davanti alla schiera e poi in città per le porte
+  const { fronte } = schiera();
+  const [vx, vy] = versore(fronte[0] - C - 0.5, fronte[1] - C - 0.5), da: [number, number] = [fronte[0] + vx * ARRIVO.tessere, fronte[1] + vy * ARRIVO.tessere];
+  const strada = a.strada(fronte[0], fronte[1], posto[0], posto[1]);
+  mess = { u: comparsa(9973, 'att', aspetto, true, da, [-vx, -vy]), strada: [fronte, ...(strada.length ? strada : [posto])], entra: true, paga: false, parte: false, monete: 0 };
+}
+
+/** Dove il tuo re esce (dalla parte del palazzo) e dove si ferma, davanti al messaggero `u`. */
+function reggia(u: Unita): { esce: [number, number]; davanti: [number, number] } {
+  const [vx, vy] = versore(C + 0.5 - u.x, C + 0.5 - u.y);
+  return { esce: [u.x + vx * RE.esce, u.y + vy * RE.esce], davanti: [u.x + vx * RE.davanti, u.y + vy * RE.davanti] };
+}
+
+/** Il messaggero è arrivato in piazza: si volta al palazzo, e il tuo re ne esce e gli si ferma davanti. */
+function inPiazza(m: Messaggero): void {
+  m.entra = false;
+  [m.u.fx, m.u.fy] = versore(C + 0.5 - m.u.x, C + 0.5 - m.u.y);
+  const { esce, davanti } = reggia(m.u);
+  re = { u: comparsa(9974, 'dif', 're', false, esce, [-m.u.fx, -m.u.fy]), meta: davanti, via: false };
+}
+
+/** La scelta è fatta: il re rientra nel palazzo, e il messaggero torna dal suo esercito; arrivato, `poi` (subito, se non c'è). `parte`: l'esercito se ne va. */
+function congeda(parte: boolean, poi: () => void): void {
+  const m = mess;
+  if (!m) return poi();
+  const { fronte } = schiera();
+  if (re) [re.meta, re.via] = [reggia(m.u).esce, true];
+  m.strada = a.strada(m.u.x, m.u.y, fronte[0], fronte[1]);
+  if (!m.strada.length) m.strada = [fronte];
+  m.entra = false;
+  m.paga = PAGAMENTI.includes(FAZ?.scelta as FactionOption);
+  m.parte = parte;
+  m.poi = poi;
+  avviso = parte ? (m.paga ? 'Il messaggero torna al suo campo col pagamento: il nemico se ne va.' : 'Il messaggero torna al suo campo con la tua risposta: il nemico se ne va.') : 'Il messaggero torna al suo campo con la tua sfida: si combatte!';
+  scade = clock + 8;
+}
+
+/** L'esercito della fazione volta le spalle e marcia via, col suo passo; finita la marcia, `poi`. */
+function vanno(poi: () => void): void {
+  congedo = { fino: clock + CONGEDO.secondi, poi };
+  suoni.marcia(CONGEDO.secondi);
+}
+
+// nelle prove: il messaggero, il re e le porte, da leggere con tools/pilota.mjs (valuta:)
+if (cfg.prova) Object.assign(window, { __campo: {
+  messaggero: () => mess && { x: +mess.u.x.toFixed(2), y: +mess.u.y.toFixed(2), strada: mess.strada.length, entra: mess.entra, congedo: !!congedo, t: +a.t.toFixed(1), inCorso, vignetta: !$('vignetta').hidden },
+  re: () => re && { x: +re.u.x.toFixed(2), y: +re.u.y.toFixed(2), meta: !!re.meta, via: re.via },
+  porte: () => a.strutture.filter(s => s.o.kind === 'porta').map(s => [s.o.gx, s.o.gy, +(s.aperta ?? 0).toFixed(2)]),
+} });
+
+/** Un passo di `u` verso (x, y), a `velocita` tessere al secondo; true se c'è arrivato. */
+function passoVerso(u: Unita, [x, y]: [number, number], velocita: number, dt: number): boolean {
+  const d = Math.hypot(x - u.x, y - u.y), passo = Math.min(d, velocita * dt);
+  u.va = d > 0.001;
+  if (u.va) {
+    [u.fx, u.fy] = versore(x - u.x, y - u.y);
+    u.x += u.fx * passo;
+    u.y += u.fy * passo;
+    u.passo += passo;
+  }
+  return d - passo < 0.05;
+}
+
+/** A ogni fotogramma: il messaggero cammina per la sua strada (le porte gli si aprono davanti), il re, e l'esercito che se ne va. */
+function muoviMessaggero(dt: number): void {
+  const m = mess, corre = !!m && (m.entra || !!m.poi);
+  cancelli(dt, corre ? [m!.u] : []);
+  if (m && corre) {
+    const u = m.u, p = m.strada[0];
+    u.va = false;
+    // finché arriva il suo esercito, al suo passo davanti alla schiera; poi al trotto
+    if (p && passa(p[0], p[1]) && passoVerso(u, p, arrivo ? ARRIVO.passo : MESSAGGERO.trotto, dt)) m.strada.shift();
+    // le monete del pagamento, come quelle del bottino
+    if (m.paga && (m.monete += dt) > MESSAGGERO.monete) {
+      m.monete = 0;
+      const w = toWorld(u.x, u.y);
+      effects.spawn('moneta', w.x, w.y - 30, 12);
+    }
+    if (!m.strada.length && m.entra) {
+      u.va = false;
+      inPiazza(m);
+    } else if (!m.strada.length) {
+      const poi = m.poi;
+      m.poi = undefined;
+      // se ne vanno: marcia con loro; si combatte: il messaggero torna fra i suoi
+      if (m.parte) vanno(poi!);
+      else {
+        mess = null;
+        poi!();
+      }
+    }
+  }
+  // il re esce dal palazzo e si volta al messaggero (e allora la vignetta), o vi rientra e sparisce
+  const r = re;
+  if (r?.meta && passoVerso(r.u, r.meta, RE.passo, dt)) {
+    r.u.va = false;
+    r.meta = null;
+    if (r.via) re = null;
+    else {
+      if (mess) [r.u.fx, r.u.fy] = versore(mess.u.x - r.u.x, mess.u.y - r.u.y);
+      schierati();
+    }
+  }
+  if (congedo) {
+    for (const u of [...a.unita.filter(u => u.parte === 'att' && u.morto === undefined && !u.via), ...(mess ? [mess.u] : [])]) {
+      const [vx, vy] = versore(u.x - C - 0.5, u.y - C - 0.5), passo = CONGEDO.passo * dt;
+      [u.fx, u.fy] = [vx, vy];
+      u.x += vx * passo;
+      u.y += vy * passo;
+      u.passo += passo;
+      u.va = true;
+      if (mess?.u === u && m?.paga && (m.monete += dt) > MESSAGGERO.monete) {
+        m.monete = 0;
+        const w = toWorld(u.x, u.y);
+        effects.spawn('moneta', w.x, w.y - 30, 12);
+      }
+    }
+    if (clock >= congedo.fino) {
+      const { poi } = congedo;
+      congedo = null;
+      mess = null;
+      re = null;
+      poi();
+    }
+  }
 }
 
 /** Gli eserciti da provare: si scelgono prima del via e restano nell'indirizzo della pagina. */
@@ -887,7 +1300,7 @@ const CAMPI: [string, string, number, number, () => number][] = [
   ['difensori', 'Difensori', 10, 5000, () => setup.difensori], ['mura', 'Cerchie di mura', 1, 2, () => setup.mura],
 ];
 if (!cfg.prova) $('eserciti').remove();
-else if (FAZ) $('eserciti').innerHTML = FAZ.pannello();
+else if (FAZ) $('eserciti').innerHTML = c64ify(FAZ.pannello());
 else $('eserciti').innerHTML = `<button data-c="ruolo">${DIFENDO ? 'Difendi tu' : 'Attacchi tu'}<small>clicca per ${DIFENDO ? 'attaccare' : 'difendere'}</small></button>`
   + CAMPI.map(([id, nome, passo, max, v]) => `<label>${nome}<input id="e-${id}" type="number" min="0" max="${max}" step="${passo}" value="${v()}"></label>`).join('')
   + (['att', 'dif'] as const).map(p => `<label>Rango ${p === 'att' ? 'assalitori' : 'difensori'}<select id="r-${p}">${RANGHI.map((n, i) => `<option value="${i}"${Math.round(setup.rango[p]) === i ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`).join('');
@@ -928,7 +1341,7 @@ ascolta(window, 'keydown', ev => {
   }
   else if ((e.key === 'c' || e.key === 'C') && DIFENDO && !CAMPALE) comando('cavalleria');
   else if (DIFENDO && CAMPALE && (n === 1 || n === 2)) comando(n === 1 ? 'linea' : 'carica');
-  else if (DIFENDO && n >= 1 && n <= 4) return;
+  else if (DIFENDO && n >= 1 && n <= MIRE_DIF.length) comando(`mira-dif-${mireDif()[n - 1].m}`);
   else if (!DIFENDO && !CAMPALE && n >= 1 && n <= REPARTI.length) comando(`reparto-${REPARTI[n - 1]}`);
   else if (!DIFENDO && !CAMPALE && reparto && TASTI_ORDINI.includes(e.key.toLowerCase())) {
     const o = ordiniDi(reparto)[TASTI_ORDINI.indexOf(e.key.toLowerCase())];
@@ -993,6 +1406,8 @@ canvas.addEventListener('pointerup', e => {
   }
   mira = false;
   segni.push({ gx: m.gx, gy: m.gy, t: 1, attacco: true });
+  // il bersaglio dato prima del via fa cominciare la battaglia: tirano i trabucchi, i soldati restano fermi fino ad Attacco!
+  if (!a.t && !inCorso) comando('via');
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -1047,6 +1462,8 @@ function eventi(): void {
       continue;
     }
     if (e.tipo === 'rotta') {
+      // il nemico fugge: lo grida il banditore
+      if (DIFENDO ? e.chi !== 'difensori' : e.chi === 'difensori') suoni.grida('t-scappano');
       avviso = DIFENDO ? (e.chi === 'difensori' ? 'I tuoi uomini si rifugiano nel palazzo!' : `Gli ${e.chi} nemici sono in rotta!`)
         : e.chi === 'difensori' ? (a.schema ? 'I difensori fuggono nel palazzo: i tuoi corrono in piazza!' : 'I difensori fuggono nel palazzo: prendete la piazza!')
         // gli arcieri ai fianchi vanno in rotta un fianco alla volta
@@ -1065,6 +1482,8 @@ function eventi(): void {
     else if (e.tipo === 'olio') for (let i = 0; i < 16; i++) effects.spawn('fuoco', p.x, p.y - 6, 26, 0, 0.8);
     else if (e.tipo === 'crollo') {
       sporco = true;
+      // il primo tratto di cerchia che cade: il consigliere lo grida anche se i fanti sono già partiti (il nemico in rotta)
+      if (AIUTO && !DIFENDO && e.s && e.s.giro >= 0 && !a.strutture.some(s => s !== e.s && s.giro >= 0 && s.giu)) suoni.grida('breccia');
       if (e.s) cadute.set(e.s, a.t);
       for (let i = 0; i < 70; i++) effects.spawn('polvere', p.x, p.y - 12, 60);
       avviso = e.s?.o.kind === 'porta' ? 'La porta è sfondata: si entra!' : 'Le mura sono cadute: si può entrare dalla breccia!';
@@ -1089,6 +1508,7 @@ function eventi(): void {
 }
 
 const stadi = new WeakMap<Struttura, number>();
+
 let scade = 0, finita = false;
 let monete = 0;
 function tempo(dt: number): void {
@@ -1110,13 +1530,21 @@ function tempo(dt: number): void {
       scade = clock + 6;
     }
   }
-  const fermo = !inCorso || !!a.resa;
+  // la battaglia aspetta l'apertura: finché il consigliere la dice, o un attimo che l'audio parta
+  if (inCorso && attesa < 0) attesa = clock;
+  const apertura = AIUTO && (clock < preparo || (!aperto && a.t === 0 && attesa >= 0 && clock - attesa < ATTESA_APERTURA));
+  const fermo = !inCorso || !!a.resa || apertura;
   if (!fermo && !a.fine) {
     if (FAZ) FAZ.comanda(a);
     else if (DIFENDO) COMANDANTI.nemico(a);
     a.avanza(dt * veloce);
   }
   suoni.passo(a, !fermo);
+  // "Mio signore! Abbiamo visite": appena l'audio va e la voce è caricata, coi primi secondi della vignetta
+  // "Mio signore! Abbiamo visite" (una fazione) o "Signore, abbiamo nemici alla porta!": appena l'audio va e la voce è caricata
+  if (annuncio && (suoni.annuncia(annuncio) || clock > 5 || a.t > 0)) annuncio = null;
+  muoviArrivo(dt);
+  muoviMessaggero(dt);
   eventi();
   effects.update(dt);
   muoviSchegge(!fermo || a.fine ? dt * veloce : 0);
@@ -1157,7 +1585,7 @@ if (auto) {
   }
   inCorso = false;
   Object.assign(window, { prova: { a, cam, tempo, comanda: () => COMANDANTI[auto](a), via: () => (inCorso = true) } });
-} else vignetta();
+} else avvio();
 if (cfg.subito) comando('via');
 requestAnimationFrame(ciclo);
 }

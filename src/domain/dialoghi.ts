@@ -8,7 +8,7 @@
  * cambia i morti, con la peste in un borgo il rischio che arrivi in città l'anno dopo; l'ultimo anno il rischio non c'è
  * più, e resta la riconoscenza del borgo. La sorte non usa i numeri del motore.
  */
-import { abitantiBorgo, BORGHI, haLazzaretto, mix, mortiPeste, pesteOra, rischioPeste } from './borghi';
+import { abitantiDi, BORGHI, haLazzaretto, mix, mortiPeste, pesteOra, rischioPeste } from './borghi';
 import { INT } from './economy';
 import { umoreOf } from './gabelle';
 import { Mulberry32 } from './rng';
@@ -137,7 +137,7 @@ export function rispondiPeste(p: Player, sc: Scalars, q: number, id: SceltaPeste
         e.scudi = INT((Math.max(0, p.servi) * mortiPeste(p)) / 100) * d.eredita.morto;
         umore(-d.eredita.umore);
       } else {
-        e.scudi = abitantiBorgo(i, q) * d.eredita.abitante;
+        e.scudi = abitantiDi(borgo, i, q) * d.eredita.abitante;
         e.offeso = borgo.nome;
         borgo.grazie = 0;
         borgo.rifiuti = [...borgo.rifiuti, q];
@@ -150,7 +150,7 @@ export function rispondiPeste(p: Player, sc: Scalars, q: number, id: SceltaPeste
   p.servi -= e.servi;
   const c = e.contagio, r = p.rispostePeste;
   if (c.rischio) x.rischio = c.rischio[1];
-  if (c.grazie) borgo.grazie = Math.min(abitantiBorgo(i, q) * BORGHI.tetto, borgo.grazie + abitantiBorgo(i, q) * d.grazie);
+  if (c.grazie) borgo.grazie = Math.min(abitantiDi(borgo, i, q) * BORGHI.tetto, borgo.grazie + abitantiDi(borgo, i, q) * d.grazie);
   p.rispostePeste = { dal: x.dal!, q, scelte: [...(r?.dal === x.dal ? r!.scelte : []), id], morti: c.morti ? c.morti[1] - c.morti[0] : 0 };
   return e;
 }

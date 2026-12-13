@@ -4,7 +4,7 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { assaltaCovo, BORGHI, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
+import { allineaPrezzi, assaltaCovo, BORGHI, chiedonoUomini, crescitaBorghi, disoccupati, mandaUomini, tornanoUomini, vassallaggioBorghi, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, compraDalBorgo, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, granoMaggiorato, INT, type RateKind, RENDITA, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -13,21 +13,21 @@ import { annataOf, initAnnate, setAnnata } from './annate';
 import { granaryCapacity, SETTLER_MEDIA_PRICE, settlersFor, storeGrain } from './gabelle';
 import {
   CIAMBELLANO_THEFT_CHANCE, DECIMA, expireEffetti, fattiHarvestFactor, fattiRandom, fattoOptionOk, fattoOptions, hasEffetto, initFatti, pickFatto,
-  INCENDIO_BOT, INCENDIO_FOCOLAI, incendioRidotto, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
+  INCENDIO_BOT, INCENDIO_FOCOLAI, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
 import type { ExpansionRules, MacinaRule } from './expansion';
 import { ABILITA, ABILITA_BOT, abilitaDi, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
-  resolveFaction, winChance, type Combattuta, type Defense, type FactionOption,
+  resolveFaction, gabboScoperto, riscattoMagro, winChance, DONI, donatore, type Combattuta, type FactionId, type Defense, type FactionOption,
   UNGARI_GRANO_MIN, UNGARI_TENTATIVI,
 } from './fazioni';
 import { dialogoPeste, rispondiPeste, type EsitoPeste, type OpzionePeste, type SceltaPeste } from './dialoghi';
 import { Mulberry32 } from './rng';
 import { canInvestTimes, invest, roomFor, type InvestmentKind } from './investments';
 import { bottino, cartaInMano, COMPLICE_CHANCE, IMPRESA_SUCCESSO, impresaOfEvent, multa, scadenza, silenzioDal } from './imprese';
-import { calculateVassalTribute, DEBITO_ARRESTO, FEUDI, endOfPlayerYear, palazzoServi, rankOf, victoryRule, wealthIndex } from './rank';
+import { calculateVassalTribute, DEBITO_ARRESTO, FEUDI, endOfPlayerYear, palazzoServi, rankOf, TRIBUTE_PER_RANK, victoryRule, wealthIndex } from './rank';
 import {
   accettaNozze, annoFamiglia, casusBelli, celebra, doteCasata, doteForestiera, ETA_MAGGIORE, etaP, nozzeBlock, nozzeDi, parenti, personaOf, REGGENZA_QUOTA, ripudia, ripudiabili, signoreP, type Sposo,
 } from './famiglia';
@@ -785,7 +785,64 @@ export class Game {
         return;
       }
     }
+    // le cavallette con la città: chi gioca scaccia gli sciami con un clic; i bot tutti una volta su tre, o nessuno
+    if (id === 'cavallette' && st.options.citta) {
+      if (!p.bot) {
+        st.phase = { kind: 'fatto', id, awaitingChoice: true, sciami: true };
+        return;
+      }
+      return this.cavalletteRidotte(((st.q * 7 + st.current * 13 + 5) % INCENDIO_BOT) === 0 ? CAVALLETTE_SCIAMI : 0);
+    }
+    // il ciambellano con la città: fugge col denaro; chi gioca lo insegue, un bot lo prende una volta su tre
+    if (id === 'ciambellano' && st.options.citta) {
+      const furto = Math.min(this.luckCap(), theftAmount(p, fattiRandom(f)));
+      if (!p.bot) {
+        st.phase = { kind: 'fatto', id, awaitingChoice: true, caccia: true, furto };
+        return;
+      }
+      st.phase = { kind: 'fatto', id, awaitingChoice: true, caccia: true, furto };
+      return this.inseguiCiambellanoFatto(((st.q * 7 + st.current * 13 + 6) % CIAMBELLANO_FATTO_BOT) === 0);
+    }
     this.apriFatto(id);
+  }
+
+  /**
+   * Le cavallette nella città, finito il tempo (o scacciati tutti): ogni sciame scacciato toglie la sua parte del danno, ne
+   * resta almeno INCENDIO_MIN; con nessuno, le cavallette di sempre.
+   */
+  scacciaCavallette(presi: number): void {
+    const ph = this.state.phase;
+    if (ph.kind !== 'fatto' || !ph.sciami || !ph.awaitingChoice) throw new Error('nessuno sciame da scacciare');
+    this.cavalletteRidotte(presi);
+  }
+
+  private cavalletteRidotte(presi: number): void {
+    const st = this.state, f = st.fatti!, n = Math.max(0, Math.min(CAVALLETTE_SCIAMI, Math.floor(presi)));
+    const outcome = resolveFatto(this.player, st.scalars, 'cavallette', undefined, st.q, () => fattiRandom(f), this.luckCap(), n ? dannoCavallette(n) : 1);
+    if (st.options.citta) outcome.presi = n;
+    this.record({ t: 'fatto', o: outcome });
+    this.log(`fatto del reame: cavallette (${n} sciami scacciati)`);
+    st.phase = { kind: 'fatto', id: 'cavallette', awaitingChoice: false, outcome };
+  }
+
+  /**
+   * Il ciambellano in fuga nella città: preso, il denaro torna e resta la scelta (processarlo o tenerlo d'occhio); fuggito, il
+   * furto è perduto e lui non torna più (nessuna scelta, nessun ciambellano infedele a palazzo).
+   */
+  inseguiCiambellanoFatto(preso: boolean): void {
+    const st = this.state, ph = st.phase, p = this.player;
+    if (ph.kind !== 'fatto' || !ph.caccia || !ph.awaitingChoice) throw new Error('nessun ciambellano in fuga');
+    if (preso) {
+      st.phase = { kind: 'fatto', id: 'ciambellano', awaitingChoice: true, preso: true };
+      return;
+    }
+    const furto = ph.furto ?? 0;
+    p.scudi -= furto;
+    p.effetti = (p.effetti ?? []).filter(e => e.kind !== 'ciambellano');
+    const outcome: FattoOutcome = { id: 'ciambellano', scudi: -furto, servi: 0, grano: 0, furto, preso: false };
+    this.record({ t: 'fatto', o: outcome });
+    this.log('fatto del reame: ciambellano (fuggito)');
+    st.phase = { kind: 'fatto', id: 'ciambellano', awaitingChoice: false, outcome };
   }
 
   /** Il fatto dell'anno: la scelta in attesa, o l'effetto subito. */
@@ -826,7 +883,7 @@ export class Game {
   /** Scelte del fatto in attesa. */
   fattoChoices(): { id: string; ok: boolean }[] {
     const ph = this.state.phase;
-    if (ph.kind !== 'fatto' || !ph.awaitingChoice || ph.fiamme) return [];
+    if (ph.kind !== 'fatto' || !ph.awaitingChoice || ph.fiamme || ph.sciami || ph.caccia) return [];
     return fattoOptions(this.player, ph.id).map(id => ({ id, ok: fattoOptionOk(this.player, ph.id, id) }));
   }
 
@@ -837,11 +894,14 @@ export class Game {
     if (!c) return { ok: false, reason: 'scelta non prevista' };
     if (!c.ok) return { ok: false, reason: 'scelta non possibile ora' };
     const f = this.state.fatti!;
-    const outcome = resolveFatto(this.player, this.state.scalars, ph.id, option, this.state.q, () => fattiRandom(f), this.luckCap());
+    // il ciambellano preso nella città: il furto è tornato al tesoro (nessun furto), resta la scelta
+    const outcome = resolveFatto(this.player, this.state.scalars, ph.id, option, this.state.q, () => fattiRandom(f), ph.preso ? 0 : this.luckCap());
     if (ph.da) outcome.da = ph.da;
+    if (ph.preso) outcome.preso = true;
     this.record({ t: 'fatto', o: outcome });
     this.log(`fatto del reame: ${ph.id} (${option})`);
-    this.state.phase = { ...ph, awaitingChoice: false, outcome };
+    const { preso: _preso, ...resto } = ph;
+    this.state.phase = { ...resto, awaitingChoice: false, outcome };
     return { ok: true };
   }
 
@@ -849,6 +909,8 @@ export class Game {
   continueAfterFatto(): void {
     const ph = this.state.phase;
     if (ph.kind !== 'fatto' || ph.awaitingChoice) throw new Error('fatto non concluso');
+    // il fatto può avere cambiato il prezzo del grano in città: i borghi lo seguono
+    if (this.state.scalars.borghi) allineaPrezzi(this.state.scalars.borghi, this.state.scalars);
     this.state.phase = { kind: 'commercio' };
   }
 
@@ -911,6 +973,7 @@ export class Game {
     const st = this.state, p = this.player, sc = st.scalars;
     delete sc.borghiInizio;
     delete sc.mercatiPeste;
+    delete sc.uominiTornati;
     delete p.cantieri;
     if (!st.options.borghi || p.caduto !== undefined) {
       delete sc.borghi;
@@ -927,6 +990,7 @@ export class Game {
     sc.domanda += fame;
     if (sc.domandaAnno !== undefined) sc.domandaAnno += fame;
     const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
+    allineaPrezzi(rr, sc);
     sc.borghi = rr;
     const ini = inizioBorghi(p, rr, st.q, delFeudo, sc);
     if (ini.resi.length || ini.aiuti.length || ini.furti) {
@@ -965,6 +1029,21 @@ export class Game {
     if (e.redento) this.rules?.onCovo?.(this, b.nome, 0, true);
     this.log(`${scelta} ${qty} grano a ${b.nome}: ${e.gente} servi`);
     this.record({ t: 'borgo', nome: b.nome, scelta, qty, scudi: Math.round(e.scudi), gente: e.gente });
+    this.sync();
+    return e;
+  }
+
+  /** Compra grano dall'eccedenza del borgo i, se è in buoni rapporti. */
+  compraBorgo(i: number, qty: number): ActionResult & { scudi?: number } {
+    this.expect('commercio');
+    const p = this.player, sc = this.state.scalars, b = p.borghi?.[i], r = sc.borghi?.[i];
+    if (!b || !r) return { ok: false, reason: 'non c\'è un borgo così' };
+    const e = compraDalBorgo(p, b, r, qty);
+    if (!e.ok) return e;
+    // come il grano comprato al mercato: si rivende senza la rendita maggiorata
+    if (sc.comprato !== undefined) sc.comprato += qty;
+    this.log(`compra ${qty} grano a ${b.nome}`);
+    this.record({ t: 'borgo', nome: b.nome, scelta: 'compra', qty, scudi: e.scudi ?? 0, gente: 0 });
     this.sync();
     return e;
   }
@@ -1094,6 +1173,7 @@ export class Game {
       const ev = EVENTS.find(e => e.id === PESTE)!;
       return this.eventoFisso({ ...ev, effect: { kind: 'serviPercent', percent: mortiPeste(this.player) } });
     }
+    if (this.ritornoGabbati()) return;
     if (this.visitaChiamata()) return;
     if (this.cignoNero()) return;
     this.estraiEvento();
@@ -1199,13 +1279,39 @@ export class Game {
   /** Un imprevisto senza scelta: l'effetto è immediato. */
   private eventoFisso(ev: RandomEvent, fattore = 1): void {
     const outcome = applyFixedEvent(this.player, ev, fattore);
+    const dono = ev.id === DONI ? this.donoDi() : undefined;
+    if (dono) outcome.dono = dono;
     if (ev.id === PESTE && haLazzaretto(this.player)) outcome.lazzaretto = true;
     if (ev.id === RIOT_EVENT) this.pericolo(this.state.current, 'rivolta', RISCHIO_RIVOLTA);
     this.rules?.onEvent?.(this, ev.id, outcome);
     this.tame(outcome);
     this.log(`evento: ${ev.title}`);
-    this.record({ t: 'event', id: ev.id, scudi: outcome.scudi, servi: outcome.servi, ...(outcome.grano ? { grano: outcome.grano } : {}), ...(outcome.mercati ? { mercati: outcome.mercati } : {}), ...(outcome.opifici ? { opifici: outcome.opifici } : {}) });
+    this.record({ t: 'event', id: ev.id, scudi: outcome.scudi, servi: outcome.servi, ...(outcome.grano ? { grano: outcome.grano } : {}), ...(outcome.mercati ? { mercati: outcome.mercati } : {}), ...(outcome.opifici ? { opifici: outcome.opifici } : {}), ...(dono ? { dono } : {}) });
     this.state.phase = { kind: 'evento', eventId: ev.id, awaitingChoice: false, outcome };
+  }
+
+  /**
+   * Chi porta i doni (imprevisto 2). Nel gioco base il principe saraceno (nessuna fazione). Con Spade e Castelli, le
+   * vocazioni o la Dinastia la fazione amica, se c'è; con Le vie dei mercanti, e per chi non ha amiche, una a sorte.
+   */
+  private donoDi(): FactionId | undefined {
+    const s = this.state;
+    if (!s.expansion && !s.options.dinastia) return undefined;
+    return donatore(this.player, s.q * 7 + s.current * 13 + 4, s.expansion !== 'vie-mercanti');
+  }
+
+  /**
+   * I Saraceni gabbati con un riscatto di sacchi quasi vuoti tornano di sicuro, al posto dell'imprevisto: nell'anno deciso
+   * (Player.gabbati), o nel primo senza la peste in città. Se intanto sono già venuti da sé, il conto è chiuso (chooseFaction).
+   */
+  private ritornoGabbati(): boolean {
+    const p = this.player;
+    if (!p.patti || p.gabbati === undefined || p.gabbati > this.state.q) return false;
+    const nemici = hordeSize('saraceni', this.state.q, this.rng.next());
+    this.sync();
+    this.log('i Saraceni gabbati sono tornati');
+    this.state.phase = { kind: 'evento', eventId: FACTION_EVENT.saraceni, awaitingChoice: true, faction: 'saraceni', nemici, ritorno: true };
+    return true;
   }
 
   /** Condotte: la fazione chiamata da un signore che ne ha il favore arriva al posto dell'imprevisto. */
@@ -1269,6 +1375,8 @@ export class Game {
     // la leva: si danno gli uomini solo se fra fortino e servi ce ne sono abbastanza, altrimenti è guerra
     if (ph.leva) return LEVA_OPTIONS.map(id => ({ id, ok: id !== 'concedere' || this.levaSoldati() + Math.max(0, this.player.servi) >= LEVA_SOLDATI }));
     if (ph.cigno || ph.chiamata) return CIGNO_OPTIONS.map(id => ({ id, ok: true }));
+    // il riscatto di sacchi quasi vuoti è stato scoperto: è guerra
+    if (ph.scoperti) return [{ id: 'difendere', ok: true }];
     return FACTION_OPTIONS[ph.faction].map(id => ({ id, ok: optionAvailable(this.player, id) }));
   }
 
@@ -1284,13 +1392,22 @@ export class Game {
     const opt = this.factionOptions().find(o => o.id === option);
     if (!opt) return { ok: false, reason: 'scelta non prevista per questa fazione' };
     if (!opt.ok) return { ok: false, reason: 'scelta non possibile ora' };
+    // il riscatto con troppo poco grano: se aprono i sacchi attaccano, e la scelta torna al signore con la sola difesa
+    if (option === 'riscatto' && riscattoMagro(this.player) && gabboScoperto(this.player, this.state.q)) {
+      this.log(`fazione ${ph.faction}: riscatto scoperto, attaccano`);
+      this.state.phase = { ...ph, scoperti: true };
+      return { ok: true };
+    }
     const difesa = this.factionDefense().total, nemici = ph.nemici ?? hordeSize(ph.faction, this.state.q, 0.5);
     // la resa pesa scudi e grano al prezzo dell'anno
     if (combattuta?.resa) combattuta = { ...combattuta, prezzo: this.state.scalars.prezzoBase ?? this.state.scalars.prezzo };
+    // tornati: il vecchio conto è chiuso (un nuovo inganno ne apre un altro)
+    if (ph.faction === 'saraceni') delete this.player.gabbati;
     const outcome = resolveFaction(this.player, ph.faction, option, this.rng, this.state.q, winChance(difesa, nemici), !!ph.cigno, !!ph.chiamata, combattuta);
     if (outcome.win !== undefined && this.levaSoldati() > 0) this.rules?.combatteSoldati?.(this, Math.min(this.levaSoldati(), combattuta?.soldati ?? 0), outcome.win);
     if (combattuta?.soldati && outcome.win !== undefined) this.rules?.perdeSoldati?.(this, Math.min(this.levaSoldati(), combattuta.soldati));
     if (ph.chiamata) outcome.chiamata = { ...ph.chiamata, nome: this.state.players[ph.chiamata.da]?.name ?? '' };
+    if (ph.scoperti) outcome.gabbo = 'scoperto';
     if (option === 'concedere') {
       // partono i soldati del fortino; quelli che mancano si arruolano a forza fra i servi, e il popolo s'infuria
       const dalFortino = Math.min(this.levaSoldati(), LEVA_SOLDATI), servi = LEVA_SOLDATI - dalFortino;
@@ -1318,6 +1435,7 @@ export class Game {
       ...(win === undefined ? {} : { win, nemici: outcome.nemici, difesa: outcome.difesa }), ...(grano ? { grano } : {}), ...(mercati ? { mercati } : {}), ...(opifici ? { opifici } : {}), ...(palazzo ? { palazzo } : {}), ...(ph.cigno ? { cigno: true } : {}), ...(ph.leva ? { leva: outcome.leva ?? 0 } : {}),
       ...(ph.chiamata ? { chiamata: ph.chiamata.da, giogo: ph.chiamata.giogo } : {}),
       ...(outcome.resa ? { resa: outcome.resa } : {}),
+      ...(outcome.gabbo ? { gabbo: outcome.gabbo } : {}),
     });
     this.state.phase = { ...ph, awaitingChoice: false, outcome };
     return { ok: true };
@@ -1382,6 +1500,7 @@ export class Game {
     if (ph.kind !== 'rendite') throw new Error('non in fase rendite');
     const tribute = this.state.options.vassalTributeCredited ? this.player.vassalli : 0;
     collectRendite(this.player, ph.preview, this.state.options);
+    delete this.player.vassalliBorghi;
     this.record({ t: 'income', amount: ph.preview.totale, tribute });
     // Dinastia: il consiglio di reggenza di un erede bambino trattiene parte della rendita
     const din = this.state.dinastia;
@@ -1470,6 +1589,10 @@ export class Game {
 
   continueFromRealm(): void {
     this.expect('reame');
+    // è passato un anno: gli uomini mandati ai borghi tornano in città
+    const p = this.player, tornati = tornanoUomini(p, this.state.q);
+    if (tornati.length) this.state.scalars.uominiTornati = tornati;
+    for (const u of tornati) this.record({ t: 'uomini', nome: p.borghi?.[u.borgo]?.nome ?? '', n: u.n, ...(u.morti ? { morti: u.morti } : {}) });
     this.enterInvestments();
   }
 
@@ -1524,6 +1647,28 @@ export class Game {
     return { ok: true };
   }
 
+  /** Gli uomini che il borgo i chiede per un anno, e quanti se ne possono mandare adesso (null: non ne chiede). `no`: perché non si può. */
+  uominiPerBorgo(i: number): { chiesti: number; resta: number; paga: number; max: number; no?: string } | null {
+    const r = this.state.scalars.borghi?.[i], c = r ? chiedonoUomini(this.player, i, r, this.state.q) : null;
+    if (!c) return null;
+    const no = (this.rules?.arruolati?.(this) ?? 0) > 0 ? 'avete già arruolato soldati: chi voleva partire è al fortino' : disoccupati(this.player) <= 0 ? 'non avete servi senza lavoro' : undefined;
+    return { ...c, max: no ? 0 : Math.min(c.resta, disoccupati(this.player)), ...(no && c.resta ? { no } : {}) };
+  }
+
+  /** Manda `n` servi senza lavoro al borgo i per un anno (nei dispendimenti, prima di arruolare soldati). */
+  mandaUomini(i: number, n: number): ActionResult & { scudi?: number } {
+    this.expect('investimenti');
+    const r = this.state.scalars.borghi?.[i], c = this.uominiPerBorgo(i);
+    if (!r || !c) return { ok: false, reason: 'quest\'anno il borgo non chiede uomini' };
+    if (c.no) return { ok: false, reason: c.no };
+    const e = mandaUomini(this.player, i, r, n, this.state.q);
+    if (!e.ok) return e;
+    const nome = this.player.borghi![i].nome;
+    this.log(`manda ${n} uomini a ${nome}: ${e.scudi} scudi`);
+    this.record({ t: 'uomini', nome, n, scudi: e.scudi });
+    return e;
+  }
+
   /** Saldo dei cittadini (opzione `migrazioni`): le voci per il signore di turno, del gioco base e dell'espansione. */
   vociMigrazione(): VoceMigrazione[] {
     const borghi = this.state.scalars.borghi ? voceBorghi(this.player, this.state.scalars.borghi) : null;
@@ -1574,6 +1719,7 @@ export class Game {
       this.record({ t: 'migrazioni', saldo, voci: this.vociMigrazione().filter(v => v.punti !== 0).map(v => v.voce) });
     }
     const kin =st.dinastia?.persone ? (a: number, b: number) => parenti(st.dinastia!, a, b) : undefined;
+    delete p.vassalliBorghi;
     const end = endOfPlayerYear(st.players, st.current, st.scalars, this.rules?.usuryScale?.(this) ?? 1, !!st.options.pignoramenti, victoryRule(st.options), kin);
     // Dinastia: il trono non chiude la partita; chi ne ha le condizioni, a trono vacante, è candidato all'elezione di fine anno
     const din = st.dinastia;
@@ -1584,6 +1730,16 @@ export class Game {
         end.tribute = calculateVassalTribute(st.players, st.current, kin);
         candidaAlTrono(din, st.current);
       }
+    }
+    // i borghi: il vassallaggio secondo il rango nuovo (si incassa con le rendite dell'anno prossimo, come quello dei signori), poi crescono o calano
+    if (st.scalars.borghi) {
+      const tributo = vassallaggioBorghi(p, st.q, rankOf(p), TRIBUTE_PER_RANK).reduce((a, x) => a + x.scudi, 0);
+      if (tributo) {
+        p.vassalli += tributo;
+        p.vassalliBorghi = tributo;
+        this.record({ t: 'borghi', tributo });
+      }
+      crescitaBorghi(p, st.scalars.borghi, st.q);
     }
     // con più signori chi supera la soglia attende la fine dell'anno: se sono più d'uno, vince il più ricco
     const wait = end.won && st.options.tieBreakWealth && st.players.length > 1;

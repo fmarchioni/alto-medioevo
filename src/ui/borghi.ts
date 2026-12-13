@@ -1,14 +1,14 @@
 /**
  * I borghi vicini nella Delibera (src/domain/borghi.ts): una carta accanto a comprare, vendere e nutrire, e il suo
- * pannello, dove a ogni borgo che chiede grano si vende, si dona o si presta.
+ * pannello, dove a ogni borgo che chiede grano si vende, si dona o si presta, e da chi ne ha in più si compra.
  */
 import { ANNATA_LABEL } from '../domain/annate';
-import { animoBorgo, borgoMalato, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
+import { animoBorgo, disoccupati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import type { Game } from '../domain/turn';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
 import { scenaFigure } from './investiture';
-import type { Notice } from './notice';
+import { scroll, type Notice } from './notice';
 import { stemmaBorgo } from './stemmi-borghi';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -33,6 +33,9 @@ function richieste(g: Game): { chiedono: number; fame: number } {
   const fame = stati.filter(s => s === 'fame').length;
   return { chiedono: fame + stati.filter(s => s === 'chiede').length, fame };
 }
+
+/** Borghi che quest'anno vendono grano al signore. */
+const venditori = (g: Game) => (g.state.scalars.borghi ?? []).filter((r, i) => { const b = g.player.borghi?.[i]; return !!b && !!r.eccedenza && buoniRapporti(b, r); }).length;
 
 /** Dove c'è la peste quest'anno: "in città e a Rivalta" (vuoto: da nessuna parte). */
 function dovePeste(g: Game): string {
@@ -81,8 +84,9 @@ export function borghiCard(g: Game): string {
   const { chiedono: k, fame: carestia } = richieste(g);
   const peste = dovePeste(g);
   const sub = peste ? `<span class="warn">peste ${peste}${pesteCitta(g.player, g.state.q) ? ': porte chiuse' : ''}</span>` : k ? `${k === 1 ? 'un borgo chiede' : `${k} borghi chiedono`} grano${carestia ? ' · c\'è chi muore di fame' : ''}` : 'nessuno chiede grano';
+  const v = venditori(g), vende = v ? `<br>${v === 1 ? 'un borgo amico vende' : `${v} borghi amici vendono`} grano` : '';
   const rubato = (g.state.scalars.borghiInizio?.furti ?? []).reduce((a, x) => a + x.qty, 0);
-  return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">I borghi vicini</span><span class="card-sub">${sub}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
+  return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">I borghi vicini</span><span class="card-sub">${sub}${vende}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
 }
 
 const ANIMO: Record<ReturnType<typeof animoBorgo>, string> = {
@@ -133,6 +137,40 @@ export function covoNotice(nome: string, esito: EsitoCovo, servi: number, soldat
   return { title, body: scenaFigure({ art: esito === 'vittoria' ? 'esito-vittoria' : 'briganti', caption: title }, `${testo} ${caduti}`), html: true, musica: esito === 'sconfitta' ? 'scongiuro' : 'festa' };
 }
 
+/** Quante anime ha guadagnato o perso il borgo alla fine dell'anno scorso. */
+const variazione = (v: number | undefined) => (v ? ` <span class="${v > 0 ? 'cresce' : 'cala'}">${v > 0 ? '+' : '−'}${n(Math.abs(v))}</span>` : '');
+
+/** I borghi nei dispendimenti: chi chiede uomini per un anno, e chi è tornato (vuota senza l'opzione). */
+export function uominiCard(g: Game): string {
+  const p = g.player, q = g.state.q, bb = p.borghi ?? [], rr = g.state.scalars.borghi;
+  if (!rr || !bb.length) return '';
+  const liberi = disoccupati(p), soldati = !!g.rules?.arruolati;
+  const tornati = (g.state.scalars.uominiTornati ?? []).map(u => `<div class="build-owned">tornati <b>${n(u.n)}</b> uomini da ${bb[u.borgo].nome}${u.morti ? ` · <span class="warn">${n(u.morti)} morti di peste</span>` : ''}</div>`).join('');
+  const righe = bb.map((b, i) => {
+    const c = g.uominiPerBorgo(i);
+    if (!c) return '';
+    const via = c.chiesti - c.resta;
+    const azione = c.resta <= 0 ? 'ha avuto tutti gli uomini che chiedeva'
+      : `<div class="borgo-dai"><input type="number" name="uomini-${i}" min="0" max="${c.max}" step="1" value="${c.max}" inputmode="numeric" aria-label="uomini per ${b.nome}" ${c.max ? '' : 'disabled'}>
+        <button data-act="uomini" data-i="${i}" ${c.max ? '' : 'disabled'}>Mandate</button>${c.no ? `<small>${c.no}</small>` : ''}</div>`;
+    return `<tr><td><div class="borgo-nome">${stemmaBorgo(b.nome)}<span><b>${b.nome}</b><br><small>${n(rr[i].abitanti)} anime</small></span></div></td>
+      <td><b>${n(c.resta || c.chiesti)}</b> uomini<br><small>${c.paga} scudi a testa${via && c.resta ? `<br>già partiti ${n(via)}` : ''}</small></td><td>${azione}</td></tr>`;
+  }).join('');
+  const chiuse = pesteCitta(p, q);
+  const stato = chiuse ? '<span class="warn">porte chiuse per la peste: nessuno parte</span>'
+    : righe ? `servi senza lavoro: <b>${n(liberi)}</b>${soldati ? ' · <b>si mandano prima di arruolare</b>' : ''}` : 'quest\'anno nessun borgo cerca uomini';
+  const testo = chiuse || !righe ? ''
+    : `Cercano braccia per un anno e pagano subito. Possono partire i servi senza lavoro. Tornano fra un anno; intanto non pagano gabelle e non lavorano nelle vostre botteghe.${soldati ? ' Si mandano prima di arruolare: ogni uomo che parte è un volontario in meno per il vostro esercito.' : ''}`;
+  return `<div class="build-card uomini-card"><div class="build-body">
+      <div class="build-head"><span class="build-title">Borghi vicini</span></div>
+      ${tornati}<div class="build-owned">${stato}</div>${testo ? `<p class="build-effect">${testo}</p>` : ''}
+      ${righe ? `<table class="ext-table borghi"><tbody>${righe}</tbody></table>` : ''}
+    </div></div>`;
+}
+
+/** Che cosa dice il capomastro quando gli uomini partono. */
+export const uominiReaction = (nome: string, k: number, scudi: number) => `${k === 1 ? 'Un uomo parte' : `${n(k)} uomini partono`} per ${nome}: torneranno fra un anno, e il borgo ha già pagato ${n(scudi)} scudi.`;
+
 /** Il pannello dei borghi. */
 export function renderBorghi(g: Game, say: string): string {
   const p = g.player, sc = g.state.scalars, rr = sc.borghi ?? [], bb = p.borghi ?? [];
@@ -143,10 +181,17 @@ export function renderBorghi(g: Game, say: string): string {
     if (!r) return '';
     const chi = animoBorgo(b, r.abitanti), animo = ANIMO[chi];
     const fame = statoBorgo(r) === 'fame', malato = borgoMalato(p, i, g.state.q);
-    const testa = `<td><div class="borgo-nome${b.covo === undefined ? '' : ' covo'}">${stemmaBorgo(b.nome)}<span><b>${b.nome}</b><br><small>${n(r.abitanti)} anime</small></span></div></td>
-      <td>${malato ? '<b class="fame">c\'è la peste</b>' : fame ? '<b class="fame">muore di fame</b>' : ANNATA_LABEL[r.annata]}<br><small>${animo}</small>${mercanti(g, chi)}</td>`;
+    const eccedenza = r.eccedenza ? `<br><span class="eccedenza">eccedenza: ${n(r.eccedenza)}</span>` : '';
+    const testa = `<td><div class="borgo-nome${b.covo === undefined ? '' : ' covo'}">${stemmaBorgo(b.nome)}<span><b>${b.nome}</b>${eccedenza}<br><small>${n(r.abitanti)} anime${variazione(b.variazione)}</small></span></div></td>
+      <td>${malato ? '<b class="fame">c\'è la peste</b>' : fame ? '<b class="fame">muore di fame</b>' : ANNATA_LABEL[r.annata]}<br><small>${chi === 'freddo' && r.aiuto ? 'vi ha mandato aiuto' : animo}</small>${mercanti(g, chi)}</td>`;
     const deve = b.prestito ? `<br><small>vi deve ${n(b.prestito.qty)}</small>` : '';
     const resta = Math.max(0, r.misure - r.dato), max = Math.min(resta, Math.floor(p.grano));
+    if (r.eccedenza !== undefined) {
+      const amico = buoniRapporti(b, r), quanto = compraMax(p, b, r);
+      const perche = !r.eccedenza ? 'ha venduto tutto' : !amico ? 'vende solo a chi è in buoni rapporti' : quanto ? '' : 'tesoro e credito insufficienti';
+      return `<tr>${testa}<td>non chiede grano${deve}</td>
+      <td><div class="borgo-dai"><button data-act="borgoCompra" data-i="${i}" title="${r.prezzo} scudi ogni mille misure" ${perche ? 'disabled' : ''}>Compra a ${r.prezzo}</button>${perche ? `<small>${perche}</small>` : ''}</div></td></tr>`;
+    }
     if (resta <= 0) return `<tr${malato ? ' class="fame"' : ''}>${testa}<td>${r.misure ? `avuto ${n(r.dato)}` : malato || chiuse ? 'porte chiuse' : 'non chiede grano'}${deve}</td><td></td></tr>`;
     return `<tr${fame ? ' class="fame"' : ''}>${testa}<td><b>${n(resta)}</b>${r.dato ? `<br><small>già date ${n(r.dato)}</small>` : ''}${deve}</td>
       <td><div class="borgo-dai"><input type="number" name="borgo-${i}" min="0" max="${max}" step="1" value="${max}" inputmode="numeric" aria-label="misure per ${b.nome}" ${max ? '' : 'disabled'}>
@@ -156,11 +201,40 @@ export function renderBorghi(g: Game, say: string): string {
   }).join('');
   const carta = cartaBorghi(p.feudo, bb.flatMap((b, i) => (rr[i] ? [{ nome: b.nome, stato: borgoMalato(p, i, g.state.q) ? 'fame' as const : statoBorgo(rr[i]), covo: b.covo !== undefined }] : [])));
   return `${carta}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
+    <p class="hint borghi-prezzi">Prezzi ogni mille misure. In città il grano si compra a ${sc.prezzo} e si vende a ${sc.prezzoVendita ?? sc.prezzo}: nei borghi costa al più il ${Math.round(BORGHI.scarto * 100)}% in più o in meno.</p>
     <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     <div class="borghi-piede"><p class="hint">Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando
       (e poi torna il ${Math.round(BORGHI.interesse * 100)}% in più); ma un borgo non manda più di ${Math.round(BORGHI.genteMax.dona * 100)} anime su cento l'anno, e meno se vendete o prestate.${BORGHI.macina ? ' È grano che paga la macina.' : ''} Chi vi è riconoscente vi sfama nelle carestie${usaEspansione(g.state, VIE_ID) ? ' e i suoi mercanti pagano di più' : ''}; chi muore di fame e per ${BORGHI.rifiuti} volte
-      in ${BORGHI.finestra} anni non ha niente diventa un covo di briganti.</p>
+      in ${BORGHI.finestra} anni non ha niente diventa un covo di briganti. Nelle annate medie e abbondanti un borgo ha grano in più, e lo vende a chi gli è amico.
+      Un borgo cresce nelle annate abbondanti, poco in quelle medie, e perde gente con la peste e con la fame: chi lo sfama lo fa crescere. Da conte in su i borghi vi pagano il vassallaggio.</p>
     <button data-act="tradeBack" class="ghost">Torna indietro</button></div>`;
+}
+
+/** L'anteprima dell'acquisto, aggiornata mentre si sposta il cursore. */
+export function anteprimaCompra(g: Game, i: number, qty: number): string {
+  const p = g.player, sc = g.state.scalars, costo = (qty * sc.borghi![i].prezzo) / 1000;
+  const grano = p.grano + qty, marcisce = sc.capienza === undefined ? 0 : grano - sc.domanda - sc.capienza;
+  return `Costo <b>${n(Math.ceil(costo))}</b> scudi · tesoro <b>${n(p.scudi - costo)}</b> · granaio <b>${n(grano)}</b>${marcisce > 0 ? ` · <span class="warn">a fine anno marciranno <b>${n(marcisce)}</b> misure (capienza ${n(sc.capienza!)})</span>` : ''}`;
+}
+
+/** Misure che si possono comprare dal borgo i, con il tesoro e il credito di adesso. */
+export function massimoCompra(g: Game, i: number): number {
+  const b = g.player.borghi?.[i], r = g.state.scalars.borghi?.[i];
+  return b && r ? compraMax(g.player, b, r) : 0;
+}
+
+/** La finestra che chiede quanto grano comprare dall'eccedenza di un borgo. */
+export function renderCompraBorgo(g: Game, x: { i: number; qty: number }): string {
+  const b = g.player.borghi?.[x.i], r = g.state.scalars.borghi?.[x.i];
+  if (!b || !r) return '';
+  const max = massimoCompra(g, x.i), qty = Math.min(x.qty, max);
+  return scroll(`Comprate grano a ${b.nome}`, `<p>${b.nome} ha <b>${n(r.eccedenza ?? 0)}</b> misure in più, e ve le vende a <b>${r.prezzo}</b> scudi ogni mille (in città ${g.state.scalars.prezzo}). Quante ne comprate?</p>
+    <div class="qty-row">
+      <input type="range" name="compra-borgo-range" min="0" max="${max}" step="1" value="${qty}" aria-label="quantità">
+      <input type="number" name="compra-borgo" min="0" max="${max}" step="1" value="${qty}" inputmode="numeric" aria-label="quantità esatta">
+    </div>
+    <p class="preview" id="compra-borgo-preview">${anteprimaCompra(g, x.i, qty)}</p>`,
+  '<button data-act="borgoCompraNo">Annulla</button><button data-act="borgoCompraSi" class="primary">Compra</button>', 'notice-compra', true);
 }
 
 /** Chiuso il mercato: i borghi che quest'anno sono diventati covi di briganti. */
@@ -169,8 +243,9 @@ export function coviNuovi(g: Game): string {
 }
 
 /** Che cosa dice il consigliere dopo aver dato grano a un borgo. */
-export function borgoReaction(nome: string, scelta: SceltaBorgo, qty: number, scudi: number, gente: number, redento = false): string {
+export function borgoReaction(nome: string, scelta: SceltaBorgo | 'compra', qty: number, scudi: number, gente: number, redento = false): string {
   const g = `${gente ? `, e ${n(gente)} dei loro vengono a servirvi` : ''}${redento ? '. I briganti depongono le armi: il borgo torna onesto' : ''}`;
+  if (scelta === 'compra') return `I carri di ${nome} portano ${n(qty)} misure nei vostri granai, per ${n(scudi)} scudi.`;
   if (scelta === 'vendi') return `${nome} ha pagato ${n(scudi)} scudi per ${n(qty)} misure${g}.`;
   if (scelta === 'dona') return `${nome} benedice il vostro nome per ${n(qty)} misure${g}.`;
   return `${nome} vi renderà ${n(Math.round(qty * (1 + BORGHI.interesse)))} misure, quando il raccolto glielo permetterà${g}.`;
@@ -181,9 +256,10 @@ export function borghiQuestion(g: Game): string {
   const { chiedono: k, fame } = richieste(g);
   if (pesteCitta(g.player, g.state.q)) return 'C\'è la peste in città: finché le porte sono chiuse, dai borghi non entra e non esce nessuno.';
   if (!k && pesteOra(g.player, g.state.q)) return `C'è la peste ${dovePeste(g)}: finché dura, con quel borgo non si tratta. Poi chiederà più grano.`;
-  if (!k) return 'Quest\'anno i borghi hanno di che mangiare: nessuno vi chiede grano.';
+  const v = venditori(g), vende = v ? `${v === 1 ? 'Un borgo amico ha' : `${v} borghi amici hanno`} grano in più, e ve lo vende${v === 1 ? '' : 'ranno'} volentieri.` : '';
+  if (!k) return `Quest'anno i borghi hanno di che mangiare: nessuno vi chiede grano.${vende ? ` ${vende}` : ''}`;
   // la peste può passare a un altro borgo: se l'anno prossimo tocca a uno che ha avuto il nostro grano, i carri la portano in città
   const x = pesteOra(g.player, g.state.q), q = g.state.q;
   const attenti = x && !x.casa && x.dal !== undefined && !x.grano && BORGHI.peste.citta[q + 2 - x.dal] ? ` Attenti, però: c'è la peste ${dovePeste(g)}, e se l'anno prossimo passa a un borgo a cui abbiamo mandato grano, i carri la riporteranno in città.` : '';
-  return `${k === 1 ? 'Un borgo vi manda' : `${k} borghi vi mandano`} i loro messi a chiedere grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}. Che cosa rispondiamo?${attenti}`;
+  return `${k === 1 ? 'Un borgo vi manda' : `${k} borghi vi mandano`} i loro messi a chiedere grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}. Che cosa rispondiamo?${vende ? ` ${vende}` : ''}${attenti}`;
 }

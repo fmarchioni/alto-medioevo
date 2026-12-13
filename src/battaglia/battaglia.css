@@ -18,6 +18,8 @@
 .campo-battaglia button small { display: block; font-size: 12px; color: #cdb98d; }
 .campo-battaglia .b-basso button { padding: 3px 8px; }
 .campo-battaglia .b-basso button small { font-size: 10px; }
+.campo-battaglia .b-basso .b-mire { display: flex; gap: 4px; flex-basis: 100%; justify-content: center; }
+.campo-battaglia .b-basso .b-gruppo { align-self: center; padding: 0 2px 0 8px; }
 /* la pulsantiera di chi assale: i reparti in basso, gli ordini del reparto scelto sopra */
 .campo-battaglia .b-basso:has(.b-reparti) { flex-direction: column; align-items: center; flex-wrap: nowrap; gap: 4px; padding: 4px; }
 .campo-battaglia .b-ordini, .campo-battaglia .b-reparti { display: flex; gap: 4px; justify-content: center; }
@@ -65,12 +67,16 @@
 .campo-battaglia .b-fine td { padding: 4px 0; border-bottom: 1px solid #d6c6a4; }
 .campo-battaglia .b-fine td:last-child { text-align: right; }
 .campo-battaglia .b-fine button { margin-right: 8px; }
+.campo-battaglia .b-fine .patti { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.campo-battaglia .b-fine .patti button { margin: 0; padding: 12px 8px; white-space: normal; }
 /* la vignetta della fazione (e dei briganti), a destra del campo già schierato: nel gioco e nelle pagine di prova */
 .campo-battaglia .b-vignetta { position: absolute; top: 60px; right: 12px; width: 440px; max-height: calc(100% - 80px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px; background: linear-gradient(#5a3d26, #3e2919); border: 2px solid #a8801f; }
 .campo-battaglia .b-vignetta[hidden], .campo-battaglia .b-vignetta:not([hidden]) ~ .b-basso, .campo-battaglia:has(.b-vignetta:not([hidden])) .b-avviso { display: none; }
 .campo-battaglia .b-vignetta .testa { display: flex; gap: 12px; align-items: center; }
 .campo-battaglia .b-vignetta h1 { margin: 0; font-size: 22px; font-weight: normal; color: #f5d04e; }
 .campo-battaglia .b-vignetta .testa p { margin: 2px 0 0; }
+.campo-battaglia .b-vignetta .arrivo { margin: 6px 0 0; font-size: 13px; line-height: 1.35; }
+.campo-battaglia .b-vignetta .arrivo.domanda { color: #e3bb4f; margin-bottom: 6px; }
 .campo-battaglia .b-vignetta figure { position: relative; margin: 10px 0; }
 .campo-battaglia .b-vignetta figure img { display: block; width: 100%; max-height: 240px; object-fit: cover; border: 2px solid #a8801f; }
 .campo-battaglia .b-vignetta figcaption { position: absolute; left: 8px; top: 8px; max-width: 70%; padding: 6px 10px; background: #f3ead6; color: #2b2118; border: 2px solid #2b2118; font-size: 13px; }
@@ -79,6 +85,10 @@
 .campo-battaglia .b-vignetta .forze b { color: #f5d04e; font-weight: normal; }
 .campo-battaglia .b-vignetta .scelte { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
 .campo-battaglia .b-vignetta .scelte button { white-space: normal; }
+.campo-battaglia .b-vignetta .scelte button[data-tip]:not(:disabled) { position: relative; }
+/* la spiegazione della scelta, nello stile del gioco, sopra il pulsante quando ci si passa */
+.campo-battaglia .b-vignetta .scelte button[data-tip]:not(:disabled):hover::after { content: attr(data-tip); position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); box-sizing: border-box; z-index: 5; padding: 8px 10px; background: #f3ead6; color: #2b2118; border: 2px solid #2b2118; box-shadow: 0 3px 0 rgba(0,0,0,.45); font-size: 12px; line-height: 1.35; text-align: left; white-space: normal; pointer-events: none; }
+.campo-battaglia .b-vignetta .scelte button[data-tip]:not(:disabled):hover::before { content: ""; position: absolute; left: 50%; bottom: calc(100% + 1px); transform: translateX(-50%); border: 7px solid transparent; border-top-color: #2b2118; border-bottom: 0; z-index: 6; pointer-events: none; }
 .campo-battaglia .b-vignetta .scelte b { font-weight: normal; }
 /* i briganti, senza soldati: quanti servi armare */
 .campo-battaglia .b-vignetta .scelte .servi { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }

@@ -111,6 +111,8 @@ const metti = (n: string, p: Promise<HTMLCanvasElement | HTMLImageElement>) => {
 const SPRITE = `${BATTAGLIA}aoe/`;
 // le unità delle fazioni (cavalieri, i loro fanti, l'ariete) e dei briganti sono solo di chi assale, e servono solo contro di loro
 const DI_FAZIONE = /^(cav-|fante-|ariete|brig-)/;
+/** il tuo re, che riceve in città il messaggero di una fazione (campo.ts): solo di chi difende, e solo contro le fazioni */
+const RE = 're';
 /** la cavalleria delle guerre fra signori (Setup.cavalleria): c'è sempre, da tutte e due le parti; chi difende la ritinge dal rosso */
 const CAVALLERIA = 'cav-cavaliere';
 /** i colori con cui sono tinti gli atlanti caricati, per non ritingerli alla battaglia seguente se non cambiano */
@@ -145,6 +147,9 @@ export function preparaGrafica(t: Tinte): void {
     else if (nome === CAVALLERIA) {
       metti(`${nome}-${az}-att`, tingi(`${SPRITE}${nome}-${az}-att`, COLORE_ASSALTO, ROSSO));
       metti(`${nome}-${az}-dif`, tingi(`${SPRITE}${nome}-${az}-att`, COLORE_FEUDO, ROSSO));
+    }
+    else if (nome === RE) {
+      if (t.fazione) metti(`${nome}-${az}-dif`, tingi(`${SPRITE}${nome}-${az}-dif`, COLORE_FEUDO));
     }
     else if (DI_FAZIONE.test(nome) && !t.fazione) continue;
     else {

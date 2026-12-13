@@ -7,6 +7,7 @@ import { haLazzaretto } from '../domain/borghi';
 import { EVENTS, PESTE } from '../domain/events';
 import { stemmaBorgo } from './stemmi-borghi';
 import type { EventOutcome, Player } from '../domain/types';
+import { FAVORE_AMICO, type FactionId } from '../domain/fazioni';
 import { honorific } from './advisor';
 import { isPainted, pick } from './speaker';
 import { eventIllustration, illustrationUrl } from './citta/assets';
@@ -369,6 +370,25 @@ export function comicText(eventId: number, p: Player, scudi?: number, covo?: str
   return { caption: da + pick(c.captions(honorific(p), n(s))) + peste, sound: pick(c.sound), line: pick(c.lines) };
 }
 
+/**
+ * I doni (imprevisto 2) portati da una fazione, con un'espansione o la Dinastia (fazioni.ts donatore). `art`: il dipinto;
+ * per le fazioni senza un dipinto dei doni, quello della fazione.
+ */
+export const DONI_FAZIONE: Record<FactionId, { titolo: string; chi: string; cosa: string; lines: string[]; art: string }> = {
+  franchi: { titolo: 'Doni dei Franchi', chi: 'Un conte franco', cosa: 'un cavallo da guerra, una spada di Colonia e un forziere', lines: ['Il mio re vi saluta!', 'Da Aquisgrana, per voi!'], art: 'franchi' },
+  ungari: { titolo: 'Doni degli Ungari', chi: 'Un capo ungaro', cosa: 'pellicce, cavalli delle steppe e un sacco di monete', lines: ['Dono di cavalieri!', 'Amici, per ora!'], art: 'ungari' },
+  longobardi: { titolo: 'Doni dei Longobardi', chi: 'Un gastaldo del duca longobardo', cosa: "una coppa d'oro e un forziere", lines: ['Il duca vi onora!', 'Fra vicini, doni!'], art: 'longobardi' },
+  bizantini: { titolo: 'Doni dei Bizantini', chi: 'Un legato di Costantinopoli', cosa: "sete di porpora, un'icona e un forziere", lines: ["Omaggi dall'imperatore!", 'Da Costantinopoli, per voi!'], art: 'bizantini' },
+  saraceni: { titolo: 'Doni saraceni', chi: 'Un principe saraceno', cosa: 'sete, spezie e un forziere colmo', lines: ['Omaggi dal mio signore!', "Doni d'oriente per voi!"], art: 'doni-saraceni' },
+};
+
+/** Il testo dei doni di una fazione; si dice se è la fazione amica del signore. */
+export function donoText(f: FactionId, p: Player, scudi: number): ComicText {
+  const d = DONI_FAZIONE[f], amica = (p.favore?.[f] ?? 0) >= FAVORE_AMICO;
+  const perche = amica ? `: è il segno dell'amicizia che vi siete guadagnato, ${honorific(p)}` : `, ${honorific(p)}`;
+  return { sound: pick(['DLIN DLIN!', 'OHHH!']), line: pick(d.lines), caption: `${d.chi} giunge al palazzo e vi porta in dono ${d.cosa}: <b>${n(scudi)} scudi</b>${perche}.` };
+}
+
 export function outcomeText(o: EventOutcome, p: Player): ComicText {
   const h = honorific(p);
   if (o.choice === 'riscatto') {
@@ -396,8 +416,8 @@ export function effectBadges(o: EventOutcome): string {
   return `<div class="badges">${all || '<span class="badge">nessun effetto</span>'}</div>`;
 }
 
-export function renderEventComic(eventId: number, title: string, t: ComicText): string {
-  const art = isPainted() ? eventIllustration(eventId) : undefined;
+export function renderEventComic(eventId: number, title: string, t: ComicText, dono?: FactionId): string {
+  const art = isPainted() ? (dono ? illustrationUrl(DONI_FAZIONE[dono].art) : eventIllustration(eventId)) : undefined;
   if (art) return illustrated(art, t, title);
   return panel(COMICS[eventId].scene(t.line), t.sound, t.caption, title);
 }

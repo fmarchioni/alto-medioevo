@@ -11,10 +11,13 @@ import type { GiocoBriganti } from '../battaglia/briganti';
 import type { PugnaCombattuta } from '../domain/events';
 import type { AssaltoCombattuto } from '../domain/borghi';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
+import { CAMPI_MAX, CAMPO_BRUCIATO } from '../domain/fazioni';
+import { condizioniGuerra, type CondizioniGuerra } from '../domain/resa';
 import type { Game } from '../domain/turn';
 import type { EsitoScontro, Scontro } from '../domain/types';
 import { SPADE_ID, subExt } from '../domain/vocazioni';
 import { RANGO } from '../domain/ranghi';
+import { musicaGuerra } from './musica';
 import { rangoOf, type SpadeState } from '../expansions/spade-castelli/rules';
 
 /** Il rango medio dei soldati del signore `i` (src/domain/ranghi.ts); senza l'espansione dei soldati, medi. */
@@ -82,6 +85,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
     ruolo: 'difesa', fazione: FAZ,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
     titolo: `${p.name}: l'assalto`,
+    inizio: () => musicaGuerra('difesa', g.state.q),
   });
   const opt = FAZ.scelta ?? vignetta.scelte.find(x => BATTLE_OPTIONS.includes(x.id))!.id;
   if (!BATTLE_OPTIONS.includes(opt)) return { opt };
@@ -158,6 +162,26 @@ export async function battagliaCovo(g: Game, i: number): Promise<AssaltoCombattu
 }
 
 /**
+ * Le condizioni della resa di una guerra: un altro giro di saccheggio, e quel che resta a chi si arrende dopo la battaglia e il
+ * bottino. Dei soldati contano solo i suoi: non i mercenari né gli aiuti degli alleati.
+ */
+function condizioniDi(g: Game, s: Scontro, a: Assalto): CondizioniGuerra {
+  const sc = g.state.scalars, difensori = Math.max(0, Math.round(s.difensori)), morti = caduti(a, difensori);
+  const suoi = Math.max(0, subExt<SpadeState>(g.state, SPADE_ID)?.soldati[s.target] ?? 0);
+  const grano = Math.max(0, s.grano * (1 - Math.min(CAMPI_MAX, a.campiBruciati * CAMPO_BRUCIATO)) - a.preso().grano);
+  return condizioniGuerra(a.altroGiro(), {
+    servi: Math.max(0, s.servi - morti.servi),
+    soldati: Math.floor(suoi * (1 - Math.min(1, morti.soldati / Math.max(1, difensori)))),
+    grano: Math.floor(grano),
+  }, sc.prezzoBase ?? sc.prezzo);
+}
+
+/** La battaglia a tabella (src/battaglia/regista.ts), in prova: accesa, salvo ?motore=vecchio nell'indirizzo. */
+function motoreTabella(): boolean {
+  return typeof location === 'undefined' || new URLSearchParams(location.search).get('motore') !== 'vecchio';
+}
+
+/**
  * Uno scontro di guerra fra signori (Spade e Castelli): chi gioca assale, o difende se ad assalire è il computer.
  * La grafica è quella scelta per la città (?grafica=aoe).
  */
@@ -166,6 +190,7 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
   const ruolo = !att.bot || (s.alleato !== undefined && !ps[s.alleato].bot) ? 'attacco' : 'difesa';
   const extra = { ...cityExtra(g.state, s.target, 'estate'), breccia: false, accampamento: false };
   const difensori = Math.max(0, Math.round(s.difensori));
+  musicaGuerra(ruolo, g.state.q);
   const a = await apriBattaglia({
     setup: {
       soldati: Math.max(1, Math.round(s.n)), catapulte: s.cat, difensori, servi: s.servi, mura: s.mura, feudo: d.feudo,
@@ -177,11 +202,14 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
       cavalleria: { att: Math.round((s.n * 0.45) / 2), dif: Math.round((difensori * 0.45) / 2) },
       // il rango dei soldati di ciascuna parte (src/domain/ranghi.ts)
       ...(s.rango ? { rango: s.rango } : {}),
+      // senza mura, quando assale chi gioca: la battaglia a tabella (in prova)
+      ...(ruolo === 'attacco' && s.mura <= 0 && motoreTabella() ? { tabella: true } : {}),
     },
-    // chi difende non ha niente da schierare: si comincia subito; chi assale schiera i suoi e dà il via
-    ruolo, subito: ruolo === 'difesa',
+    // chi difende vede arrivare il nemico ("nemici alla porta!") e dà il via con Pronti; chi assale schiera i suoi e dà il via
+    ruolo,
     // "All'attacco": chi gioca e assale decide sul campo se dar fuoco alla città
     ...(s.fuoco && ruolo === 'attacco' ? { fuoco: true } : {}),
+    condizioni: x => condizioniDi(g, s, x),
     tinte: { aoe: graficaAoe(), feudo: d.feudo },
     titolo: `${att.name} ${s.round > 1 ? `assedia ${d.name}: ${s.round}° assalto` : `assale ${d.name}`}`,
   });
@@ -192,6 +220,7 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
     attackerLost: c.caduti, defenderLost: morti.soldati, serviLost: morti.servi, catLost: Math.max(0, c.catapulte),
     scudi: Math.round(preso.scudi), grano: Math.round(preso.grano), brecce: c.brecce,
     ...r, campi: a.campiBruciati,
+    ...(a.fine === 'resa' ? { resa: a.condizioni ?? { in: 'scudi' as const, qty: 0, valore: 0 } } : {}),
     ...(s.fuoco && a.setup.incendio ? { distruzione: true } : {}),
   };
 }

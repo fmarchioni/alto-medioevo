@@ -64,6 +64,8 @@ export interface ExpansionRules {
   visitaChiamata?(g: Game): { faction: import('./fazioni').FactionId; da: number; giogo: number; mult: number } | null;
   /** il signore di turno ha assalito il covo di un borgo (`soldati`: caduti), o il covo non c'è più (`finito`) */
   onCovo?(g: Game, nome: string, soldati: number, finito: boolean): void;
+  /** servi arruolati quest'anno dal signore di turno: gli uomini per i borghi si mandano prima del reclutamento */
+  arruolati?(g: Game): number;
   /** soldati del fortino del signore di turno che muoiono (curando gli appestati) */
   perdeSoldati?(g: Game, n: number): void;
   /**

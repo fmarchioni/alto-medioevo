@@ -7,11 +7,14 @@
  * raffica); se in mezzo se n'è detta un'altra, sì.
  */
 /** tutte le battute, da caricare all'inizio della battaglia (la prima volta non deve tardare) */
-export const VOCI = ['accetta', 'arc-avanti', 'arc-dietro', 'arretra', 'attacco-cavalleria', 'attacco', 'bottino', 'breccia', 'carica', 'cavalleria', 'compatta', 'linea', 'lunga', 'porta', 'resa', 'ripartite', 'ritirata', 'schermaglia', 'via-mura', 'via', 'vita'];
+export const VOCI = ['accetta', 'arc-avanti', 'arc-dietro', 'arretra', 'attacco-cavalleria', 'bottino', 'breccia', 'carica', 'lunga', 'porta', 'resa', 'ripartite', 'ritirata', 'schermaglia', 'via-briganti', 'via-mura', 'via', 'vita', 't-scappano', 'trabucchi-mura', 'riparo', 'arcieri-frecce', 'pronti', 'visite', 'nemici',
+  // il motore a tabella (regista.ts)
+  't-avanti', 't-ranghi', 't-linea', 't-carica', 't-addosso', 't-arc-auto', 't-arc-fanti', 't-arc-arcieri', 't-arc-cavalieri', 't-arc-trabucchi',
+  't-ammazzateli', 't-non-mollate', 't-resistete', 't-vittoria'];
 
 export const BANDO = {
   /** le battute che non aspettano (public/battaglia/voci/<nome>.mp3) */
-  urgenti: ['attacco-cavalleria', 'cavalleria', 'attacco', 'ripartite', 'carica', 'ritirata', 'breccia', 'porta', 'accetta', 'vita', 'resa', 'bottino'],
+  urgenti: ['attacco-cavalleria', 'ripartite', 'carica', 'ritirata', 'breccia', 'porta', 'accetta', 'vita', 'resa', 'bottino', 'riparo', 't-avanti', 't-carica', 't-addosso', 't-vittoria', 't-scappano'],
   ripeti: 8,
 };
 
@@ -41,7 +44,8 @@ export class Banditore {
     this.parla = this.ultima = undefined;
   }
 
-  private grida(ora: number, voce: string): string {
+  /** La battuta `voce` gridata adesso, comunque (un fatto della battaglia, non un consiglio). */
+  grida(ora: number, voce: string): string {
     this.parla = { voce, fino: ora + this.durata(voce) };
     this.ultima = { voce, t: ora };
     return voce;

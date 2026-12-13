@@ -48,7 +48,9 @@
   "morale": {
     "perdite": 3.0,
     "perditeCampo": 1.2,
+    "perditeBreccia": 1.2,
     "arcieriCampo": 0.5,
+    "arcieriMerli": 0.25,
     "soglie": [
       { "sotto": 40, "attacco": 0.85, "difesa": 0.85 },
       { "sotto": 60, "attacco": 0.95, "difesa": 1.0 }

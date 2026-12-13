@@ -7,9 +7,9 @@ import type { RateKind } from '../domain/economy';
 import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/gabelle';
 import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni';
 import { aiutoScelto, battagliaBriganti, battagliaCovo, battagliaFazione, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
-import { fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
+import { CAVALLETTE_SCIAMI, CAVALLETTE_SECONDI, fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
-import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionText, pactsStrip, renderFactionOutcome } from './fazioni';
+import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionNo, optionText, pactsStrip, renderFactionOutcome, sceltaFrase, scopertiHead, scopertiText, tornatiHead } from './fazioni';
 import { ABILITA, ABILITA_MIN, abilitaDi, BRIGANTI, dannoAbilita, EVENTS } from '../domain/events';
 import { costoDi, type InvestmentKind } from '../domain/investments';
 import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, wealthIndex } from '../domain/rank';
@@ -39,6 +39,8 @@ import { hiredLine, renderSensaleOffer, sensaleBadges } from './sensale';
 import { hasSensale, hireSensale, sensaleConsiglio, sensaleCost, sensaleNow } from '../domain/sensale';
 import type { RateBadges } from './rendite';
 import { deleteSave, listSaves, loadGame, newSlotId, saveGame, type SaveSlot } from '../persistence/save';
+import { applica as applicaTaratura, valoriAttuali, type Valori } from '../impostazioni/registro';
+import { apriImpostazioni } from './impostazioni';
 import { feedingOutcome, greeting, question, reaction, refusal, type TradeMode } from './advisor';
 import { icons as drawnIcons, turret } from './art';
 import { miniatureUrl, UI_PIECES, uiUrl } from './citta/assets';
@@ -56,17 +58,18 @@ import { CONSIGLIERE_SPEAKERS, renderConsigliereRendite, renderPiano } from './c
 import { assumiConsigliere, CONSIGLIERI, congedaConsigliere, consigliereDi, incaricaGabelle, type GradoConsigliere } from '../domain/consigliere';
 import { isPainted, setPainted, speechBox } from './speaker';
 import { miniaturizza } from './miniatura';
-import { aggiornaVolumeMusica, cambiaMusica, fineMusicaPeste, lasciaStacco, modalitaMusica, musicaAccesa, musicaPeste, preparaMusica, suonaStacco } from './musica';
-import { effettoDi } from './effetti';
-import { impostaVolumeMusica, impostaVolumeSuoni, preparaSuoni, suonaEffetto, volumeMusica, volumeSuoni } from './suoni';
+import { aggiornaVolumeMusica, annoMusica, cambiaMusica, fineMusicaPeste, lasciaStacco, modalitaMusica, musicaAccesa, musicaPeste, preparaMusica, suonaStacco } from './musica';
+import { effettoDi, voceDi } from './effetti';
+import { impostaVolumeMusica, impostaVolumeSuoni, preparaSuoni, suonaEffetto, suonaVoce, volumeMusica, volumeSuoni } from './suoni';
 import { staccoDi } from './stacchi';
 import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
-import { comicText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
-import { changedKinds, currentRates, KINDS, presets, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
+import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
+import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
-import { borghiQuestion, borgoReaction, coviNuovi, covoNotice } from './borghi';
+import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import { bottegheBar } from './botteghe-bar';
+import { preparaSchedaTip } from './scheda-tip';
 
 /** Pagina "Fra signori": le carte dell'espansione per gli affari con gli altri signori. */
 /** Dinastia: dopo le gabelle, nei dispendimenti, la scheda che apre il menu della casata (albero, nozze, ripudio). */
@@ -76,7 +79,9 @@ function dinastiaCard(g: Game): string {
   const sub = nozzeFerme(g.state, me) ? 'niente nozze con la peste in città' : nozze ? `${nozze} ${nozze === 1 ? 'membro da accasare' : 'membri da accasare'}` : proposte ? 'nozze in attesa di risposta' : "l'albero della casata, nozze e ripudi";
   const art = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true"><path d="M32 8 v12 M16 20 h32 M16 20 v8 M48 20 v8 M32 20 v8" stroke="#7a5412" stroke-width="3" fill="none"/>
     <circle cx="32" cy="8" r="6" fill="#c99a2e" stroke="#7a5412" stroke-width="2"/><circle cx="16" cy="34" r="6" fill="#1f3f8a"/><circle cx="32" cy="34" r="6" fill="#a3221a"/><circle cx="48" cy="34" r="6" fill="#1f3f8a"/></svg>`;
-  return menuBuildCard(art, 'La Dinastia', `${sub.charAt(0).toUpperCase()}${sub.slice(1)}.`, 'data-act="casata"', 'Apri', 'dinastia-card');
+  // da accasare, proposte, nozze ferme: è una notizia, resta sulla scheda
+  const notizia = nozzeFerme(g.state, me) || nozze || proposte;
+  return menuBuildCard(art, 'La Dinastia', notizia ? '' : `${sub.charAt(0).toUpperCase()}${sub.slice(1)}.`, 'data-act="casata"', 'Apri', 'dinastia-card', notizia ? sub : '');
 }
 
 const signoriPage = (cards: ExtCard[], back: string) => `<h2>Fra signori</h2>${renderExtCards(cards, '')}
@@ -94,7 +99,9 @@ interface UiState {
     /** con un solo signore si chiede conferma prima di iniziare: la domanda è aperta, o il giocatore ha scelto di giocare da solo */
     soloAsk?: boolean; soloOk?: boolean;
     /** battaglie animate: assalti e guerre di chi gioca si combattono sul campo */
-    battaglie: boolean };
+    battaglie: boolean;
+    /** Settings, "Applica": la taratura della partita da cominciare (le differenze dal disco) */
+    taratura: Valori };
   /** una battaglia animata è aperta: i bottoni che la lanciano non ripartono */
   inBattaglia?: boolean;
   /** pannelli dell'espansione nella Delibera */
@@ -233,7 +240,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   preparaSuoni();
   const startRng: RngKind = opts.rngKind ?? 'mulberry';
   const ui: UiState = {
-    game: null, slot: null, rngKind: startRng, message: '', setup: { count: 1, sorte: 'normale', rngKind: startRng, names: [], genders: [], kinds: [], levels: [], vocazioni: [], expansion: null, obiettivo: 'regno', battaglie: battaglieScelte() },
+    game: null, slot: null, rngKind: startRng, message: '', setup: { count: 1, sorte: 'normale', rngKind: startRng, names: [], genders: [], kinds: [], levels: [], vocazioni: [], expansion: null, obiettivo: 'regno', battaglie: battaglieScelte(), taratura: {} },
     ext: { key: '', panel: null, say: '' },
     casata: { key: '', open: false },
     trade: { key: '', mode: 'menu', advisor: '', qty: 0 },
@@ -272,13 +279,13 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (ui.inBattaglia || ph.kind !== 'evento' || !ph.faction) return;
     ui.inBattaglia = true;
     const f = ph.faction, p = g.player, nomeChiama = ph.chiamata ? g.state.players[ph.chiamata.da]?.name ?? '' : '';
-    const info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : FACTION_INFO[f];
+    const info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : ph.scoperti ? { ...FACTION_INFO[f], ...scopertiHead } : ph.ritorno ? { ...FACTION_INFO[f], ...tornatiHead } : FACTION_INFO[f];
     const scelte = g.factionOptions().map(o => {
       const t = optionText(p, f, o.id, g.factionWinChance(), g.luckCap(), g.levaSoldati(), ph.chiamata ? { nome: nomeChiama, giogo: ph.chiamata.giogo } : undefined);
-      return { id: o.id, ok: o.ok, label: t.label, emblem: t.emblem, sub: o.ok ? t.sub : o.id === 'concedere' ? 'fra soldati e servi non arrivate a mille uomini: è guerra' : 'non avete abbastanza scudi in contanti' };
+      return { id: o.id, ok: o.ok, label: t.label, emblem: t.emblem, sub: o.ok ? t.sub : optionNo(o.id) };
     });
     const nemici = ph.nemici ?? hordeSize(f, g.state.q, 0.5);
-    void battagliaFazione(g, f, nemici, { scelte, titolo: info.name, sottotitolo: `${info.headline} Prendono di mira: ${info.target}.`, didascalia: ui.comic.event?.caption ?? '' }).then(({ opt, esito }) => {
+    void battagliaFazione(g, f, nemici, { scelte, titolo: info.name, sottotitolo: `${info.headline} ${sceltaFrase(scelte.filter(c => c.ok).map(c => c.label))}`, didascalia: ui.comic.event?.caption ?? '' }).then(({ opt, esito }) => {
       ui.inBattaglia = false;
       act(() => g.chooseFaction(opt, esito));
     });
@@ -318,8 +325,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // la partita sullo schermo: solo lei si ferma per le battaglie animate (le copie del consigliere no)
     if (g) g.interattiva = true;
     if (g && ph?.kind === 'evento') {
-      const key = `${turnKey(g)}-${ph.eventId}`;
-      if (ui.comic.key !== key) ui.comic = { key, event: ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo, ph.da, ph.outcome?.servi) };
+      const key = `${turnKey(g)}-${ph.eventId}${ph.scoperti ? '-scoperti' : ''}`;
+      if (ui.comic.key !== key) ui.comic = { key, event: ph.scoperti ? scopertiText(g.player) : ph.chiamata && ph.faction ? chiamataText(ph.faction, g.player, g.state.players[ph.chiamata.da]?.name ?? '', ph.chiamata.giogo) : ph.cigno && ph.faction ? cignoText(ph.faction, g.player, !!ph.leva) : ph.outcome?.dono ? donoText(ph.outcome.dono, g.player, ph.outcome.scudi) : comicText(ph.eventId, g.player, ph.outcome?.scudi, ph.covo, ph.da, ph.outcome?.servi) };
       if (ph.outcome?.choice && !ph.faction && !ui.comic.outcome) ui.comic.outcome = outcomeText(ph.outcome, g.player);
       // attacco di una fazione: dopo la scelta la vignetta racconta l'esito, non più l'arrivo
       if (ph.faction && ph.outcome && !ph.awaitingChoice && !ui.comic.outcome) ui.comic.outcome = factionOutcomeText(ph.outcome, g.player);
@@ -454,18 +461,23 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       if (a) ui.notice = notaioNotice(a, g);
     }
     const decision = onTurn ? nozzeDecision(g) ?? prestitoDecision(g) ?? exp?.view.decision?.(g) ?? null : null;
-    const modal = !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto) : ui.notice ? renderNotice(ui.notice) : decision ? renderDecision(decision) : '';
+    const modal = !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto) : ui.notice ? renderNotice(ui.notice) : ui.trade.compra && g.state.phase.kind === 'commercio' ? renderCompraBorgo(g, ui.trade.compra) : decision ? renderDecision(decision) : '';
     // vista moderna: colonna e finestra scorrono per conto loro; il ridisegno non deve riportarle in cima finché la schermata è la stessa
     const screen = moderna && g ? [turnKey(g), g.state.phase.kind, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
     const scrolled = ['.m-col', '.m-window'].map(sel => (screen && screen === lastScreen ? root.querySelector(sel)?.scrollTop ?? 0 : 0));
     lastScreen = screen;
+    chiudiTip();
     root.innerHTML = c64ify(page + deed + overlay + modal);
+    // il tema di guerra dura fino alla fine dell'anno della battaglia
+    annoMusica(g && g.state.phase.kind !== 'fine' ? g.state.q : null);
     // la peste: la sua musica quando scoppia (dopo il fatto d'inizio anno, con il dialogo), poi silenzio finché dura
     if (!g || g.state.phase.kind === 'fine') fineMusicaPeste();
     else if (onTurn && !ui.tutorial && !ui.interlude) {
       const x = pesteOra(g.player, g.state.q), scoppio = !!x && x.dal === x.q;
       const prima = scoppio && ['fatto', 'impresa', 'successione'].includes(g.state.phase.kind);
       musicaPeste(!!x && !prima, scoppio ? `${ui.slot}-${x.dal}` : null);
+      // e la voce: "la peste è arrivata nei borghi!", o "la peste è qui!" quando entra in città (una volta per epidemia)
+      if (x && !prima) suonaVoce(x.casa ? 'vocePesteCitta' : 'vocePesteBorghi', `peste-${ui.slot}-${g.state.current}-${x.dal ?? x.q}-${x.casa ? 'citta' : 'borghi'}`);
     }
     // il sottofondo della modalità della partita (gioco base o espansione)
     // Dinastia a vocazioni: le tracce della vocazione del (primo) signore umano, mercante o guerriero
@@ -499,6 +511,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       const d = g.state.phase.kind === 'commercio' && !ui.ext.seen && !inDialogo(g) ? exp?.view.effettoDispacci?.(g) ?? null : null;
       const e = d ? { suono: d, key: `${turnKey(g)}-dispacci` } : effettoDi(g);
       if (e) suonaEffetto(e.suono, e.key);
+      // il grido della gente all'imprevisto (dopo i dispacci, che hanno la precedenza)
+      const v = d ? null : voceDi(g);
+      if (v) suonaVoce(v.voce, `${ui.slot}-${v.key}`);
     }
     // l'albero della casata, se è più largo della pagina, si apre centrato sul signore di turno
     root.querySelectorAll<HTMLElement>('.genealogia-wrap').forEach(w => {
@@ -520,15 +535,19 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         showCity(slot, cityModel(rv ? rv.player : g.state.players[i], cityExtra(g.state, i, rv ? 'autunno' : undefined)), sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined));
       }
       // il ciambellano in fuga per la città: un clic su di lui lo prende; se arriva alla porta è fuggito
-      const fuga = () => g.state.phase.kind === 'evento' && !!g.state.phase.caccia && g.state.phase.awaitingChoice;
+      // (quello dell'imprevisto e quello dei fatti del reame)
+      const fuga = () => (g.state.phase.kind === 'evento' || g.state.phase.kind === 'fatto') && !!g.state.phase.caccia && g.state.phase.awaitingChoice;
+      const insegui = (preso: boolean) => (g.state.phase.kind === 'fatto' ? g.inseguiCiambellanoFatto(preso) : g.inseguiCiambellano(preso));
       cacciaPreda(slot && !ui.realmReview && fuga() ? {
-        presa: () => { if (fuga()) act(() => g.inseguiCiambellano(true)); },
-        fuggita: () => { if (fuga()) act(() => g.inseguiCiambellano(false)); },
+        presa: () => { if (fuga()) act(() => insegui(true)); },
+        fuggita: () => { if (fuga()) act(() => insegui(false)); },
       } : null);
       // l'incendio, la rivolta, l'alluvione: i bersagli si prendono con un clic; finito il tempo, quelli presi riducono il danno
       const fiamme = () => g.state.phase.kind === 'fatto' && !!g.state.phase.fiamme && g.state.phase.awaitingChoice;
       const prova = () => g.state.phase.kind === 'evento' && !!g.state.phase.abilita && g.state.phase.awaitingChoice;
+      const sciami = () => g.state.phase.kind === 'fatto' && !!g.state.phase.sciami && g.state.phase.awaitingChoice;
       abilitaCitta(slot && !ui.realmReview && fiamme() ? { finito: n => { if (fiamme()) act(() => g.spegniIncendio(n)); } }
+        : slot && !ui.realmReview && sciami() ? { finito: n => { if (sciami()) act(() => g.scacciaCavallette(n)); } }
         : slot && !ui.realmReview && prova() ? { finito: n => { if (prova()) act(() => g.esitoAbilita(n)); } } : null);
     }
     // l'imprevisto sta tutto in vista: la vignetta si adatta all'altezza della finestra
@@ -546,6 +565,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   };
 
   let lastScreen = '';
+  const chiudiTip = preparaSchedaTip(root);
   // per gli effetti sonori: cosa c'era al disegno precedente
   let modalPrima = false, mappaPrima: number | null = null, cronacaPrima: number | null = null;
   window.addEventListener('resize', () => fitComic(root));
@@ -627,6 +647,15 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       updateLive(root, g, ui.rendite.draft, rateBadgesFor(g));
       return;
     }
+    if (ui.trade.compra && (t.name === 'compra-borgo' || t.name === 'compra-borgo-range')) {
+      const x = ui.trade.compra;
+      x.qty = Math.max(0, Math.min(massimoCompra(g, x.i), Math.floor(Number(t.value) || 0)));
+      const other = root.querySelector<HTMLInputElement>(`[name="${t.name === 'compra-borgo' ? 'compra-borgo-range' : 'compra-borgo'}"]`);
+      if (other) other.value = String(x.qty);
+      const pv = root.querySelector('#compra-borgo-preview');
+      if (pv) pv.innerHTML = c64ify(anteprimaCompra(g, x.i, x.qty));
+      return;
+    }
     const mode = ui.trade.mode;
     if (!g || mode === 'menu' || mode === 'borghi' || (t.name !== 'qty' && t.name !== 'qty-range')) return;
     const max = maxQty(mode, g.player, g.state.scalars);
@@ -644,6 +673,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (a === 'hireSensale') cost = hasSensale(g) ? 0 : sensaleCost(g.player, sensaleNow(g));
     if (a === 'invest') cost = (costoDi(g.player, data.kind as InvestmentKind) ?? 0) * Math.max(1, Number(data.times) || 1);
     else if (a === 'confirmTrade' && ui.trade.mode === 'buy') cost = Math.ceil((field('qty') * g.state.scalars.prezzo) / 1000);
+    else if (a === 'borgoCompraSi' && ui.trade.compra) cost = Math.ceil((field('compra-borgo') * (g.state.scalars.borghi?.[ui.trade.compra.i]?.prezzo ?? 0)) / 1000);
     else if (a === 'dialogo') cost = g.dialogo()?.find(o => o.id === data.opt)?.costo ?? 0;
     else if (a === 'ext') cost = findExpansion(g.state.expansion)?.view.cost?.(g, data.op!, data, field) ?? 0;
     return Number.isFinite(cost) ? cost : 0;
@@ -723,11 +753,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           players.push({ ...(kind === 'computer' ? { name, gender, bot: level } : { name, gender }), ...(voc ? { vocazione: voc } : {}) });
         }
         ui.rngKind = ui.setup.rngKind;
+        // la taratura scelta con Settings (Applica), o quella del disco
+        applicaTaratura(ui.setup.taratura);
         // la Dinastia si gioca sempre con le vocazioni (le due espansioni insieme); il Regno con l'espansione scelta
         const exp = findExpansion(ui.setup.obiettivo === 'dinastia' ? VOCAZIONI_ID : ui.setup.expansion);
         const rules = GAME_OPTIONS;
         const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
         ui.game = Game.create(players, makeRng(ui.rngKind), ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen, exp?.rules ?? null);
+        if (Object.keys(ui.setup.taratura).length) ui.game.state.taratura = { ...ui.setup.taratura };
         ui.slot = newSlotId();
         ui.message = '';
         ui.benvenuto = null;
@@ -743,6 +776,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
             return render();
           }
           ui.rngKind = save.rngKind;
+          applicaTaratura(save.state.taratura);
           ui.slot = save.id;
           ui.game = new Game(save.state, makeRng(save.rngKind, save.state.rngState), exp?.rules ?? null);
           ui.benvenuto = null;
@@ -750,6 +784,10 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         }
         return render();
       }
+      case 'impostazioni':
+        applicaTaratura(ui.setup.taratura);
+        apriImpostazioni({ valori: valoriAttuali(), onApplica: cambi => { ui.setup.taratura = cambi; applicaTaratura(cambi); render(); } });
+        return;
       case 'deleteSave':
         if (btn.dataset.slot) deleteSave(btn.dataset.slot);
         return render();
@@ -957,7 +995,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       }
       case 'sensaleRates': {
         const c = sensaleConsiglio(g!);
-        const w = btn.dataset.which, r = w === 'rapide' ? c?.rapide : w === 'ideali' ? c?.ideali : c?.mantenere;
+        const w = btn.dataset.which, r = w === 'rapide' ? c?.rapide : w === 'massimo' ? c?.massimo : c?.mantenere;
         if (r) ui.rendite.draft = { ...r };
         return render();
       }
@@ -965,6 +1003,24 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const i = Number(btn.dataset.i), scelta = btn.dataset.scelta as SceltaBorgo, qty = num(`borgo-${i}`);
         const r = g!.borgo(i, scelta, qty), nome = g!.player.borghi?.[i]?.nome ?? '';
         ui.trade.advisor = r.ok ? borgoReaction(nome, scelta, qty, r.scudi ?? 0, r.gente ?? 0, r.redento) : refusal(r.reason, g!.player);
+        return render();
+      }
+      case 'borgoCompra': {
+        const i = Number(btn.dataset.i), p = g!.player, sc = g!.state.scalars, max = massimoCompra(g!, i);
+        // si parte da quel che manca alla domanda, o da tutto quello che si può pagare senza debiti
+        const manca = sc.domanda - p.grano, contanti = Math.max(0, Math.floor((p.scudi * 1000) / Math.max(1, sc.borghi?.[i]?.prezzo ?? 1)));
+        ui.trade.compra = { i, qty: Math.max(0, Math.min(max, contanti, manca > 0 ? Math.ceil(manca) : Infinity)) };
+        return render();
+      }
+      case 'borgoCompraNo':
+        delete ui.trade.compra;
+        return render();
+      case 'borgoCompraSi': {
+        const x = ui.trade.compra;
+        if (!x) return;
+        const qty = num('compra-borgo'), r = g!.compraBorgo(x.i, qty);
+        delete ui.trade.compra;
+        ui.trade.advisor = r.ok ? borgoReaction(g!.player.borghi![x.i].nome, 'compra', qty, r.scudi ?? 0, 0) : refusal(r.reason, g!.player);
         return render();
       }
       case 'covo': {
@@ -1032,6 +1088,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'afterEvent': return act(() => g!.continueAfterEvent());
       case 'lasciaCiambellano': return act(() => g!.inseguiCiambellano(false));
       case 'lasciaBruciare': return act(() => g!.spegniIncendio(0));
+      case 'lasciaCavallette': return act(() => g!.scacciaCavallette(0));
+      case 'lasciaCiambellanoFatto': return act(() => g!.inseguiCiambellanoFatto(false));
       case 'lasciaAbilita': return act(() => g!.esitoAbilita(0));
       case 'battaglie': {
         const ph = g!.state.phase;
@@ -1054,11 +1112,6 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'rHelpClose':
         ui.rendite.help = undefined;
         return render();
-      case 'rPreset': {
-        const pr = presets(g!.player, g!.state.scalars).find(x => x.id === btn.dataset.preset);
-        if (pr) ui.rendite.draft = { ...pr.rates };
-        return render();
-      }
       case 'rApply':
       case 'rCollect': {
         const draft = ui.rendite.draft;
@@ -1111,6 +1164,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'lazzaretto': {
         const r = g!.buildLazzaretto(), h = g!.player.gender === 1 ? 'Messere' : 'Madonna';
         ui.cantiere.advisor = r.ok ? `Il lazzaretto è pronto fuori le mura, ${h}. Preghiamo di non doverlo usare.` : `Non si può, ${h}: ${r.reason}.`;
+        ui.message = '';
+        return render();
+      }
+      case 'uomini': {
+        const i = Number(btn.dataset.i), k = num(`uomini-${i}`), r = g!.mandaUomini(i, k), h = g!.player.gender === 1 ? 'Messere' : 'Madonna';
+        ui.cantiere.advisor = r.ok ? uominiReaction(g!.player.borghi?.[i]?.nome ?? '', k, r.scudi ?? 0) : `Non si può, ${h}: ${r.reason}.`;
         ui.message = '';
         return render();
       }
@@ -1286,7 +1345,7 @@ function renderSetup(ui: UiState): string {
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}
-      <button data-act="start" class="primary">Inizia</button>
+      <div class="btns setup-btns"><button data-act="start" class="primary">Inizia</button><button type="button" data-act="impostazioni" title="la taratura del gioco: rendita, battaglie, imprevisti">Settings</button>${Object.keys(ui.setup.taratura).length ? `<small class="imp-segno">taratura cambiata per questa partita: ${Object.keys(ui.setup.taratura).length} valori</small>` : ""}</div>
     </form>
   </section>`;
 }
@@ -1453,7 +1512,21 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
           + (moderna ? '' : '<p class="big">Senza la città non lo si può spegnere.</p><div class="btns"><button data-act="lasciaBruciare" class="ghost">Prosegui</button></div>');
         break;
       }
-      body = ph.awaitingChoice ? `${fattoScene(ph.id, ph.da)}${cards}`
+      if (ph.sciami && ph.awaitingChoice) {
+        // le cavallette nella città: la vignetta dice di scacciarle, gli sciami si cliccano sui campi
+        body = fattoScene(ph.id, ph.da, { sound: 'AI CAMPI!', text: `Gli sciami di cavallette scendono sul grano! <b>Cliccate i ${CAVALLETTE_SCIAMI} sciami sui campi</b> entro ${CAVALLETTE_SECONDI} secondi: i contadini li scacciano col fumo, e ognuno scacciato salva una parte del raccolto.` })
+          + (moderna ? '' : '<p class="big">Senza la città non le si può scacciare.</p><div class="btns"><button data-act="lasciaCavallette" class="ghost">Prosegui</button></div>');
+        break;
+      }
+      if (ph.caccia && ph.awaitingChoice) {
+        // il ciambellano dei fatti del reame: scappa col denaro verso la porta nord
+        body = fattoScene(ph.id, ph.da, { sound: 'PRENDILO!', text: `Il ciambellano è stato sorpreso a rubare e scappa verso la porta nord con <b>${fmt(ph.furto ?? 0)} scudi</b>! <b>Cliccatelo nella città</b> prima che esca dalle mura: preso, il denaro torna e deciderete di lui.` })
+          + (moderna ? '' : '<p class="big">Senza la città non lo si può inseguire.</p><div class="btns"><button data-act="lasciaCiambellanoFatto" class="ghost">Prosegui</button></div>');
+        break;
+      }
+      // il ciambellano preso nella città: il denaro è tornato, resta da decidere di lui
+      const preso = ph.preso && ph.awaitingChoice ? { sound: 'PRESO!', text: "Le guardie lo hanno preso prima delle mura e il denaro è tornato al tesoro. Ora decidete di lui: è un ladro, ma è il più bravo nei conti che abbiate mai avuto." } : undefined;
+      body = ph.awaitingChoice ? `${fattoScene(ph.id, ph.da, preso)}${cards}`
         : inComic(fattoScene(ph.id, ph.da), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', fattoCaption(ph.outcome!, p));
       break;
     }
@@ -1492,14 +1565,14 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       const out = ph.outcome;
       if (ph.faction) {
         const nomeChiama = ph.chiamata ? g.state.players[ph.chiamata.da]?.name ?? '' : '';
-        const f = ph.faction, info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : FACTION_INFO[f];
+        const f = ph.faction, info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : ph.scoperti ? { ...FACTION_INFO[f], ...scopertiHead } : ph.ritorno ? { ...FACTION_INFO[f], ...tornatiHead } : FACTION_INFO[f];
         const head = `<div class="faction-head">${crest(f, 56)}<div><h2>${info.name}</h2><p class="faction-sub">${info.headline} Prendono di mira: ${info.target}.</p></div></div>`;
         if (ph.awaitingChoice) {
           const winP = g.factionWinChance();
           const cards = g.factionOptions().map(o => {
             const t = optionText(p, f, o.id, winP, g.luckCap(), g.levaSoldati(), ph.chiamata ? { nome: nomeChiama, giogo: ph.chiamata.giogo } : undefined);
             return `<button class="action-card" data-act="faction" data-opt="${o.id}" ${o.ok ? '' : 'disabled'}><span class="card-emblem" aria-hidden="true">${t.emblem}</span>
-              <span class="card-title">${t.label}</span><span class="card-sub">${o.ok ? t.sub : o.id === 'concedere' ? 'fra soldati e servi non arrivate a mille uomini: è guerra' : 'non avete abbastanza scudi in contanti'}</span></button>`;
+              <span class="card-title">${t.label}</span><span class="card-sub">${o.ok ? t.sub : optionNo(o.id)}</span></button>`;
           }).join('');
           const forces = forcesBox(f, ph.nemici ?? 0, g.factionDefense(), winP, p.servi);
           body = `${head}${renderEventComic(ev.id, ev.title, comic.event!)}${forces}<div class="action-cards ${cards.length > 3 ? 'four' : ''}">${cards}</div>`;
@@ -1551,7 +1624,9 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         // carta del mazzo di un'espansione: va fra le carte in mano, nella colonna a sinistra
         body = docked(renderEventComic(ev.id, ev.title, comic.event!), `<p class="big">${exp?.view.cardNote?.(g, ev.id) ?? 'Non dovete decidere ora: la carta resta nel pannello a sinistra, e potete giocarla nei prossimi anni.'}</p>`, proceed);
       } else {
-        body = docked(renderEventComic(ev.id, ev.title, comic.event!), effectBadges(out!), proceed);
+        // i doni di una fazione (con un'espansione o la Dinastia): il titolo e il dipinto della fazione
+        const dono = out?.dono;
+        body = docked(renderEventComic(ev.id, dono ? DONI_FAZIONE[dono].titolo : ev.title, comic.event!, dono), effectBadges(out!), proceed);
       }
       break;
     }

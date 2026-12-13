@@ -123,8 +123,8 @@ function stampa(ctx: CanvasRenderingContext2D, nome: string, col: number, x: num
  * perdono di più. Chi non è un pezzo di mura (la torre di guardia) resta com'è.
  */
 function TAGLIO(nome: string, bassa: number): { f: (dx: number) => number; b: number } | null {
-  if (nome === 'tratto-no' || nome === 'porta-no') return { f: dx => 0.5 * dx - 14, b: bassa };
-  if (nome === 'tratto-ne' || nome === 'porta-ne') return { f: dx => -0.5 * dx - 14, b: bassa };
+  if (nome === 'tratto-no' || nome === 'porta-no' || nome === 'arco-no') return { f: dx => 0.5 * dx - 14, b: bassa };
+  if (nome === 'tratto-ne' || nome === 'porta-ne' || nome === 'arco-ne') return { f: dx => -0.5 * dx - 14, b: bassa };
   if (nome === 'pilastro' || nome === 'torre') return { f: dx => TH / 2 - 0.5 * Math.abs(dx) - 22, b: Math.round(bassa * 1.8) };
   return null;
 }
@@ -207,8 +207,34 @@ export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino:
     ctx.rect(c.x - 400, c.y - 400, 800, 800);
     prisma(ctx, dietro[0], dietro[1], (s.o.flip ? 1 : -1) * ENTRA);
     ctx.clip('evenodd');
-    stampa(ctx, nome, col, c.x, c.y, s.bassa ?? 0);
+    if (!portaAperta(ctx, s, c.x, c.y)) stampa(ctx, nome, col, c.x, c.y, s.bassa ?? 0);
     ctx.restore();
   } });
+  return true;
+}
+
+/** Di quanti px (dell'atlante) sale la grata della porta aperta: abbastanza da lasciar passare un cavaliere. */
+const SALE = 75;
+let telaGrata: HTMLCanvasElement | undefined;
+
+/**
+ * La porta intera con la grata alzata di s.aperta (0..1): l'arco senza grata, e sopra la grata della porta chiusa spostata in su
+ * e ritagliata dal varco (sotto l'arco si vede, sopra entra nel muro). Serve a chiunque passi dalla porta (campo.ts, Cancelli):
+ * il messaggero della fazione, e chi esce dalla città. False se la porta è chiusa, rotta o gli atlanti non sono pronti.
+ */
+function portaAperta(ctx: CanvasRenderingContext2D, s: Struttura, x: number, y: number): boolean {
+  const k = s.aperta ?? 0, l = s.o.flip ? 'ne' : 'no';
+  const arco = foglio(`arco-${l}`), grata = foglio(`grata-${l}`), varco = foglio(`varco-${l}`);
+  if (k <= 0 || s.giu || s.hp < s.max || !arco || !grata || !varco) return false;
+  stampa(ctx, `arco-${l}`, 0, x, y, s.bassa ?? 0);
+  const G = M[`grata-${l}`], V = M[`varco-${l}`];
+  const t = (telaGrata ??= document.createElement('canvas'));
+  [t.width, t.height] = [V.cw, V.ch];
+  const g = t.getContext('2d')!;
+  g.drawImage(grata, V.ax - G.ax, V.ay - G.ay - Math.round(k * SALE));
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(varco, 0, 0);
+  g.globalCompositeOperation = 'source-over';
+  ctx.drawImage(t, x - V.ax * V.scala, y - V.ay * V.scala, V.cw * V.scala, V.ch * V.scala);
   return true;
 }

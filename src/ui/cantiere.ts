@@ -16,7 +16,7 @@ import { honorific } from './advisor';
 import { foreclosureWarning } from './pignoramenti';
 import { builderPortrait, buildingArt, operaArt } from './art';
 import { pick, speechBox, type Speaker } from './speaker';
-import { lazzarettoCard } from './borghi';
+import { lazzarettoCard, uominiCard } from './borghi';
 import { menuBuildCard } from './trade';
 
 export const UGOLINO: Speaker = { name: 'Mastro Ugolino', role: 'capomastro del feudo', portrait: builderPortrait };
@@ -228,6 +228,7 @@ function operaCard(p: Player, cerchie?: number): string {
   if (!o) {
     return `<div class="build-card opera"><div class="build-body">
       <div class="build-head"><span class="build-title">Le opere del feudo</span></div>
+      <div class="build-owned">tutte costruite</div>
       <p class="build-effect">${era} Tutte le opere sono costruite: il trono è alla vostra portata.</p></div></div>`;
   }
   const c = puoCostruireOpera(p, cerchie);
@@ -300,7 +301,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
       <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
       ${titoloInAttesa(p, ka)}
     </div>
-    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p, g.cerchieOpera())}${cards}${extra}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
+    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p, g.cerchieOpera())}${cards}${extra}${uominiCard(g)}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
     <p>Tesoro: <b>${n(p.scudi)}</b> scudi · credito degli usurai fino a <b>${n(-p.credito)}</b></p>
     ${cittaLine(g)}${usury}${g.state.options.pignoramenti ? foreclosureWarning(p, sc) : ''}
     <div class="btns"><button data-act="karta">Karta: guarda lo reame</button></div>`;

@@ -43,6 +43,15 @@ export const markerPos = (feudo: number): [number, number] => {
   return [x + dx + R * 0.8, y + dy - R * 0.8];
 };
 
+/** Centro e raggio del medaglione di un feudo (l'anello dell'alleanza gli gira intorno). */
+export const medalPos = (feudo: number): [number, number, number] => {
+  const [x, y] = MAP_POS[feudo], [dx, dy] = SIDE[feudo];
+  return [x + dx, y + dy, R];
+};
+
+/** Veduta della città: 640x300 rimpicciolita. */
+const VW = 256, VH = 120;
+
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 
@@ -76,7 +85,7 @@ export function renderRealmMap(players: Player[], markers = '', idx: number[] = 
       ? `<path d="M${cx - 16} ${cy - R - 2} l4 -14 6 8 6 -12 6 12 6 -8 4 14z" fill="#e3bb4f" stroke="#8a6420" stroke-width="1.5"/>` : '';
     const money = `${n(p.scudi)} scudi`;
     const LW = LABEL_W, ly = cy + R + 6;
-    return `<g class="map-realm">
+    return `<g class="map-realm" data-f="${p.feudo}">
       <path d="M${px} ${py} L${cx} ${cy}" stroke="#2b2118" stroke-width="2"/>
       ${cityDot(px, py)}
       <clipPath id="${clip}"><circle cx="${cx}" cy="${cy}" r="${R}"/></clipPath>
@@ -90,9 +99,21 @@ export function renderRealmMap(players: Player[], markers = '', idx: number[] = 
       ${fitText(cx, ly + 32, `${FEUDI[p.feudo]} - ${money}`, 11, LW - 8, p.scudi < 0 ? 'map-money debt' : 'map-money')}
       ${crown}</g>`;
   }).join('');
+  // la veduta della città, quella dei medaglioni di prima (case, mercati, campi: si vede quanto è grande):
+  // compare quando il mouse passa sul medaglione; sopra tutto il resto, per non finire sotto i vicini
+  const vedute = players.map(p => {
+    const [px, py] = MAP_POS[p.feudo], [dx, dy] = SIDE[p.feudo];
+    const cx = px + dx, cy = py + dy;
+    const x = Math.max(6, Math.min(W - VW - 6, cx - VW / 2));
+    const sopra = cy - R - 12 - VH;
+    const y = sopra >= 6 ? sopra : Math.min(H - VH - 6, cy + R + 50);
+    return `<g class="map-veduta" data-f="${p.feudo}">
+      <rect x="${x - 4}" y="${y - 4}" width="${VW + 8}" height="${VH + 8}" rx="4" fill="#f6ead0" stroke="#5a3d26" stroke-width="2"/>
+      ${realmScene(p, `città di ${esc(p.name)}`, { x, y, width: VW, height: VH })}</g>`;
+  }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" class="realm-map" role="img" aria-label="carta del regno con i reami di tutti i signori">
     ${mapBackground()}
-    ${routes}${empty}${realms}${markers}
+    ${routes}${empty}${realms}${markers}${vedute}
   </svg>`;
 }
 

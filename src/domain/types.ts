@@ -82,6 +82,8 @@ export interface Player {
   abitudine?: number;
   /** patti con le fazioni in vigore (solo con `fazioni`) */
   patti?: Pact[];
+  /** i Saraceni gabbati con un riscatto di sacchi quasi vuoti: l'anno (q) in cui tornano di sicuro (fazioni.ts annoRitorno) */
+  gabbati?: number;
   /** favore presso le fazioni, da −100 a 100 (le condotte di Spade e Castelli, src/expansions/spade-castelli/condotte.ts) */
   favore?: Partial<Record<import('./fazioni').FactionId, number>>;
   /** cigno nero: anno (q) in cui una fazione ha mandato il grande esercito (una volta sola) */
@@ -110,6 +112,10 @@ export interface Player {
   granai?: number;
   /** i borghi vicini (solo con `borghi`) */
   borghi?: Borgo[];
+  /** servi al lavoro per un anno nei borghi vicini (solo con `borghi`) */
+  uominiFuori?: import('./borghi').UominiFuori[];
+  /** la parte di `vassalli` che viene dai borghi (solo con `borghi`) */
+  vassalliBorghi?: number;
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
   peste?: Peste;
   /** il lazzaretto costruito per l'epidemia cominciata in quest'anno (q) */
@@ -177,6 +183,8 @@ export interface Scalars {
   mercatiPeste?: number;
   /** grano reso e mandato in aiuto dai borghi all'inizio dell'anno (solo con `borghi`) */
   borghiInizio?: InizioBorghi;
+  /** gli uomini tornati quest'anno dal servizio nei borghi (solo con `borghi`) */
+  uominiTornati?: { borgo: number; n: number; morti: number }[];
   /** grano di scorta all'inizio del turno non ancora venduto (solo con `commercio`) */
   scorta?: number;
   /** coloni già arrivati quest'anno (solo con `commercio`) */
@@ -307,7 +315,11 @@ export const GAME_OPTIONS: Options = {
 
 export type Phase =
   | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome; /** il borgo vicino da cui vengono i profughi */ da?: string;
-    /** l'incendio con la città: i focolai da spegnere con un clic, prima della scelta (Game.spegniIncendio) */ fiamme?: true }
+    /** l'incendio con la città: i focolai da spegnere con un clic, prima della scelta (Game.spegniIncendio) */ fiamme?: true;
+    /** le cavallette con la città: gli sciami da scacciare con un clic (Game.scacciaCavallette) */ sciami?: true;
+    /** il ciambellano con la città: in fuga col furto, da prendere con un clic (Game.inseguiCiambellanoFatto) */ caccia?: true;
+    /** il ciambellano: quanto si porta via (fissato all'inizio della fuga) */ furto?: number;
+    /** il ciambellano preso: il furto è tornato, resta la scelta */ preso?: true }
   /** esito di un'impresa temeraria; poi si torna alla fase `dopo` ('inizio': all'inizio del turno) */
   | { kind: 'impresa'; id: ImpresaId; esito: EsitoImpresa; amount: number; dopo: 'inizio' | 'commercio' | 'investimenti' }
   | { kind: 'commercio' }
@@ -318,7 +330,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
     /** un imprevisto di abilità con la città (events.ts ABILITA): si aspettano i clic sui bersagli (Game.esitoAbilita) */ abilita?: import('./events').Abilita }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
@@ -374,6 +386,8 @@ export interface EsitoScontro {
   campi: number;
   /** chi assale ha dato fuoco alla città (Scontro.fuoco): è guerra di distruzione, e vincendo resta all'assedio */
   distruzione?: boolean;
+  /** chi difende si è arreso: come paga le condizioni (src/domain/resa.ts). L'esercito torna a casa, senza assedio */
+  resa?: import('./resa').PagamentoResa;
 }
 
 export interface RenditePreview {
@@ -407,6 +421,8 @@ export interface EventOutcome {
   /** visita chiamata (condotte): chi ha chiamato la fazione e il giogo che chiede */
   chiamata?: { da: number; nome: string; giogo: number };
   pacts?: Pact[];
+  /** il riscatto ai Saraceni con troppo poco grano: se ne sono andati gabbati, o l'hanno scoperto e hanno attaccato */
+  gabbo?: 'riuscito' | 'scoperto';
   choice?: 'pugna' | 'riscatto';
   /** la peste ha trovato il lazzaretto pronto */
   lazzaretto?: true;
@@ -416,11 +432,18 @@ export interface EventOutcome {
   preso?: boolean;
   /** un imprevisto di abilità (events.ts ABILITA): quanti bersagli si sono presi nella città, su ABILITA[k].n */
   riusciti?: number;
+  /** i doni (imprevisto 2) con un'espansione o la Dinastia: la fazione che li porta (fazioni.ts donatore) */
+  dono?: FactionId;
 }
 
 export interface GameState {
   version: 1;
   options: Options;
+  /**
+   * La taratura di questa partita (pulsante Settings, "Applica"): i soli valori diversi da quelli del disco, per chiave
+   * di src/impostazioni/registro.ts. Si rimettono quando si riprende la partita; assente: i valori del disco.
+   */
+  taratura?: Record<string, number | boolean>;
   players: Player[];
   /** anni trascorsi: anno = 900 + q [q] */
   q: number;
@@ -461,10 +484,12 @@ export type ChronicleFact =
   | { t: 'buy'; qty: number; price: number }
   | { t: 'sell'; qty: number; price: number; coloni?: number }
   | { t: 'feed'; qty: number; demand: number; delta: number }
-  /** grano dato a un borgo vicino */
-  | { t: 'borgo'; nome: string; scelta: SceltaBorgo; qty: number; scudi: number; gente: number }
+  /** grano dato a un borgo vicino, o comprato dalla sua eccedenza */
+  | { t: 'borgo'; nome: string; scelta: SceltaBorgo | 'compra'; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
-  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true }
+  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number }
+  /** servi mandati a lavorare un anno in un borgo, e il loro ritorno (`scudi` assente) con i morti di peste */
+  | { t: 'uomini'; nome: string; n: number; scudi?: number; morti?: number }
   /** assalto al covo di un borgo: servi e soldati caduti */
   | { t: 'covo'; nome: string; esito: EsitoCovo; servi: number; soldati: number }
   | {
@@ -477,6 +502,10 @@ export type ChronicleFact =
       covo?: string;
       /** la resa sul campo e le condizioni pagate */
       resa?: import('./fazioni').Resa;
+      /** il riscatto ai Saraceni con troppo poco grano */
+      gabbo?: 'riuscito' | 'scoperto';
+      /** i doni: la fazione che li ha portati (assente: il principe saraceno del gioco base) */
+      dono?: FactionId;
     }
   /** tributo annuo pagato per un patto (protettorato bizantino) */
   | { t: 'pactTribute'; faction: FactionId; amount: number; /** il giogo del cigno nero (altrimenti il protettorato bizantino) */ giogo?: boolean; /** le clausole nascoste negli accordi saraceni */ clausole?: boolean }
