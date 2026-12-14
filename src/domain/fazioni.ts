@@ -438,6 +438,9 @@ export function richiestaResa(p: Player, f: FactionId): { in: 'scudi' | 'grano';
   return { in: 'scudi', qty: f === 'bizantini' ? bribeCost(p) : tributeCost(p, f) };
 }
 
+/** quanti scudi vale il grano: il prezzo dell'anno è per mille misure */
+const valoreGrano = (grano: number, prezzo: number) => (grano * Math.max(1, prezzo)) / 1000;
+
 export interface Resa {
   /** in che cosa chiedevano */
   in: 'scudi' | 'grano';
@@ -462,13 +465,13 @@ export interface Resa {
 export function condizioniResa(p: Player, f: FactionId, presi: { scudi: number; grano: number }, caduti: number, prezzo: number, giogo = false): Resa {
   const servi = Math.max(0, Math.round(caduti));
   if (giogo) return { in: 'scudi', richiesta: 0, dovuto: 0, preso: 0, scudi: 0, grano: 0, servi, giogo: true };
-  const r = richiestaResa(p, f), pr = Math.max(1, prezzo);
+  const r = richiestaResa(p, f);
   const dovuto = Math.round(r.qty * (1 + RESA_SOVRAPPIU));
-  const preso = Math.round(r.in === 'scudi' ? presi.scudi + presi.grano * pr : presi.grano + presi.scudi / pr);
+  const preso = Math.round(r.in === 'scudi' ? presi.scudi + valoreGrano(presi.grano, prezzo) : presi.grano + (presi.scudi * 1000) / Math.max(1, prezzo));
   const manca = Math.max(0, dovuto - preso);
   if (r.in === 'scudi') return { in: 'scudi', richiesta: r.qty, dovuto, preso, scudi: manca, grano: 0, servi };
   const grano = Math.min(manca, Math.max(0, INT(p.grano - presi.grano)));
-  return { in: 'grano', richiesta: r.qty, dovuto, preso, scudi: Math.ceil((manca - grano) * pr), grano, servi };
+  return { in: 'grano', richiesta: r.qty, dovuto, preso, scudi: Math.ceil(valoreGrano(manca - grano, prezzo)), grano, servi };
 }
 
 interface Conti {
@@ -509,7 +512,7 @@ function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, 
     const manca = resa.grano - Math.min(resa.grano, Math.max(0, p.grano));
     if (manca) {
       resa.grano -= manca;
-      resa.scudi += Math.ceil(manca * Math.max(1, c.prezzo ?? 1));
+      resa.scudi += Math.ceil(valoreGrano(manca, c.prezzo ?? 1));
     }
     p.grano -= resa.grano;
     if (resa.grano) out.grano = (out.grano ?? 0) - resa.grano;

@@ -24,7 +24,9 @@ export type Suono =
   /** l'allarme di un imprevisto da sventare con un clic nella città (il ciambellano in fuga) */
   | 'allarme'
   /** le grida della gente agli imprevisti (effetti.ts, voceDi): la peste nei borghi e in città, il ladro, il fuoco, le cavallette, la ribellione */
-  | 'vocePesteBorghi' | 'vocePesteCitta' | 'voceLadro' | 'voceFuoco' | 'voceCavallette' | 'voceRibellione';
+  | 'vocePesteBorghi' | 'vocePesteCitta' | 'voceLadro' | 'voceFuoco' | 'voceCavallette' | 'voceRibellione'
+  /** il messo con una proposta di pace o d'alleanza (app.ts) */
+  | 'voceMessaggero';
 
 export interface Effetto {
   file: string;
@@ -79,6 +81,7 @@ export const CONFIG_SUONI_DEFAULT: ConfigSuoni = {
     voceFuoco: e('voci/fuoco.mp3', 0.9),
     voceCavallette: e('voci/cavallette.mp3', 0.9),
     voceRibellione: e('voci/ribellione.mp3', 0.9),
+    voceMessaggero: e('voci/messaggero.mp3', 0.9),
   },
 };
 export const SUONI = Object.keys(CONFIG_SUONI_DEFAULT.effetti) as Suono[];

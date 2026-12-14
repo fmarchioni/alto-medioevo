@@ -7,7 +7,7 @@ import { EVENTS } from '../domain/events';
 import { FEUDI, titleName } from '../domain/rank';
 import type { ChronicleEntry, ChronicleFact, GameState, Player } from '../domain/types';
 import type { ExpansionView } from '../expansions/types';
-import { DONI_FAZIONE, eventMiniature } from './comics';
+import { DONI_FAZIONE, esitoProprio, eventMiniature } from './comics';
 import { aThe, factionSentence } from './fazioni';
 import { annualSentence, fattoSentence, fattoTitle } from './fatti';
 import { impresaHeadline, impresaSentence } from './imprese';
@@ -219,13 +219,13 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
       const ev = EVENTS.find(e => e.id === f.id);
       // cigno nero: il grande esercito di una fazione è un fatto di prima grandezza
       if (f.cigno && f.faction) {
-        add(1, f.leva !== undefined ? 'La leva dei Franchi' : `Il grande esercito: ${ev?.title ?? ''}`, eventSentence(f), 'guerra', { art: f.option === 'concedere' ? 'franchi' : battleArtOf(f), ev: f });
+        add(1, f.leva !== undefined ? 'La leva dei Franchi' : `Il grande esercito: ${ev?.title ?? ''}`, eventSentence(f), 'guerra', { art: esitoProprio(f) ?? battleArtOf(f), ev: f });
         continue;
       }
       // i doni di una fazione: il titolo e il dipinto della fazione
       const dono = f.dono ? DONI_FAZIONE[f.dono] : undefined;
       if (dono) { add(2, dono.titolo, eventSentence(f), tonoEvento(f), { art: dono.art, group: `ev-${f.id}`, ev: f, titolo: l => `${dono.titolo} a ${l}` }); continue; }
-      add(2, ev?.title ?? 'Un fatto mirabile', eventSentence(f), tonoEvento(f), { art: eventArt(f.id), group: `ev-${f.id}`, ev: f, titolo: titoloEvento(f.id, ev?.title) });
+      add(2, ev?.title ?? 'Un fatto mirabile', eventSentence(f), tonoEvento(f), { art: f.id === 7 && f.choice === 'riscatto' ? 'briganti-pagati' : esitoProprio(f) ?? eventArt(f.id), group: `ev-${f.id}`, ev: f, titolo: titoloEvento(f.id, ev?.title) });
     }
     for (const f of py.of('fatto')) add(2, fattoTitle(f.o.id), fattoSentence(f.o), tonoFatto(f.o), { art: fattoArt(f.o.id), group: `fatto-${f.o.id}`, titolo: TITOLI_FATTO[f.o.id] ?? (l => `${fattoTitle(f.o.id)} a ${l}`) });
     for (const f of py.of('covo')) {

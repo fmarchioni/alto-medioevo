@@ -187,6 +187,8 @@ export interface Ordine {
   s?: Struttura;
   /** dato da solo, al via: caduta la porta, gli arcieri seguono i fanti */
   auto?: boolean;
+  /** i trabucchi che puntano gli uomini (Mirino 'unita') si portano a tiro di questo punto */
+  uomini?: boolean;
   /** messo dagli schemi (Assalto.schema): si ricalcola seguendo i fanti, non con traccia */
   schema?: boolean;
   campo: Float32Array;
@@ -302,10 +304,16 @@ export const FORMAZIONI = {
   compatta: { frecce: 1.25, aCella: 4, largo: 6, passo: 0.5 },
 };
 export type Formazione = keyof typeof FORMAZIONI;
-/** il trabucco tira alle mura (e alle case) che gli si indicano, o da sé ai nemici a tiro */
+/** il trabucco tira alle mura (e alle case) che gli si indicano, o da sé agli uomini: quelli a terra, e quelli sui merli */
 export type Mirino = 'mura' | 'unita';
+/**
+ * Le perdite minime a battaglia finita: un omino vale molti uomini e conta solo se cade, così chi era in netto vantaggio
+ * risultava senza un morto. Per ogni nemico ucciso si perdono almeno `scambio` uomini (i caduti fra gli omini rimasti in piedi e
+ * i morti per le ferite), più o meno `sorte`, fino a `tetto` degli uomini. Vale per chi assale, e per chi difende senza mura.
+ */
+export const PERDITE = { scambio: 0.2, sorte: 0.25, tetto: 0.5 };
 /** il trabucco contro gli uomini: il danno a chi è entro `raggio` dal punto di caduta, la probabilità di cadere giusto */
-export const PIETRE = { raggio: 0.85, danno: 34, centro: 0.5 };
+export const PIETRE = { raggio: 0.85, danno: 34, centro: 0.5, /** quota del danno a chi sta sui merli, al riparo */ merli: 0.15 };
 /**
  * Con le mura chi assale con gli schemi si schiera al riparo: i trabucchi davanti (alla riga `trabucchi`, fuori dal tiro mirato
  * delle mura), gli uomini dietro dalla riga `y` (fuori anche dal tiro alla cieca), con le file strette (`fila`).
@@ -1277,13 +1285,13 @@ export class Assalto {
     const arieti = us.some(u => u.ariete), macchine = g === 'catapulte', margine = arieti ? 0 : 1;
     const da = this.campo([cella(capo.x, capo.y)], !macchine, undefined, macchine && margine);
     const tx = o.gx + 0.5, ty = o.gy + 0.5;
-    const [min, max] = o.tipo === 'muovi' ? [0, 40] : g === 'fanti' ? [0.5, 1.5] : g === 'arcieri' ? [2.6, 4.8] : arieti ? [0.6, 1.6] : [4, 7.4];
+    const [min, max] = o.uomini ? [4, 7.4] : o.tipo === 'muovi' ? [0, 40] : g === 'fanti' ? [0.5, 1.5] : g === 'arcieri' ? [2.6, 4.8] : arieti ? [0.6, 1.6] : [4, 7.4];
     const posti: { x: number; y: number; v: number }[] = [];
     for (let x = X0; x <= X1; x++) for (let y = Y0; y <= Y1; y++) {
       if (!this.libera(x, y) || (macchine && !fuori(x, y, margine))) continue;
       const d = Math.hypot(x + 0.5 - tx, y + 0.5 - ty), via = da[cella(x, y)];
       if (d < min || d > max || via >= LONTANO) continue;
-      posti.push({ x, y, v: o.tipo === 'muovi' ? d * 10 + via * 0.01 : via + d * 0.6 });
+      posti.push({ x, y, v: o.tipo === 'muovi' && !o.uomini ? d * 10 + via * 0.01 : via + d * 0.6 });
     }
     posti.sort((a, b) => a.v - b.v);
     const aCella = g === 'catapulte' ? 1 : g === 'fanti' ? this.formazione()?.aCella ?? 3 : 2;
@@ -1315,7 +1323,7 @@ export class Assalto {
       // con gli schemi i fanti aspettano la carica e gli arcieri li seguono: va da sé solo il trabucco
       if (this.ordini[g] || (this.schema && g !== 'catapulte')) continue;
       // senza mura il trabucco non tira da sé: resta fermo e al riparo finché non gli si dà un bersaglio
-      if (g === 'catapulte' && !porta && this.schema) continue;
+      if (g === 'catapulte' && this.schema && (!porta || this.mirino === 'unita')) continue;
       if (g === 'fanti' || !porta) this.ordina(g, C + 2, C + 3);
       else if (this.ordina(g, porta.o.gx, porta.o.gy)) this.ordini[g]!.auto = true;
     }
@@ -1699,7 +1707,7 @@ export class Assalto {
     }
   }
 
-  /** Il mirino del trabucco: 'unita' lascia il bersaglio fra le mura e tira da sé ai nemici a tiro. */
+  /** Il mirino del trabucco: 'unita' lascia il bersaglio fra le mura e tira da sé ai nemici (tiraAgliUomini). */
   puntaTrabucco(m: Mirino): void {
     this.mirino = m;
     if (m === 'unita') {
@@ -2181,7 +2189,8 @@ export class Assalto {
       // in campo aperto gli arcieri pesano meno: non tengono la linea (COMBAT.morale.arcieriCampo); contro le mura, quelli caduti
       // nel duello fra gli arcieri di chi assale e quelli dei merli (tiroArcieri) ancora meno, da tutte e due le parti: i fanti,
       // al riparo o dietro le mura, non vanno in rotta per un duello di arcieri
-      const duello = this.tiroArcieri && (u.parte === 'att' || u.posto !== undefined);
+      // (e così quelli dei merli presi dalle pietre dei trabucchi che chi gioca punta sugli uomini)
+      const duello = (this.tiroArcieri && (u.parte === 'att' || u.posto !== undefined)) || (!!this.schema && this.mirino === 'unita' && u.parte === 'dif' && u.posto !== undefined);
       const arc = u.tipo !== 'arciere' ? 1 : !this.cerchia.length ? COMBAT.morale.arcieriCampo : duello ? COMBAT.morale.arcieriMerli : 1;
       if (!u.rotta) a.perso += this.forzaMotore(u) * arc;
       // gli uccisi dalla carica (ChargeShock)
@@ -2632,26 +2641,51 @@ export class Assalto {
   }
 
   /**
-   * Il trabucco tira agli uomini (Mirino 'unita'): al nemico a terra più vicino fra 2,5 tessere e la gittata, senza muoversi.
+   * Il trabucco tira agli uomini (Mirino 'unita'): al nemico a terra più vicino fra 2,5 tessere e la gittata, se no a chi sta
+   * sui merli. Senza nessuno a tiro, contro le mura si avvicina (avvicinaTrabucchi); in campo aperto aspetta fermo.
    * La pietra cade giusta con probabilità PIETRE.centro, altrimenti una tessera o poco più in là; ferisce chi è entro il raggio.
    */
   private tiraAgliUomini(u: Unita): void {
     const g = STAT.catapulta.gittata;
-    let b: Unita | undefined, bd = g;
+    let b: Unita | undefined, bd = g, m: Unita | undefined, md = g;
     for (const v of this.unita) {
-      if (v.parte === u.parte || v.morto !== undefined || v.via || v.rotta || v.posto !== undefined) continue;
+      if (v.parte === u.parte || v.morto !== undefined || v.via || v.rotta) continue;
       const d = Math.hypot(v.x - u.x, v.y - u.y);
-      if (d >= 2.5 && d < bd) [b, bd] = [v, d];
+      if (d < 2.5) continue;
+      if (v.posto === undefined) { if (d < bd) [b, bd] = [v, d]; }
+      else if (d < md) [m, md] = [v, d];
     }
-    if (!b) return;
+    b ??= m;
+    if (!b) return this.avvicinaTrabucchi(u);
     this.verso(u, b.x, b.y);
     if (u.cd > 0) return;
     u.cd = STAT.catapulta.ogni * (0.9 + this.rnd() * 0.2);
     u.colpo = 0;
     u.colpi++;
     const giusto = this.rnd() < PIETRE.centro, a = this.rnd() * 6.283, l = giusto ? this.rnd() * 0.3 : 0.8 + this.rnd() * 0.9;
-    this.proiettili.push({ tipo: 'pietra', x0: u.x, y0: u.y, z0: 0.6, x1: b.x + Math.cos(a) * l, y1: b.y + Math.sin(a) * l, z1: 0, t: 0, durata: 1.5, danno: PIETRE.danno, uomini: true });
+    this.proiettili.push({ tipo: 'pietra', x0: u.x, y0: u.y, z0: 0.6, x1: b.x + Math.cos(a) * l, y1: b.y + Math.sin(a) * l, z1: b.posto !== undefined ? 0.6 : 0, t: 0, durata: 1.5, danno: PIETRE.danno, uomini: true });
   }
+
+  /** Nessun nemico a tiro: guidati da chi gioca, contro le mura, i trabucchi vanno a tiro del nemico più vicino. */
+  private avvicinaTrabucchi(u: Unita): void {
+    if (!this.schema || !this.cerchia.length || this.setup.campale) return;
+    if (this.ordini.catapulte && !this.obbedisci(u, 'catapulte').arrivato) return;
+    // arrivato, e ancora nessuno a tiro: si cerca un altro nemico (non a ogni passo)
+    if (this.t < this.cercaUomini) return;
+    this.cercaUomini = this.t + 2;
+    let b: Unita | undefined, bd = Infinity;
+    for (const v of this.unita) {
+      if (v.parte === u.parte || v.morto !== undefined || v.via || v.rotta) continue;
+      const d = Math.hypot(v.x - u.x, v.y - u.y);
+      if (d < bd) [b, bd] = [v, d];
+    }
+    if (!b) return;
+    this.ordini.catapulte = { tipo: 'muovi', gx: Math.floor(b.x), gy: Math.floor(b.y), uomini: true, campo: new Float32Array(0), versione: -1 };
+    this.traccia('catapulte');
+    if (!this.ordini.catapulte.campo.length) delete this.ordini.catapulte;
+  }
+  /** quando i trabucchi senza nessuno a tiro cercano di nuovo (avvicinaTrabucchi) */
+  private cercaUomini = 0;
 
   /** Dalla porta chiusa si versa olio bollente su chi la batte, finché c'è qualcuno sulle mura lì accanto. */
   private olioBollente(vivi: Unita[]): void {
@@ -2698,8 +2732,8 @@ export class Assalto {
       if (p.uomini) {
         // la pietra fra gli uomini: più sono stretti, più ne prende
         for (const v of this.unita) {
-          if (v.parte === 'att' || v.morto !== undefined || v.via || v.posto !== undefined || Math.hypot(v.x - p.x1, v.y - p.y1) > PIETRE.raggio) continue;
-          this.ferisci(v, p.danno * (0.7 + this.rnd() * 0.6));
+          if (v.parte === 'att' || v.morto !== undefined || v.via || Math.hypot(v.x - p.x1, v.y - p.y1) > PIETRE.raggio) continue;
+          this.ferisci(v, p.danno * (v.posto !== undefined ? PIETRE.merli : 1) * (0.7 + this.rnd() * 0.6));
         }
         continue;
       }
@@ -2876,13 +2910,23 @@ export class Assalto {
     return this.valore(this.fine === 'conquista' ? 1 : this.fine === 'bottino' || this.fine === 'resa' ? (this.sacco?.parte ?? 0) : 0, vivi);
   }
 
+  /** Le perdite di una parte, a battaglia finita almeno quelle di PERDITE. */
+  private almeno(caduti: number, uccisi: number, uomini: number, sale: number): number {
+    if (!this.fine) return caduti;
+    // la sorte dipende dal seme, senza consumare numeri: i conti si chiedono più volte
+    const x = Math.sin(((this.setup.seme ?? 1) % 100003) * 12.9898 + sale) * 43758.5453, k = 1 + PERDITE.sorte * (2 * (x - Math.floor(x)) - 1);
+    return Math.max(caduti, Math.min(Math.floor(uomini * PERDITE.tetto), Math.round(uccisi * PERDITE.scambio * k)));
+  }
+
   /** I conti della battaglia, in soldati. */
   conti(): { caduti: number; nemici: number; catapulte: number; case: number; brecce: number } {
     const att = this.unita.filter(u => u.parte === 'att' && u.tipo !== 'catapulta' && u.morto === undefined).length;
     const dif = this.unita.filter(u => u.parte === 'dif' && u.morto === undefined).length;
+    const caduti = Math.round(this.setup.soldati * (1 - att / Math.max(1, this.inizio.att)));
+    const nemici = Math.round(this.difesa * (1 - dif / Math.max(1, this.inizio.dif)));
     return {
-      caduti: Math.round(this.setup.soldati * (1 - att / Math.max(1, this.inizio.att))),
-      nemici: Math.round(this.difesa * (1 - dif / Math.max(1, this.inizio.dif))),
+      caduti: this.almeno(caduti, nemici, this.setup.soldati, 1),
+      nemici: this.cerchia.length ? nemici : this.almeno(nemici, caduti, this.difesa, 2),
       catapulte: this.setup.catapulte + (this.setup.arieti ?? 0) - this.di('catapulte').length,
       case: this.strutture.filter(s => s.giu && !s.forte).length,
       brecce: this.strutture.filter(s => s.giu && s.forte).length,

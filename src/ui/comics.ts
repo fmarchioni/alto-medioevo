@@ -7,7 +7,7 @@ import { haLazzaretto } from '../domain/borghi';
 import { EVENTS, PESTE } from '../domain/events';
 import { stemmaBorgo } from './stemmi-borghi';
 import type { EventOutcome, Player } from '../domain/types';
-import { FAVORE_AMICO, type FactionId } from '../domain/fazioni';
+import { FAVORE_AMICO, type FactionId, type FactionOption } from '../domain/fazioni';
 import { honorific } from './advisor';
 import { isPainted, pick } from './speaker';
 import { eventIllustration, illustrationUrl } from './citta/assets';
@@ -371,14 +371,13 @@ export function comicText(eventId: number, p: Player, scudi?: number, covo?: str
 }
 
 /**
- * I doni (imprevisto 2) portati da una fazione, con un'espansione o la Dinastia (fazioni.ts donatore). `art`: il dipinto;
- * per le fazioni senza un dipinto dei doni, quello della fazione.
+ * I doni (imprevisto 2) portati da una fazione, con un'espansione o la Dinastia (fazioni.ts donatore). `art`: il dipinto.
  */
 export const DONI_FAZIONE: Record<FactionId, { titolo: string; chi: string; cosa: string; lines: string[]; art: string }> = {
-  franchi: { titolo: 'Doni dei Franchi', chi: 'Un conte franco', cosa: 'un cavallo da guerra, una spada di Colonia e un forziere', lines: ['Il mio re vi saluta!', 'Da Aquisgrana, per voi!'], art: 'franchi' },
-  ungari: { titolo: 'Doni degli Ungari', chi: 'Un capo ungaro', cosa: 'pellicce, cavalli delle steppe e un sacco di monete', lines: ['Dono di cavalieri!', 'Amici, per ora!'], art: 'ungari' },
-  longobardi: { titolo: 'Doni dei Longobardi', chi: 'Un gastaldo del duca longobardo', cosa: "una coppa d'oro e un forziere", lines: ['Il duca vi onora!', 'Fra vicini, doni!'], art: 'longobardi' },
-  bizantini: { titolo: 'Doni dei Bizantini', chi: 'Un legato di Costantinopoli', cosa: "sete di porpora, un'icona e un forziere", lines: ["Omaggi dall'imperatore!", 'Da Costantinopoli, per voi!'], art: 'bizantini' },
+  franchi: { titolo: 'Doni dei Franchi', chi: 'Un conte franco', cosa: 'un cavallo da guerra, una spada di Colonia e un forziere', lines: ['Il mio re vi saluta!', 'Da Aquisgrana, per voi!'], art: 'doni-franchi' },
+  ungari: { titolo: 'Doni degli Ungari', chi: 'Un capo ungaro', cosa: 'pellicce, cavalli delle steppe e un sacco di monete', lines: ['Dono di cavalieri!', 'Amici, per ora!'], art: 'doni-ungari' },
+  longobardi: { titolo: 'Doni dei Longobardi', chi: 'Un gastaldo del duca longobardo', cosa: "una coppa d'oro e un forziere", lines: ['Il duca vi onora!', 'Fra vicini, doni!'], art: 'doni-longobardi' },
+  bizantini: { titolo: 'Doni dei Bizantini', chi: 'Un legato di Costantinopoli', cosa: "sete di porpora, un'icona e un forziere", lines: ["Omaggi dall'imperatore!", 'Da Costantinopoli, per voi!'], art: 'doni-bizantini' },
   saraceni: { titolo: 'Doni saraceni', chi: 'Un principe saraceno', cosa: 'sete, spezie e un forziere colmo', lines: ['Omaggi dal mio signore!', "Doni d'oriente per voi!"], art: 'doni-saraceni' },
 };
 
@@ -422,11 +421,28 @@ export function renderEventComic(eventId: number, title: string, t: ComicText, d
   return panel(COMICS[eventId].scene(t.line), t.sound, t.caption, title);
 }
 
+/** Le scelte davanti a una fazione che hanno un dipinto tutto loro (public/sprites/fatti). */
+const ESITI_PROPRI: Partial<Record<`${FactionId}/${FactionOption}`, string>> = {
+  'saraceni/riscatto': 'esito-riscatto-saraceni',
+  'saraceni/saccheggio': 'esito-saccheggio-saraceni',
+  'saraceni/accordi': 'esito-accordi-saraceni',
+  'bizantini/corrompere': 'esito-corrompere-bizantini',
+  'franchi/concedere': 'esito-leva-franchi',
+};
+
+/** Il dipinto proprio della scelta fatta, se c'è e se non si è finiti a combattere (anche per le cronache). */
+export function esitoProprio(o: Pick<EventOutcome, 'faction' | 'option' | 'win'>): string | undefined {
+  return o.win === undefined && o.faction && o.option ? ESITI_PROPRI[`${o.faction}/${o.option}`] : undefined;
+}
+
 /**
- * L'illustrazione dipinta dell'esito di un imprevisto o di un attacco (comune a tutti i nemici):
+ * L'illustrazione dipinta dell'esito di un imprevisto o di un attacco (comune a tutti i nemici, salvo ESITI_PROPRI):
  * vittoria, sconfitta (anche il saccheggio), mura che reggono, patto, oppure riscatto e tributo pagati.
+ * `evento`: il numero dell'imprevisto; i briganti pagati (7) hanno il loro dipinto.
  */
-export function outcomeArt(o: EventOutcome): string {
+export function outcomeArt(o: EventOutcome, evento?: number): string {
+  const proprio = esitoProprio(o);
+  if (proprio) return illustrationUrl(proprio);
   const won = o.win ?? (o.choice === 'pugna' ? o.scudi >= 0 : undefined);
   if (won === true) return illustrationUrl('esito-vittoria');
   if (won === false || o.option === 'saccheggio') return illustrationUrl('esito-sconfitta');
@@ -434,12 +450,12 @@ export function outcomeArt(o: EventOutcome): string {
   // gli Ungari prendono il grano e passano oltre: i loro cavalieri con i carri del raccolto
   if (o.option === 'passaggio') return illustrationUrl('esito-ungari-grano');
   if (o.option === 'matrimonio' || o.option === 'vassallo' || o.option === 'protettorato' || o.option === 'accordi' || o.option === 'concedere') return illustrationUrl('esito-patto');
-  return illustrationUrl('esito-riscatto');
+  return illustrationUrl(evento === 7 ? 'briganti-pagati' : 'esito-riscatto');
 }
 
-export function renderOutcomeComic(o: EventOutcome, t: ComicText): string {
+export function renderOutcomeComic(o: EventOutcome, t: ComicText, evento?: number): string {
   const label = o.choice === 'riscatto' ? 'riscatto pagato' : 'esito della pugna';
-  if (isPainted()) return illustrated(outcomeArt(o), t, label);
+  if (isPainted()) return illustrated(outcomeArt(o, evento), t, label);
   return panel(outcomeScene(o, t.line), t.sound, t.caption, o.choice === 'riscatto' ? 'riscatto pagato' : 'esito della pugna');
 }
 

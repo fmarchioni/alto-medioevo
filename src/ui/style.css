@@ -761,6 +761,7 @@ b, strong { color: var(--gold); }
 .borgo-dai input { flex: 0 0 6em; width: 6em; padding: 4px; margin-right: 0; font-size: 12px; }
 .borgo-dai button { padding: 4px 5px; font-size: 11px; }
 .uomini-card { grid-column: 1 / -1; } .uomini-card .ext-table.borghi th:last-child { width: auto; }
+.uomini-card .ext-table.borghi td:last-child { white-space: normal; }
 .uomini-card .borgo-dai small { flex-basis: 100%; white-space: normal; }
 .ext-table.borghi .cresce { color: #3f6b2a; } .ext-table.borghi .cala { color: var(--red); }
 .ext-table.borghi .eccedenza { font-size: 10px; color: #3f6b2a; }
@@ -1340,3 +1341,26 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .imp-esito.errore { color: #c0392b; }
 .imp-piede { margin: 8px 0 0; align-items: center; }
 .imp-spazio { flex: 1; }
+
+/* ---------- il trattato portato da un messo (pace o alleanza), coi caratteri del giornale ---------- */
+.trattato {
+  --g-ink: #2a1a10; --g-rubric: #a3221a; --g-azure: #1f3f8a;
+  color: var(--g-ink); font: 450 18px/1.26 'Grenze Gotisch', serif; text-transform: none; letter-spacing: 0;
+}
+.trattato:not(.attesa) { animation: tr-svela .9s ease-out; }
+@keyframes tr-svela { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0); } }
+.trattato p { margin: 0 0 6px; }
+.m-col .trattato .tr-titolo { font: 34px/1 'UnifrakturMaguntia', serif; color: var(--g-rubric); text-align: center; text-transform: none; margin: 0; }
+.trattato .tr-anno { font: 20px/1.1 'UnifrakturMaguntia', serif; color: var(--g-azure); text-align: center; margin: 2px 0 8px; padding-bottom: 5px; border-bottom: 2px solid var(--g-rubric); }
+.trattato .tr-saluto { font-style: italic; }
+.trattato b { font-weight: 700; color: var(--g-rubric); }
+.tr-impegni { list-style: none; margin: 0 0 8px; padding: 0; }
+.tr-impegni li { position: relative; margin: 0 0 4px; padding-left: 24px; }
+.tr-impegni li::before { content: '\2720'; position: absolute; left: 2px; color: var(--g-azure); }
+.trattato .tr-nota { font-size: 16px; line-height: 1.22; padding-top: 6px; border-top: 1px solid rgba(120, 70, 20, .55); }
+.trattato .tr-nota b { color: var(--g-azure); }
+.tr-mappa { display: block; width: 86%; height: auto; box-sizing: border-box; border: 3px solid var(--g-rubric); outline: 2px solid var(--g-azure); outline-offset: 2px; margin: 10px auto 4px; }
+.tr-mappa text { font-family: 'UnifrakturMaguntia', serif; fill: #2a1a10; }
+/* le scelte restano in vista anche se il foglio non sta tutto nella colonna */
+.trattato .btns { position: sticky; bottom: 0; margin-top: 8px; padding: 8px 0 4px; display: flex; flex-wrap: nowrap; gap: 8px; background: #f2e4c1; }
+.m-col .trattato .btns button { flex: 1; font-size: 13px; padding: 8px 6px; line-height: 1.3; }

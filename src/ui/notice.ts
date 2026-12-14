@@ -54,11 +54,25 @@ export interface Decision {
   title: string;
   body: string;
   options: { label: string; op: string; target?: number; primary?: boolean; /** azione del pulsante (assente: "ext", l'espansione) */ act?: string }[];
+  /**
+   * la scelta è un trattato portato da un messo (pace o alleanza): nella vista moderna il messo entra in città a cavallo, il
+   * signore gli va incontro, e il trattato (`html`, coi pulsanti delle scelte) sta nella colonna di destra. `da`: chi lo manda
+   */
+  trattato?: { k: 'pace' | 'alleanza'; da: number; html: string };
+}
+
+const pulsanti = (d: Decision) => d.options.map(o => `<button data-act="${o.act ?? 'ext'}" data-op="${o.op}"${o.target !== undefined ? ` data-target="${o.target}"` : ''}${o.primary ? ' class="primary"' : ''}>${o.label}</button>`).join('');
+
+/** Il trattato nella colonna; `pronta`: il messo e il signore sono l'uno davanti all'altro (prima, si aspetta). */
+export function renderTrattato(d: Decision, pronta: boolean): string {
+  if (!pronta) return `<div class="trattato attesa"><p class="tr-anno">Un messaggero alle porte</p>
+    <p>Un cavaliere entra in città con un messaggio per voi. Gli andate incontro.</p>
+    <div class="btns"><button data-act="udienza">Leggete subito il messaggio</button></div></div>`;
+  return `<div class="trattato ${d.trattato!.k}">${d.trattato!.html}<div class="btns">${pulsanti(d)}</div></div>`;
 }
 
 export function renderDecision(d: Decision): string {
-  const buttons = d.options.map(o => `<button data-act="${o.act ?? 'ext'}" data-op="${o.op}"${o.target !== undefined ? ` data-target="${o.target}"` : ''}${o.primary ? ' class="primary"' : ''}>${o.label}</button>`).join('');
-  return scroll(d.title, d.body, buttons, 'notice-choice');
+  return scroll(d.title, d.body, pulsanti(d), 'notice-choice');
 }
 
 export function renderConfirm(c: DebtConfirm | AvvisoFine): string {

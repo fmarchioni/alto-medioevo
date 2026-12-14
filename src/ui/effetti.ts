@@ -7,6 +7,7 @@ import type { FattoId } from '../domain/fatti';
 import type { FactionId } from '../domain/fazioni';
 import { FUGA_EVENT, RIOT_EVENT } from '../domain/gabelle';
 import type { Game } from '../domain/turn';
+import { haTema } from './musica';
 import type { Suono } from './suoni';
 
 /** Gli imprevisti, per numero. */
@@ -36,6 +37,8 @@ export function effettoDi(g: Game): { suono: Suono; key: string } | null {
     case 'evento': {
       if (ph.faction) {
         // prima l'arrivo; poi, se si è combattuto, le spade
+        // (chi ha un tema suo arriva solo con quello)
+        if (ph.awaitingChoice && haTema(ph.faction)) return null;
         if (ph.awaitingChoice) return { suono: FAZIONE[ph.faction] ?? 'corno', key: `${base}-${ph.eventId}-prima` };
         return ph.outcome?.win !== undefined ? { suono: 'spade', key: `${base}-${ph.eventId}-esito` } : null;
       }

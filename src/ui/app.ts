@@ -33,7 +33,7 @@ import type { Expansion, ExtCard, ExtUi, YearScene } from '../expansions/types';
 import { dialogoPesteHtml, renderReplica, replicaPeste } from './dialoghi';
 import type { SceltaPeste } from '../domain/dialoghi';
 import { DEED_MS, makeDeed, renderDeed, type Deed } from './deed';
-import { renderConfirm, renderDecision, renderNotice, type AvvisoFine, type DebtConfirm, type Notice } from './notice';
+import { renderConfirm, renderDecision, renderNotice, renderTrattato, type AvvisoFine, type DebtConfirm, type Decision, type Notice } from './notice';
 import { seizedNotice } from './pignoramenti';
 import { hiredLine, renderSensaleOffer, sensaleBadges } from './sensale';
 import { hasSensale, hireSensale, sensaleConsiglio, sensaleCost, sensaleNow } from '../domain/sensale';
@@ -49,7 +49,7 @@ import { buildInterlude, renderInterlude, snapshot, type Interlude, type YearSna
 import { impreseAside, renderImpresa } from './imprese';
 import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
 import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vista } from './theme';
-import { abilitaCitta, cacciaPreda, INCENDIO_SECONDI, cityExtra, cityModel, sceneOf, showCity } from './citta';
+import { abilitaCitta, cacciaPreda, udienzaCitta, INCENDIO_SECONDI, cityExtra, cityModel, sceneOf, showCity, vedutaReame } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
 import { ANSELMO, honorific } from './advisor';
 import { consiglioAnnuale } from './consiglio';
@@ -58,10 +58,10 @@ import { CONSIGLIERE_SPEAKERS, renderConsigliereRendite, renderPiano } from './c
 import { assumiConsigliere, CONSIGLIERI, congedaConsigliere, consigliereDi, incaricaGabelle, type GradoConsigliere } from '../domain/consigliere';
 import { isPainted, setPainted, speechBox } from './speaker';
 import { miniaturizza } from './miniatura';
-import { aggiornaVolumeMusica, annoMusica, cambiaMusica, fineMusicaPeste, lasciaStacco, modalitaMusica, musicaAccesa, musicaPeste, preparaMusica, suonaStacco } from './musica';
+import { aggiornaVolumeMusica, annoMusica, cambiaMusica, fineMusicaPeste, lasciaStacco, modalitaMusica, musicaAccesa, musicaFazione, musicaPeste, preparaMusica, suonaStacco, taci } from './musica';
 import { effettoDi, voceDi } from './effetti';
 import { impostaVolumeMusica, impostaVolumeSuoni, preparaSuoni, suonaEffetto, suonaVoce, volumeMusica, volumeSuoni } from './suoni';
-import { staccoDi } from './stacchi';
+import { fazionePagata, staccoDi } from './stacchi';
 import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
@@ -106,6 +106,11 @@ interface UiState {
   inBattaglia?: boolean;
   /** pannelli dell'espansione nella Delibera */
   ext: ExtUi;
+  /**
+   * il messo con una proposta di pace o d'alleanza, nella città (vista moderna): `pronta` quando lui e il signore sono l'uno davanti
+   * all'altro e si legge il trattato; `congedo` dopo la risposta, finché dura la fase
+   */
+  udienza?: { key: string; fase: string; pronta: boolean; congedo: boolean };
   /** Dinastia: pannello della casata */
   casata: CasataUi;
   trade: TradeUi;
@@ -376,6 +381,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     document.documentElement.dataset.vista = moderna ? 'moderna' : 'classica';
     setPainted(moderna);
     // il font C64 non ha le lettere accentate: si scrive come sullo schermo originale ("piu'", "e' re")
+    const paginaModerna = (g: Game, over?: ModernOver) => renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'moderna', over, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
     let page: string;
     if (moderna && g) {
       // la città resta sempre in vista: le pagine a sé (insegnamento, cronache) diventano finestre, la veduta di fine anno va nella colonna
@@ -384,7 +390,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null) }
         : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? {}
         : undefined;
-      page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'moderna', over, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
+      page = paginaModerna(g, over);
     } else if (ui.tutorial) page = renderTutorial(ui.tutorial.page, ui.tutorial.inGame);
     else if (!g) page = ui.screen === 'welcome' ? `<section class="card castle setup-card">${battlements}${renderWelcome(ui.welcome)}</section>` : renderSetup(ui);
     else if (ui.realmReview) page = renderRealmReview(ui.realmReview);
@@ -460,16 +466,38 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       const a = g.prossimoAvviso();
       if (a) ui.notice = notaioNotice(a, g);
     }
-    const decision = onTurn ? nozzeDecision(g) ?? prestitoDecision(g) ?? exp?.view.decision?.(g) ?? null : null;
-    const modal = !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto) : ui.notice ? renderNotice(ui.notice) : ui.trade.compra && g.state.phase.kind === 'commercio' ? renderCompraBorgo(g, ui.trade.compra) : decision ? renderDecision(decision) : '';
+    const decision: Decision | null = onTurn ? nozzeDecision(g) ?? prestitoDecision(g) ?? exp?.view.decision?.(g) ?? null : null;
+    // una proposta di pace o d'alleanza: la voce del messaggero; nella vista moderna il messo entra in città, e quando il signore gli è
+    // davanti il trattato sta nella colonna, al posto della pergamena in mezzo allo schermo
+    const trattato = decision?.trattato && !ui.tutorial && !ui.confirm && ui.benvenuto === null && !ui.notice ? decision.trattato : null;
+    const faseOra = g ? `${turnKey(g)}-${g.state.phase.kind}` : '';
+    if (ui.udienza && ui.udienza.fase !== faseOra) ui.udienza = undefined;
+    const ambasceria = g && decision?.trattato ? `${turnKey(g)}-${decision.trattato.k}-${decision.trattato.da}` : '';
+    // data la risposta, il messo riparte
+    if (ui.udienza && onTurn && ui.udienza.key !== ambasceria) ui.udienza.congedo = true;
+    const inColonna = moderna && !!trattato;
+    if (g && trattato) {
+      suonaVoce('voceMessaggero', `messaggero-${ui.slot}-${ambasceria}`);
+      if (inColonna) {
+        if (ui.udienza?.key !== ambasceria) ui.udienza = { key: ambasceria, fase: faseOra, pronta: false, congedo: false };
+        page = paginaModerna(g, { column: renderTrattato(decision!, ui.udienza.pronta) });
+      }
+    }
+    const modal = inColonna ? '' : !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto) : ui.notice ? renderNotice(ui.notice) : ui.trade.compra && g.state.phase.kind === 'commercio' ? renderCompraBorgo(g, ui.trade.compra) : decision ? renderDecision(decision) : '';
     // vista moderna: colonna e finestra scorrono per conto loro; il ridisegno non deve riportarle in cima finché la schermata è la stessa
-    const screen = moderna && g ? [turnKey(g), g.state.phase.kind, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
+    const screen = moderna && g ? [turnKey(g), g.state.phase.kind, inColonna && `${ambasceria}-${ui.udienza?.pronta}`, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
     const scrolled = ['.m-col', '.m-window'].map(sel => (screen && screen === lastScreen ? root.querySelector(sel)?.scrollTop ?? 0 : 0));
     lastScreen = screen;
     chiudiTip();
     root.innerHTML = c64ify(page + deed + overlay + modal);
     // il tema di guerra dura fino alla fine dell'anno della battaglia
     annoMusica(g && g.state.phase.kind !== 'fine' ? g.state.q : null);
+    // la fazione alle porte: il suo tema, da quando appare la vignetta a quando si è combattuto o pagato
+    const porte = g?.state.phase.kind === 'evento' && g.state.phase.awaitingChoice ? g.state.phase.faction ?? null : null;
+    // pagata la fazione, la sua vignetta resta senza musica
+    taci(!!g && fazionePagata(g.state.phase));
+    if (!porte) musicaFazione(null);
+    else if (onTurn && !ui.tutorial && !ui.interlude && !ui.scenes && ui.chronicleYear === null) musicaFazione(porte, g!.state.q);
     // la peste: la sua musica quando scoppia (dopo il fatto d'inizio anno, con il dialogo), poi silenzio finché dura
     if (!g || g.state.phase.kind === 'fine') fineMusicaPeste();
     else if (onTurn && !ui.tutorial && !ui.interlude) {
@@ -492,7 +520,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       else lasciaStacco();
       if (scena.effetto) suonaEffetto(scena.effetto, key);
     } else if (g && (onTurn || g.state.phase.kind === 'fine') && !ui.tutorial && !ui.interlude && ui.chronicleYear === null) {
-      const s = staccoDi(g, ui.benvenuto !== null ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
+      const s = staccoDi(g, ui.benvenuto !== null ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inColonna || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
       if (s) suonaStacco(s.tipo, s.key);
       else lasciaStacco();
     } else if (!ui.tutorial && ui.chronicleYear === null) lasciaStacco();
@@ -508,7 +536,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     cronacaPrima = ui.chronicleYear;
     if (g && onTurn && !ui.tutorial && !ui.interlude && ui.chronicleYear === null) {
       // le notizie d'inizio turno dell'espansione (un assalto, le catapulte sulle mura), o la schermata del momento
-      const d = g.state.phase.kind === 'commercio' && !ui.ext.seen && !inDialogo(g) ? exp?.view.effettoDispacci?.(g) ?? null : null;
+      const d = g.state.phase.kind === 'commercio' && !ui.ext.seen && !inColonna && !inDialogo(g) ? exp?.view.effettoDispacci?.(g) ?? null : null;
       const e = d ? { suono: d, key: `${turnKey(g)}-dispacci` } : effettoDi(g);
       if (e) suonaEffetto(e.suono, e.key);
       // il grido della gente all'imprevisto (dopo i dispacci, che hanno la precedenza)
@@ -532,8 +560,17 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       if (slot) {
         const rv = ui.realmReview, fine = g.state.phase.kind === 'fine' ? g.state.phase.winner : -1;
         const i = rv ? g.state.players.findIndex(x => x.feudo === rv.player.feudo) : g.state.players[fine] ? fine : g.state.current;
-        showCity(slot, cityModel(rv ? rv.player : g.state.players[i], cityExtra(g.state, i, rv ? 'autunno' : undefined)), sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined));
+        const chi = rv ? rv.player : g.state.players[i], citta = cityModel(chi, cityExtra(g.state, i, rv ? 'autunno' : undefined));
+        // la veduta del reame (a fine anno, e con la karta): l'inquadratura si allarga fino ai borghi
+        showCity(slot, rv || g.state.phase.kind === 'reame' ? vedutaReame(citta, chi, rv ? rv.year - 900 : g.state.q) : citta, sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined, rv ? null : ui.udienza));
       }
+      // il messo è arrivato e il signore gli è davanti: si legge il trattato
+      const attesa = inColonna && !ui.udienza?.pronta ? ui.udienza : undefined;
+      const leggi = () => { if (attesa && ui.udienza === attesa) apriTrattato(); };
+      udienzaCitta(attesa ? leggi : null);
+      // se la città non può mostrarlo (nessuna strada, scheda nascosta), dopo un po' si legge lo stesso
+      if (attesa && attesa !== attesaPrima) setTimeout(leggi, 15000);
+      attesaPrima = attesa;
       // il ciambellano in fuga per la città: un clic su di lui lo prende; se arriva alla porta è fuggito
       // (quello dell'imprevisto e quello dei fatti del reame)
       const fuga = () => (g.state.phase.kind === 'evento' || g.state.phase.kind === 'fatto') && !!g.state.phase.caccia && g.state.phase.awaitingChoice;
@@ -556,7 +593,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (modal) root.querySelector<HTMLButtonElement>('.notice .primary, .benv .primary')?.focus();
     if (ui.interlude && !ui.interlude.closing) root.querySelector<HTMLButtonElement>('.interlude button')?.focus();
     // i dispacci si srotolano una volta sola, quando la Delibera è davvero in vista (non sotto il siparietto)
-    if (g && !ui.interlude && !ui.tutorial && !ui.realmReview && ui.chronicleYear === null && !inDialogo(g)) ui.ext.seen = true;
+    if (g && !ui.interlude && !ui.tutorial && !ui.realmReview && ui.chronicleYear === null && !inDialogo(g) && !inColonna) ui.ext.seen = true;
     // salvataggio automatico nello slot della partita; a partita finita lo slot si libera
     if (ui.game && ui.slot) {
       if (ui.game.state.phase.kind === 'fine') deleteSave(ui.slot);
@@ -564,6 +601,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     }
   };
 
+  /** il messo che si aspettava al disegno precedente: il suo tempo massimo corre già */
+  let attesaPrima: UiState['udienza'];
+  const apriTrattato = () => {
+    if (!ui.udienza || ui.udienza.pronta) return;
+    ui.udienza.pronta = true;
+    suonaEffetto('pergamena');
+    render();
+  };
   let lastScreen = '';
   const chiudiTip = preparaSchedaTip(root);
   // per gli effetti sonori: cosa c'era al disegno precedente
@@ -716,6 +761,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'confirmNo':
         ui.confirm = null;
         return render();
+      case 'udienza':
+        return apriTrattato();
       case 'noticeClose':
         ui.notice = null;
         return render();
@@ -1617,7 +1664,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
               <span class="card-sub">da 0 a ${fmt(Math.min(800, g.luckCap()))} scudi, nessun rischio per i servi</span></button>
           </div>`;
       } else if (out?.choice) {
-        body = docked(renderOutcomeComic(out, comic.outcome!), effectBadges(out), proceed);
+        body = docked(renderOutcomeComic(out, comic.outcome!, ev.id), effectBadges(out), proceed);
       } else if (ev.effect.kind === 'impresa') {
         body = docked(renderEventComic(ev.id, ev.title, comic.event!), '<p class="big">Non dovete decidere ora: la carta resta fra le vostre <b>Imprese</b>, nel pannello a sinistra, e potete giocarla quando volete nei prossimi anni.</p>', proceed);
       } else if (ev.effect.kind === 'carta') {

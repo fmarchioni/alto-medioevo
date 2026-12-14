@@ -29,6 +29,11 @@ export type Luogo = 'nord' | 'ovest' | 'sud' | 'riva' | 'bosco' | 'palazzo' | 'p
   | 'oltre-porta-nord'
   /** la macchia dove si nascondono i briganti: oltre le mura, a nord-est della strada */
   | 'macchia'
+  /**
+   * l'udienza, sulla strada del nord: dove si ferma il messo e dove il signore gli sta davanti (in piazza; col palazzo chiuso dalla
+   * seconda cerchia, che li nasconderebbe, fra le due cerchie), da dove viene il messo e da che lato del palazzo esce il signore
+   */
+  | 'udienza' | 'udienza-signore' | 'udienza-messo' | 'udienza-palazzo'
   /** la caserma di Spade e castelli (senza: il palazzo) */
   | 'caserma'
   /** il lazzaretto fuori dalle mura, se c'è (senza: la strada del sud, dove si portano i morti) */
@@ -57,6 +62,10 @@ export interface Gruppo {
   marcia?: boolean;
   /** secondi per arrivare: si parte lungo la strada, a quella distanza dalla meta (la preda che deve uscire in fretta) */
   durata?: number;
+  /** parte solo quando il gruppo con questo indice (prima di lui) è arrivato */
+  dopo?: number;
+  /** il colloquio col messo: le porte si alzano al suo passaggio, e la città avvisa quando tutti sono al loro posto (udienzaCitta) */
+  udienza?: boolean;
 }
 
 /** Un incendio: dove e quanti focolai. */
@@ -385,7 +394,8 @@ const somma = (a: Copione, b: Copione): Copione => ({
  * nulla (veduta di fine anno, feudo di un altro signore).
  */
 /** `guerraQ`: nella veduta di fine anno, l'anno (q) di cui si mostra l'esercito che parte per la guerra (colonnaGuerra). */
-export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: number): Scena {
+export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: number, udienza?: Udienza | null): Scena {
+  if (udienza && !quiet) return conUdienza(sceneOf(st, i), udienza);
   const p = st.players[i], ph = st.phase;
   const soldati = subExt<SpadeState>(st, SPADE)?.soldati?.[i] ?? 0;
   const vita: Vita = { servi: p?.servi ?? 0, mercati: (p?.mercato ?? 1) - 1, soldati, piani: p?.palazzo ?? 0, folla: 1, mercato: false, raccolto: stagioneOf(ph.kind) === 'raccolto' };
@@ -501,6 +511,21 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
   };
 }
 
+/**
+ * Il messo con una proposta di pace o d'alleanza: entra a cavallo dalla porta nord e si ferma in piazza; allora il signore esce dal
+ * palazzo e gli si mette davanti. Data la risposta (`congedo`), il signore rientra e il messo riparte per dov'è venuto.
+ */
+export interface Udienza { key: string; congedo: boolean }
+function conUdienza(s: Scena, u: Udienza): Scena {
+  const mode: Mode = u.congedo ? 'parte' : 'arriva';
+  const due = [
+    g('cavaliere', 1, 'udienza-messo', 'udienza', 2.4, mode, { udienza: true, ...(u.congedo ? { attesa: 0.8 } : {}) }),
+    g('signore', 1, 'udienza-palazzo', 'udienza-signore', 1.2, mode, { udienza: true, ...(u.congedo ? { attesa: 0.3 } : { dopo: 0 }) }),
+  ];
+  // mentre si parlano la strada è loro: carri e reduci si vedono dopo
+  return { ...s, key: `${s.key}|udienza-${u.key}-${mode}`, gruppi: u.congedo ? [...due, ...s.gruppi] : due };
+}
+
 /** Un luogo del copione sulla pianta di questa città; `k` distingue i posti di uno stesso luogo (più case, più campi). */
 export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
   const D = edgeOf(m), first = (kind: string) => m.objects.find(o => o.kind === kind);
@@ -526,6 +551,10 @@ export function placeOf(m: CityModel, l: Luogo, k = 0): Pt {
       return porta ? [porta.gx, porta.gy - 1] : placeOf(m, 'soglia-nord');
     }
     case 'macchia': return [ROAD_X + 4, C - RING_2 - 6];
+    case 'udienza': return [ROAD_X, (m.mura ?? 0) >= 2 ? C - RING_1 - 4 : C];
+    case 'udienza-signore': return [ROAD_X, placeOf(m, 'udienza')[1] + 1];
+    case 'udienza-messo': return [ROAD_X, C - RING_2 - ((m.mura ?? 0) >= 1 ? 6 : 1)];
+    case 'udienza-palazzo': return (m.mura ?? 0) >= 2 ? [C + 1, C - 2] : [C, C + 2];
     case 'caserma': return at('caserma', [C, C + 2]);
     case 'lazzaretto': return at('lazzaretto', placeOf(m, 'sud'));
     case 'uscita-caserma': {

@@ -17,7 +17,7 @@ import type { Game } from '../domain/turn';
 import type { EsitoScontro, Scontro } from '../domain/types';
 import { SPADE_ID, subExt } from '../domain/vocazioni';
 import { RANGO } from '../domain/ranghi';
-import { musicaGuerra } from './musica';
+import { haTema, musicaGuerra } from './musica';
 import { rangoOf, type SpadeState } from '../expansions/spade-castelli/rules';
 
 /** Il rango medio dei soldati del signore `i` (src/domain/ranghi.ts); senza l'espansione dei soldati, medi. */
@@ -85,7 +85,8 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
     ruolo: 'difesa', fazione: FAZ,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
     titolo: `${p.name}: l'assalto`,
-    inizio: () => musicaGuerra('difesa', g.state.q),
+    // la fazione col suo tema: suona già dalla vignetta (musicaFazione, in app.ts), e l'arrivo non ha altri suoni
+    ...(haTema(f) ? { arrivoMuto: true } : { inizio: () => musicaGuerra('difesa', g.state.q) }),
   });
   const opt = FAZ.scelta ?? vignetta.scelte.find(x => BATTLE_OPTIONS.includes(x.id))!.id;
   if (!BATTLE_OPTIONS.includes(opt)) return { opt };
@@ -129,6 +130,8 @@ export async function battagliaBriganti(g: Game, testi: GiocoBriganti, forze: Fo
     ruolo: 'difesa', fazione: B,
     tinte: { aoe: true, feudo: p.feudo, fazione: B.colore },
     titolo: `${p.name}: i briganti`,
+    // al covo, o contro i briganti accampati, è chi gioca che assale
+    inizio: () => musicaGuerra(forze.banda !== undefined ? 'attacco' : 'difesa', g.state.q),
   });
   if (B.scelta !== 'pugna') return { scelta: 'riscatto' };
   const morti = caduti(a, soldati);

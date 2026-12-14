@@ -124,7 +124,7 @@ export interface ExpansionView {
    * scelta che il signore di turno deve fare prima di continuare (es. una proposta di pace),
    * mostrata come pergamena come gli imprevisti; ogni opzione è un pulsante data-act="ext" (null: nessuna)
    */
-  decision?(g: Game): { title: string; body: string; options: { label: string; op: string; target?: number; primary?: boolean }[] } | null;
+  decision?(g: Game): import('../ui/notice').Decision | null;
   /** scudi che l'azione spende (o promette, come un'offerta) prima di eseguirla: serve all'avviso di debito; 0 se non costa */
   cost?(g: Game, op: string, data: DOMStringMap, field: (name: string) => number): number;
   /** frase della cronaca per un fatto dell'espansione (null: non si racconta) */

@@ -76,6 +76,8 @@ export function renderRealmMap(players: Player[], markers = '', idx: number[] = 
   const leader = players.reduce((a, b) => (wealthIndex(b) > wealthIndex(a) ? b : a), players[0]);
   const used = new Set(players.map(p => p.feudo));
   const empty = MAP_POS.map(([x, y], i) => (used.has(i) ? '' : `<g class="map-empty">${cityDot(x, y, 5)}</g>`)).join('');
+  // i cartigli e la corona stanno sopra ai segni delle espansioni: gli anelli dei patti non coprono i nomi
+  const cartigli: string[] = [];
   const realms = players.map((p, k) => {
     const color = playerColor(idx[k] ?? k);
     const [px, py] = MAP_POS[p.feudo], [dx, dy] = SIDE[p.feudo];
@@ -85,6 +87,11 @@ export function renderRealmMap(players: Player[], markers = '', idx: number[] = 
       ? `<path d="M${cx - 16} ${cy - R - 2} l4 -14 6 8 6 -12 6 12 6 -8 4 14z" fill="#e3bb4f" stroke="#8a6420" stroke-width="1.5"/>` : '';
     const money = `${n(p.scudi)} scudi`;
     const LW = LABEL_W, ly = cy + R + 6;
+    cartigli.push(`<g class="map-cartiglio" data-f="${p.feudo}">
+      <rect x="${cx - LW / 2}" y="${ly}" width="${LW}" height="38" rx="4" fill="#f6ead0" fill-opacity=".92" stroke="#5a3d26" stroke-width="1.5"/>
+      ${fitText(cx, ly + 16, `${titleName(p.title)} ${esc(p.name)}`, 12, LW - 8, 'map-name')}
+      ${fitText(cx, ly + 32, `${FEUDI[p.feudo]} - ${money}`, 11, LW - 8, p.scudi < 0 ? 'map-money debt' : 'map-money')}
+      ${crown}</g>`);
     return `<g class="map-realm" data-f="${p.feudo}">
       <path d="M${px} ${py} L${cx} ${cy}" stroke="#2b2118" stroke-width="2"/>
       ${cityDot(px, py)}
@@ -93,11 +100,7 @@ export function renderRealmMap(players: Player[], markers = '', idx: number[] = 
       <g clip-path="url(#${clip})">${volti[k]
         ? `<rect x="${cx - R}" y="${cy - R}" width="${2 * R}" height="${2 * R}" fill="#2c4f96"/><image href="${volti[k]}" x="${cx - R * 1.24}" y="${cy - R * 1.24}" width="${2.48 * R}" height="${2.48 * R}"><title>${esc(p.name)}</title></image>`
         : realmScene(p, `reame di ${esc(p.name)}`, { x: cx - 100, y: cy - R, width: 200, height: 2 * R })}</g>
-      <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${color}" stroke-width="5"/>
-      <rect x="${cx - LW / 2}" y="${ly}" width="${LW}" height="38" rx="4" fill="#f6ead0" fill-opacity=".92" stroke="#5a3d26" stroke-width="1.5"/>
-      ${fitText(cx, ly + 16, `${titleName(p.title)} ${esc(p.name)}`, 12, LW - 8, 'map-name')}
-      ${fitText(cx, ly + 32, `${FEUDI[p.feudo]} - ${money}`, 11, LW - 8, p.scudi < 0 ? 'map-money debt' : 'map-money')}
-      ${crown}</g>`;
+      <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${color}" stroke-width="5"/></g>`;
   }).join('');
   // la veduta della città, quella dei medaglioni di prima (case, mercati, campi: si vede quanto è grande):
   // compare quando il mouse passa sul medaglione; sopra tutto il resto, per non finire sotto i vicini
@@ -113,7 +116,7 @@ export function renderRealmMap(players: Player[], markers = '', idx: number[] = 
   }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" class="realm-map" role="img" aria-label="carta del regno con i reami di tutti i signori">
     ${mapBackground()}
-    ${routes}${empty}${realms}${markers}${vedute}
+    ${routes}${empty}${realms}${markers}${cartigli.join('')}${vedute}
   </svg>`;
 }
 

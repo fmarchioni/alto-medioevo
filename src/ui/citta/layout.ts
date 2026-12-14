@@ -13,6 +13,7 @@
 import type { AnnataKind, Player } from '../../domain/types';
 import { realmCounts } from '../realm';
 import { CASERME_DISEGNATE } from './assets';
+import type { Contado } from './contado';
 
 /** lato della mappa in tessere */
 export const N = 24;
@@ -87,6 +88,10 @@ export interface CityModel {
   key: string;
   /** livello delle mura (0..5): con la grafica di AoE, più sono basse più il livello è basso */
   mura?: number;
+  /** la veduta del reame: i borghi da mostrare attorno alla città (contado.ts) */
+  contado?: Contado;
+  /** tessere fuori dalla mappa dove il bosco non cresce (attorno ai borghi) */
+  radura?: Set<number>;
 }
 
 export const tileKey = (gx: number, gy: number) => (gx + 64) * 256 + (gy + 64);

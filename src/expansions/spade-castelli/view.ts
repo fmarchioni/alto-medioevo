@@ -6,12 +6,14 @@
 import { quantoResa, VOCI_RESA } from '../../domain/resa';
 import { FEUDI, titleName, wealthIndex } from '../../domain/rank';
 import { cronacaBattaglia } from './cronaca-battaglia';
+import { anelliPatti } from './anelli';
+import { foglioTrattato } from './trattato-view';
 import { vietato } from '../../domain/vocazioni';
 import { BORGHI, recluteBorghi, uominiPartiti } from '../../domain/borghi';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
 import { helmet, person, shield, spear } from '../../ui/comics';
-import { MAP_POS, MAP_SIZE, mapBackground, markerPos, medalPos } from '../../ui/map';
+import { MAP_POS, MAP_SIZE, mapBackground, markerPos } from '../../ui/map';
 import { dispatchScrolls, type ScrollItem } from '../../ui/scrolls';
 import { dispaccioCasata } from '../../ui/prestiti';
 import { piuForte } from '../../ui/stacchi';
@@ -22,7 +24,7 @@ import type { ExpansionView, ExtActionResult, ExtCard, ExtUi, YearScene } from '
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
-  awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, BRIGAND_BAND, BRIGAND_PAY, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, canDriveBrigands, driveBrigands,
+  awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, bandaAccampata, riscattoBriganti, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, canDriveBrigands, driveBrigands,
   costoMura, LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
   RECLUTA_BORGO_COST, recruitBorghi, recluteBorghiRoom,
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
@@ -452,7 +454,7 @@ function dispatchItem(d: Dispatch, st: GameState): ScrollItem {
   return {
     title: 'Briganti nel feudo',
     from: 'dai boschi',
-    body: `${who(st.players[d.by])} vi ha mandato contro i briganti: finché restano, vi sottraggono un quarto delle rendite. Si scacciano con i soldati o si pagano ${BRIGAND_PAY} scudi.`,
+    body: `${who(st.players[d.by])} vi ha mandato contro <b>${n(bandaAccampata(st.players[st.current]))} briganti</b>: finché restano, vi sottraggono un quarto delle rendite. Si scacciano con i soldati o si paga loro un riscatto di ${n(riscattoBriganti(st.players[st.current]))} scudi.`,
   };
 }
 
@@ -748,12 +750,12 @@ function brigantiPanel(g: Game, st: SpadeState): string {
   const tried = st.lastDrive[me] === g.state.q;
   return `<p>I briganti si sono accampati nei vostri boschi: finché restano, vi sottraggono <b>${Math.round(BRIGAND_TAX * 100)}%</b> delle rendite.</p>
     <ul class="ext-ledger">
-      <li>Scacciarli: servono almeno ${WAR_MIN} soldati; la banda vale circa ${BRIGAND_BAND} uomini. Una prova l'anno.</li>
-      <li>Pagarli: ${BRIGAND_PAY} scudi e se ne tornano nei boschi.</li>
+      <li>Scacciarli: servono almeno ${WAR_MIN} soldati; la banda è di ${n(bandaAccampata(g.player))} uomini. Una prova l'anno.</li>
+      <li>Pagarli: ${n(riscattoBriganti(g.player))} scudi e se ne tornano nei boschi.</li>
     </ul>
     <div class="btns">
       <button data-act="ext" data-op="drive" ${s < WAR_MIN || tried ? 'disabled' : ''}>Scacciali con ${n(s)} soldati</button>
-      <button data-act="ext" data-op="pay">Pagali ${BRIGAND_PAY} scudi</button>
+      <button data-act="ext" data-op="pay">Pagali ${n(riscattoBriganti(g.player))} scudi</button>
     </div>${tried ? '<p class="hint">Quest\'anno avete già provato a scacciarli.</p>' : ''}`;
 }
 
@@ -769,25 +771,6 @@ const PANELS: Record<string, { title: string; render: (g: Game, st: SpadeState) 
 };
 
 // ---------------------------------------------------------------- vista
-
-/**
- * Due signori alleati in guerra: intorno ai due medaglioni lo stesso anello (giallo a tratti neri; se le alleanze
- * sono più d'una, ognuna ha la sua trama). Disegnato sopra il bordo del medaglione, sotto il cartiglio del nome.
- */
-const TRAME: [string, string][] = [['#e3bb4f', '#1e1a18'], ['#f6ead0', '#b3202a'], ['#7fc4e8', '#16324f'], ['#a5d67a', '#2b2118']];
-function anelliAlleanza(st: SpadeState, ps: Player[]): string {
-  return (st.alleanze ?? []).filter(x => ps[x.a]?.caduto === undefined && ps[x.b]?.caduto === undefined).map((x, k) => {
-    const [fondo, tratti] = TRAME[k % TRAME.length];
-    const titolo = `alleati: ${ps[x.a].name} e ${ps[x.b].name}`;
-    return [x.a, x.b].map(i => {
-      const [cx, cy, r] = medalPos(ps[i].feudo), rr = r + 10;
-      return `<g class="map-alleanza"><title>${titolo}</title>
-        <circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="#2b2118" stroke-width="9"/>
-        <circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${fondo}" stroke-width="6"/>
-        <circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${tratti}" stroke-width="6" stroke-dasharray="4 8"/></g>`;
-    }).join('');
-  }).join('');
-}
 
 export const view: ExpansionView = {
   title: 'Spade e Castelli',
@@ -903,7 +886,7 @@ export const view: ExpansionView = {
       case 'spy': return SPY_COST;
       case 'mercHire': return mercCost(g);
       case 'war': return k('war-sent') * CAMPAIGN_COST;
-      case 'pay': return BRIGAND_PAY;
+      case 'pay': return riscattoBriganti(g.player);
       case 'protRevenge': {
         const c = protezioneDi(st, me);
         return c ? c.quota : 0;
@@ -932,6 +915,23 @@ export const view: ExpansionView = {
           ...(mio === null ? [{ label: "Firmo l'alleanza", op: 'allianceAccept', target: ao.from, primary: true }] : []),
           { label: 'Respingo il messo', op: 'allianceReject', target: ao.from },
         ],
+        trattato: {
+          k: 'alleanza', da: ao.from,
+          html: foglioTrattato(g, {
+            k: 'alleanza', da: ao.from, chiede: 'la vostra Alleanza',
+            impegni: [
+              'a non muovervi guerra, e a richiamare gli eserciti in marcia contro di voi;',
+              'a combattere al vostro fianco, se i due eserciti arrivano nello stesso anno contro lo stesso nemico, e a spartire il bottino secondo i soldati di ciascuno;',
+              'a mandarvi i suoi volontari in difesa, quando li chiederete: una volta per uno, a turno.',
+            ],
+            incambio: '<b>E chiede altrettanto da Vostra Signoria.</b>',
+            durata: "L'alleanza dura finché uno dei due non la rompe.",
+            nota: [
+              ...(mio !== null ? [`avete già un alleato, ${who(ps[mio])}: per firmare dovreste prima rompere quell'alleanza.`] : []),
+              ...(f.conto > 0 ? ['ricordate che vi ha assalito senza che rendeste il colpo.'] : []),
+            ].join(' E '),
+          }),
+        },
       };
     }
     const pd = s ? null : protDecisione(g);
@@ -956,7 +956,7 @@ export const view: ExpansionView = {
     if (!s && x) {
       const f = feud(g, me, x.from), rep = reparation(g, me, x.from);
       const conto = f.conto > 0
-        ? ` Ricordate però che vi ha assalito ${plural(f.da, 'volta', 'volte')} e voi ${plural(f.a, 'volta', 'volte')}: il colpo non è stato reso${rep ? `, e per riparare l'offesa servirebbero almeno ${n(rep)} scudi` : ''}.`
+        ? ` Ricordate però che vi ha assalito ${plural(f.da, 'volta', 'volte')} e voi ${f.a ? plural(f.a, 'volta', 'volte') : 'mai'}: il colpo non è stato reso${rep ? `, e per riparare l'offesa servirebbero almeno ${n(rep)} scudi` : ''}.`
         : f.conto < 0 ? ` I conti non sono pari: siete voi ad averlo assalito senza che rendesse il colpo, e ora vi offre la pace.` : ' Fra voi i conti sono pari.';
       return {
         title: 'Ambasceria di pace',
@@ -965,6 +965,19 @@ export const view: ExpansionView = {
           { label: `Firmo la pace${x.dono ? ` (+${n(x.dono)} scudi)` : ''}`, op: 'treatyAccept', target: x.from, primary: true },
           { label: 'Respingo il messo', op: 'treatyReject', target: x.from },
         ],
+        trattato: {
+          k: 'pace', da: x.from,
+          html: foglioTrattato(g, {
+            k: 'pace', da: x.from, chiede: 'la vostra Pace',
+            impegni: [
+              `a non muovervi guerra per <b>${x.anni} anni</b>, fino alla fine del ${900 + g.state.q + x.anni - 1};`,
+              `a richiamare gli eserciti in marcia contro di voi${x.dono ? ';' : '.'}`,
+              ...(x.dono ? [`a versarvi in dono <b>${n(x.dono)} scudi</b>, all'atto della firma.`] : []),
+            ],
+            incambio: `<b>E chiede altrettanto da Vostra Signoria</b>${x.dono ? ', salvo il dono' : ''}: finché dura la pace, né guerra né eserciti in marcia contro ${FEUDI[ps[x.from].feudo]}.`,
+            nota: conto.trim().replace(/^(Ricordate|I|Fra)/, s => s.toLowerCase()).replace('ricordate però', 'ricordate'),
+          }),
+        },
       };
     }
     if (!s) return null;
@@ -976,6 +989,16 @@ export const view: ExpansionView = {
         { label: `Accetto la pace (${n(s.offerta!.price)} scudi)`, op: 'peaceAccept', target: s.target },
         { label: "Continuo l'assedio", op: 'peaceReject', target: s.target, primary: true },
       ],
+      trattato: {
+        k: 'pace', da: s.target,
+        html: foglioTrattato(g, {
+          k: 'pace', da: s.target, chiede: 'la Pace per il suo feudo assediato',
+          impegni: [`a versarvi <b>${n(s.offerta!.price)} scudi</b>, all'atto della firma.`],
+          incambio: `<b>In cambio chiede a Vostra Signoria</b> di togliere l'assedio a ${FEUDI[d.feudo]} e di richiamare a casa l'esercito.`,
+          durata: "Se rifiutate, l'assedio continua.",
+          nota: `al campo avete ${n(s.n)} soldati${s.cat ? ` e ${plural(s.cat, 'trabucco', 'trabucchi')}` : ''}, e ${s.wins} vittorie su ${Math.max(s.wins + 1, siegeNeed(g, s.target))}; la sua difesa conta ${n(def)} uomini.`,
+        }),
+      },
     };
   },
 
@@ -1019,7 +1042,7 @@ export const view: ExpansionView = {
       const [x, y] = markerPos(ps[st.brigands].feudo);
       return brigandToken(x, y);
     })();
-    return anelliAlleanza(st, ps) + wars + band;
+    return anelliPatti(st, state) + wars + band;
   },
 
   open(g, panel) {
@@ -1058,11 +1081,11 @@ export const view: ExpansionView = {
       <div class="btns"><button data-act="extClose" class="primary">${back}</button></div>`;
   },
 
-  // con le battaglie animate i briganti accampati nel feudo si scacciano sul campo: la banda è BRIGAND_BAND
+  // con le battaglie animate i briganti accampati nel feudo si scacciano sul campo: la banda è bandaAccampata
   campo(g, op) {
     if (op !== 'drive' || !canDriveBrigands(g).ok) return null;
     return {
-      briganti: BRIGAND_BAND, titolo: 'Scacciare i briganti',
+      briganti: bandaAccampata(g.player), titolo: 'Scacciare i briganti',
       sottotitolo: 'La banda accampata nei boschi del feudo vi sottrae un quarto delle rendite.',
       didascalia: `I vostri ${ss(g).soldati[g.state.current]} soldati escono a snidarla.`,
     };

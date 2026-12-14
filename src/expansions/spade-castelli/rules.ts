@@ -54,7 +54,7 @@
  *   Senza spia si vedono solo le mura e la milizia dei servi.
  * - Briganti: una pedina sulla carta. Chi subisce l'imprevisto dei briganti
  *   la manda sul feudo di un avversario, che perde un quarto delle rendite
- *   finché non li scaccia con i soldati o non paga 600 scudi.
+ *   finché non li scaccia con i soldati o non paga il riscatto (riscattoBriganti).
  *
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
@@ -69,7 +69,7 @@ import { haOpera, prossimaOpera, RISPARMIO_DA } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
 import { forzaInBattaglia, rangoArruolando, rangoDopoBattaglia } from '../../domain/ranghi';
 import { ACRI_PER_ACQUISTO, CANTIERI, COSTS, MAX_ACRI } from '../../domain/investments';
-import { RANK_THRESHOLDS, wealthIndex } from '../../domain/rank';
+import { rankOf, RANK_THRESHOLDS, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
@@ -78,7 +78,7 @@ import type { ActionResult, EsitoScontro, EventOutcome, Player, Scontro } from '
 import { CAMPI_MAX, CAMPO_BRUCIATO } from '../../domain/fazioni';
 import { VOCI_RESA, type PagamentoResa, type VoceResa } from '../../domain/resa';
 import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
-import { LEVA_ANNI, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore } from '../../domain/fazioni';
+import { LEVA_ANNI, tributeCost, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore } from '../../domain/fazioni';
 import {
   chiudiAnnoCondotte, COMMITTENTI, condotteBlock, condotteVisibili, condottieriOf, congedaCondotte, CONDOTTA_MIN, favoreDi, NEMICO, prendiCondotta, presa, richiamaCondotta, ritorni,
   type CondottaDispatch, type CondotteCtx, type CondotteState,
@@ -179,9 +179,20 @@ export const PEACE_PER_SOLDIER = 5;
 export const CONQUEST_SERVI = 0.5;
 /** quota delle rendite sottratta dai briganti al feudo che li ospita */
 export let BRIGAND_TAX = 0.25;
-export let BRIGAND_PAY = 600;
-/** forza della banda di briganti quando la si vuole scacciare */
+export let BRIGAND_PAY_TESTA = 2;
+/** ... o questa quota del tesoro, se è di più: un quarto di quella dei Franchi (tributeCost) */
+export let BRIGAND_PAY_TESORO = 0.03;
+/** i briganti accampati in un feudo quando il suo signore è messere, e quanti in più a ogni grado di rango (bandaAccampata) */
 export let BRIGAND_BAND = 150;
+export let BRIGAND_BAND_RANGO = 75;
+/** Quanti briganti si accampano nel feudo di `p`: pochi a inizio gioco, di più man mano che sale di rango. */
+export const bandaAccampata = (p: Player): number => BRIGAND_BAND + BRIGAND_BAND_RANGO * (rankOf(p) - 1);
+/**
+ * Quanto vogliono per andarsene: cresce col loro numero e col tesoro, ma senza macchine d'assedio fanno meno paura di un
+ * esercito, e non chiedono mai più dei Franchi (taratura: tools/taratura/briganti-riscatto.run.ts).
+ */
+export const riscattoBriganti = (p: Player): number =>
+  Math.min(tributeCost(p, 'franchi'), Math.max(Math.round(bandaAccampata(p) * BRIGAND_PAY_TESTA), INT(Math.max(0, p.scudi) * BRIGAND_PAY_TESORO)));
 /** imprevisti in cui le mura riducono le perdite: Longobardi e briganti del listato, e gli attacchi delle fazioni */
 export const RAID_EVENTS = [1, 7, 10, 11, 12, 13, 14];
 export const BRIGAND_EVENT = 7;
@@ -1142,6 +1153,8 @@ function publish(g: Game, w: WarResult): void {
  */
 function conquer(g: Game, attacker: number, target: number, w: WarResult, socio?: { owner: number; quota: number }): void {
   const st = ss(g), ps = g.state.players, p = ps[attacker], d = ps[target];
+  // prima del tesoro: il dono di una pace proposta e mai firmata torna al caduto, e va a chi lo ha vinto
+  sciogliTrattati(g, target);
   // attacco comune: terre, servi e tesoro si dividono con l'alleato, in proporzione ai soldati rimasti
   const quota = socio?.quota ?? 0, s = socio ? ps[socio.owner] : null;
   const acriTot = Math.max(0, d.acri), serviTot = INT(Math.max(0, d.servi) * CONQUEST_SERVI), scudiTot = INT(Math.max(0, d.scudi));
@@ -1670,6 +1683,14 @@ function settleTreaty(g: Game, x: PropostaTrattato, accept: boolean): void {
   note(g, x.to, 'treaty', { other: x.from, fino: 900 + fino, dono: x.dono, gave: 0 });
 }
 
+/** Il feudo di `i` è caduto: i suoi trattati e le proposte di pace, sue e a lui, non valgono più; i doni tornano a chi li offriva. */
+function sciogliTrattati(g: Game, i: number): void {
+  const st = ss(g);
+  for (const x of (st.proposte ?? []).filter(y => y.from === i || y.to === i)) g.state.players[x.from].scudi += x.dono;
+  st.proposte = (st.proposte ?? []).filter(y => y.from !== i && y.to !== i);
+  st.trattati = (st.trattati ?? []).filter(t => t.a !== i && t.b !== i);
+}
+
 /**
  * Risposta di un signore del computer. Chi è stato assalito senza rendere il
  * colpo vuole vendetta: accetta solo un dono che ripari. A conti pari la pace
@@ -1696,6 +1717,8 @@ function botAcceptsTreaty(g: Game, x: PropostaTrattato, level: string, rnd: () =
  */
 function treatyTurn(g: Game): void {
   const st = ss(g), me = g.state.current, q = g.state.q;
+  // nei salvataggi vecchi le proposte e i trattati dei feudi caduti restavano
+  g.state.players.forEach((p, i) => { if (p.caduto !== undefined) sciogliTrattati(g, i); });
   for (const x of treatyOffersBy(st, me).filter(y => y.q < q)) {
     g.player.scudi += x.dono;
     st.proposte = (st.proposte ?? []).filter(y => y !== x);
@@ -2398,7 +2421,7 @@ export function driveBrigands(g: Game, campo?: { win: boolean; caduti: number })
   const st = ss(g), me = g.state.current;
   const rnd = roll(st);
   st.lastDrive[me] = g.state.q;
-  const dadi = st.soldati[me] * (0.7 + 0.6 * rnd()) > BRIGAND_BAND * (0.7 + 0.6 * rnd()), perdite = rnd();
+  const dadi = st.soldati[me] * (0.7 + 0.6 * rnd()) > bandaAccampata(g.player) * (0.7 + 0.6 * rnd()), perdite = rnd();
   const win = campo ? campo.win : dadi;
   const lost = campo
     ? Math.min(st.soldati[me], Math.max(0, Math.round(campo.caduti)))
@@ -2415,10 +2438,11 @@ export function payBrigands(g: Game): ActionResult {
   if (no) return no;
   const st = ss(g), me = g.state.current, p = g.player;
   if (st.brigands !== me) return { ok: false, reason: 'non ci sono briganti nel vostro feudo' };
-  if (!canSpend(p, BRIGAND_PAY)) return { ok: false, reason: 'tesoro e credito insufficienti' };
-  p.scudi -= BRIGAND_PAY;
+  const amount = riscattoBriganti(p);
+  if (!canSpend(p, amount)) return { ok: false, reason: 'tesoro e credito insufficienti' };
+  p.scudi -= amount;
   st.brigands = null;
-  note(g, me, 'brigandsPaid', { amount: BRIGAND_PAY });
+  note(g, me, 'brigandsPaid', { amount });
   return { ok: true };
 }
 
@@ -2789,14 +2813,15 @@ function botBrigands(c: BotCtx): void {
   const st = ss(g), me = g.state.current, p = g.player;
   if (st.brigands !== me) return;
   const expectedLoss = Math.max(0, p.credito) * BRIGAND_TAX;
-  const tryDrive = st.soldati[me] >= (level === 'difficile' ? 200 : WAR_MIN) && st.lastDrive[me] !== g.state.q;
+  const tryDrive = st.soldati[me] >= (level === 'difficile' ? Math.max(WAR_MIN, Math.ceil((bandaAccampata(p) * 4) / 3)) : WAR_MIN) && st.lastDrive[me] !== g.state.q;
   if (tryDrive && (level !== 'facile' || rnd() < 0.5)) {
     const r = driveBrigands(g);
     if (r.ok) log.push(r.win ? 'scaccia i briganti dal feudo' : 'prova a scacciare i briganti, ma è respinto');
     if (st.brigands !== me) return;
   }
-  const pay = level === 'difficile' ? expectedLoss > BRIGAND_PAY : level === 'medio' ? p.scudi > 2000 : rnd() < 0.3;
-  if (pay && p.scudi >= BRIGAND_PAY && payBrigands(g).ok) log.push(`paga ${BRIGAND_PAY} scudi perché i briganti se ne vadano`);
+  const riscatto = riscattoBriganti(p);
+  const pay = level === 'difficile' ? expectedLoss > riscatto : level === 'medio' ? p.scudi > 2000 : rnd() < 0.3;
+  if (pay && p.scudi >= riscatto && payBrigands(g).ok) log.push(`paga ${riscatto} scudi perché i briganti se ne vadano`);
 }
 
 // ---------------------------------------------------------------- agganci
@@ -3216,8 +3241,12 @@ export const REGOLABILI = {
   set SOLDO(v: number) { SOLDO = v; },
   get BRIGAND_BAND() { return BRIGAND_BAND; },
   set BRIGAND_BAND(v: number) { BRIGAND_BAND = v; },
-  get BRIGAND_PAY() { return BRIGAND_PAY; },
-  set BRIGAND_PAY(v: number) { BRIGAND_PAY = v; },
+  get BRIGAND_BAND_RANGO() { return BRIGAND_BAND_RANGO; },
+  set BRIGAND_BAND_RANGO(v: number) { BRIGAND_BAND_RANGO = v; },
+  get BRIGAND_PAY_TESTA() { return BRIGAND_PAY_TESTA; },
+  set BRIGAND_PAY_TESTA(v: number) { BRIGAND_PAY_TESTA = v; },
+  get BRIGAND_PAY_TESORO() { return BRIGAND_PAY_TESORO; },
+  set BRIGAND_PAY_TESORO(v: number) { BRIGAND_PAY_TESORO = v; },
   get BRIGAND_TAX() { return BRIGAND_TAX; },
   set BRIGAND_TAX(v: number) { BRIGAND_TAX = v; },
 };

@@ -34,6 +34,7 @@
     "voceLadro": { "file": "voci/ladro.mp3", "volume": 0.9 },
     "voceFuoco": { "file": "voci/fuoco.mp3", "volume": 0.9 },
     "voceCavallette": { "file": "voci/cavallette.mp3", "volume": 0.9 },
-    "voceRibellione": { "file": "voci/ribellione.mp3", "volume": 0.9 }
+    "voceRibellione": { "file": "voci/ribellione.mp3", "volume": 0.9 },
+    "voceMessaggero": { "file": "voci/messaggero.mp3", "volume": 0.9 }
   }
 }

@@ -6,8 +6,10 @@
  */
 import { INCENDIO_MIN, type FattoId } from '../domain/fatti';
 import { FUGA_EVENT, RIOT_EVENT } from '../domain/gabelle';
+import type { FactionOption } from '../domain/fazioni';
 import type { Game } from '../domain/turn';
-import type { Stacco } from './musica';
+import type { GameState } from '../domain/types';
+import { haTema, type Stacco } from './musica';
 
 /** Più tracce nella stessa schermata: suona la più forte. */
 export const PRIORITA: readonly Stacco[] = ['requiem', 'sin', 'battaglia', 'vittoria', 'sconfitta', 'nozze', 'intrigo', 'gloria', 'alleluia', 'scongiuro', 'sorpresa', 'festa'];
@@ -37,6 +39,11 @@ const FATTO: Record<FattoId, Stacco> = {
   ciambellano: 'intrigo',
 };
 
+const PAGARE: readonly FactionOption[] = ['tributo', 'riscatto', 'corrompere', 'passaggio', 'sottomettersi'];
+/** La vignetta dopo aver pagato una fazione, senza combattere: nessuna musica finché non si prosegue (taci, musica.ts). */
+export const fazionePagata = (ph: GameState['phase']): boolean =>
+  ph.kind === 'evento' && !!ph.faction && !ph.awaitingChoice && ph.outcome?.win === undefined && !!ph.outcome?.option && PAGARE.includes(ph.outcome.option);
+
 /** Esito con il segno: guadagno o perdita. */
 const segno = (o: { scudi: number; servi: number }): Stacco => (o.scudi + o.servi * 10 >= 0 ? 'festa' : 'scongiuro');
 
@@ -52,9 +59,11 @@ export function staccoDi(g: Game, avviso: Stacco | null = null, dispacci: Stacco
     case 'evento': {
       // fazioni, tributo longobardo e briganti (pugna o riscatto): prima la battaglia, poi l'esito
       if (ph.faction || ph.eventId === 1 || ph.eventId === 7) {
+        // la fazione col suo tema (musicaFazione): all'arrivo nient'altro
+        if (ph.awaitingChoice && ph.faction && haTema(ph.faction)) return null;
         if (ph.awaitingChoice) return { tipo: 'battaglia', key: `${base}-${ph.eventId}-prima` };
         const o = ph.outcome;
-        if (!o) return null;
+        if (!o || fazionePagata(ph)) return null;
         if ((o.pacts ?? []).some(x => x.kind === 'clausole')) return { tipo: 'intrigo', key: `${base}-${ph.eventId}-esito` };
         return { tipo: o.win === true ? 'festa' : o.win === false ? 'scongiuro' : segno(o), key: `${base}-${ph.eventId}-esito` };
       }

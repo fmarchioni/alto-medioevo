@@ -20,7 +20,7 @@ import { RENDITA } from '../domain/economy';
 import { ABILITA, EVENTS, REGOLABILI as EVENTI } from '../domain/events';
 import { REGOLABILI as FATTI } from '../domain/fatti';
 import { FACTION_STRENGTH, PACT_YEARS, REGOLABILI as FAZ } from '../domain/fazioni';
-import { ARIETE, CAMPALE, CAVALLERIA, CAVALLO, COMBAT, FORMAZIONI, FORTUNA, ONDATE, PIETRE, RESA, RESTAURO, RICOSTRUZIONE, SCHERMAGLIA, REGOLABILI as SIM } from '../battaglia/sim';
+import { ARIETE, CAMPALE, CAVALLERIA, CAVALLO, COMBAT, FORMAZIONI, FORTUNA, ONDATE, PERDITE, PIETRE, RESA, RESTAURO, RICOSTRUZIONE, SCHERMAGLIA, REGOLABILI as SIM } from '../battaglia/sim';
 import { FAZIONI, RITORSIONE } from '../battaglia/fazioni';
 import { BRIGANTI } from '../battaglia/briganti';
 import { CONSIGLIERE } from '../battaglia/consigliere';
@@ -147,6 +147,7 @@ apriSezione('battaglie', 'Battaglie');
   tabella(g, 'CAVALLO', CAVALLO, { vel: 'velocità a cavallo', danno: 'danno in più', carica: 'il primo colpo in mischia vale tante volte' });
   tabella(g, 'CAVALLERIA', CAVALLERIA);
   tabella(g, 'ARIETE', ARIETE);
+  tabella(g, 'PERDITE', PERDITE, { scambio: 'perdite minime per ogni nemico ucciso' });
   tabella(g, 'PIETRE', PIETRE, { danno: 'danno del trabucco sugli uomini' });
   tabella(g, 'FORTUNA', FORTUNA);
   tabella(g, 'FORMAZIONI', FORMAZIONI);
@@ -197,8 +198,10 @@ scalari(gruppo('spade', 'Spade e Castelli: la guerra', "Solo con l'espansione Sp
   MARCH_SICKNESS: 'malattia al ritorno, per anno di viaggio',
   CAPITANO_FORZA: "il capitano resta all'assedio se ha tante volte la difesa",
   BRIGAND_TAX: 'rendite sottratte dai briganti',
-  BRIGAND_PAY: 'scudi per pagare i briganti',
-  BRIGAND_BAND: 'forza della banda da scacciare',
+  BRIGAND_PAY_TESTA: 'riscatto dei briganti: scudi per ogni uomo della banda',
+  BRIGAND_PAY_TESORO: 'riscatto dei briganti: o questa quota del tesoro, se è di più',
+  BRIGAND_BAND: 'briganti accampati nel feudo di un messere',
+  BRIGAND_BAND_RANGO: 'briganti accampati in più a ogni grado di rango',
 });
 
 // ================================================================ IMPREVISTI

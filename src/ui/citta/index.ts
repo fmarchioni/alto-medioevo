@@ -21,11 +21,14 @@ import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, g
 import { Effects, type Emitter } from './effects';
 import { depthOf, TH, toWorld, TW } from './iso';
 import { added, addedFields, BANK_X, C, hash, RIVER_W, type CityModel, type CityObject } from './layout';
-import { drawFrame, drawStatic, frameFor, K, makeLayer, PEOPLE, place, VENTO, ventoMercato, ZOOM_MAX, type Camera, type Figure, type Placed } from './render';
+import { conBorghi, type Contado } from './contado';
+import { targhe } from './targhe';
+import { drawFrame, drawStatic, frameFor, frameReame, K, makeLayer, MONDO_REAME, MONDO_REAME_VICINO, PEOPLE, place, VENTO, WORLD, ventoMercato, ZOOM_MAX, type Camera, type Figure, type Mondo, type Placed } from './render';
 import { INCENDIO_SECONDI, placeOf, type Luogo, type Scena } from './scene';
 import { advance, alLavoro, ambient, blockedOf, facing, makeWalker, PASSO_LUNGO, portaCasa, poseOf, postoReliquia, route, SOSTITUTI, stepOf, type Pt, type Walker } from './walkers';
 
 export { cityModel } from './layout';
+export { vedutaReame } from './contado';
 export { INCENDIO_SECONDI, sceneOf } from './scene';
 export { cityExtra } from './stato';
 
@@ -49,6 +52,11 @@ export interface Abilita { finito(presi: number): void }
 let abilitaAttiva: Abilita | null = null;
 export function abilitaCitta(c: Abilita | null): void {
   abilitaAttiva = c;
+}
+/** Chi aspetta che il messo e il signore siano l'uno davanti all'altro (Gruppo.udienza): una volta per scena. */
+let udienzaAttesa: (() => void) | null = null;
+export function udienzaCitta(pronta: (() => void) | null): void {
+  udienzaAttesa = pronta;
 }
 export function cacciaPreda(c: Caccia | null): void {
   caccia = c;
@@ -112,7 +120,7 @@ function createCity(): City {
   const ambiente = new Ambiente();
   /** la grafica di AoE è accesa (si legge una volta: cambia solo ricaricando la pagina) */
   const aoeAcceso = graficaAoe();
-  let layer: HTMLCanvasElement | null = null;
+  let layer: HTMLCanvasElement | null = null, layerDi: Mondo = WORLD;
   let statics: Placed[] = [];
   let model: CityModel | null = null;
   let scene: Scena | null = null;
@@ -131,18 +139,82 @@ function createCity(): City {
   // scelte del giocatore: ingrandimento (ricordato fra le partite) e punto inquadrato (null = il centro della città)
   let zoom = loadZoom();
   let view: { x: number; y: number } | null = null;
+  /**
+   * La veduta del reame (CityModel.contado): l'inquadratura si allarga fino ai borghi. `contado` è quel che si disegna: resta
+   * finché l'inquadratura non è tornata sulla città, così i borghi non spariscono sotto gli occhi. Ingrandimento e punto
+   * inquadrato sono suoi, e ogni volta ripartono dalla veduta intera.
+   */
+  let contado: Contado | null = null, reame = false, zoomReame = 1, viewReame: { x: number; y: number } | null = null;
+  /** quando alzare la polvere sulle case nuove dei borghi (a inquadratura allargata) */
+  let cantiereBorghi = Infinity;
+  /** quando si è entrati nella veduta del reame, o se ne è usciti */
+  let reameAt = 0;
+  let unito: { m: CityModel; c: Contado; tutto: CityModel } | null = null;
+  /** Ciò che si disegna: la città, e i borghi se si vedono. */
+  const quadro = (m: CityModel): CityModel => {
+    if (!contado) return m;
+    if (unito?.m !== m || unito.c !== contado) unito = { m, c: contado, tutto: conBorghi(m, contado) };
+    return unito.tutto;
+  };
+  const mira = (cw: number, ch: number, v = reame ? viewReame : view, z = reame ? zoomReame : zoom): Camera =>
+    reame ? frameReame(cw, ch, v ?? undefined, z) : frameFor(frameExtent(model!), cw, ch, v ?? home, z);
   const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ------------------------------------------------------------ omini ed effetti dalla scena
+
+  /** Nei borghi: qualcuno per le strade e verso i campi; i briganti nel covo; con la peste, nessuno. */
+  const genteDeiBorghi = (m: CityModel): Walker[] => {
+    if (!contado) return [];
+    const tutto = quadro(m), blocked = blockedOf(tutto), out: Walker[] = [];
+    for (const b of contado.borghi) {
+      if (b.stato === 'peste') continue;
+      const [cx, cy] = b.centro, r = (k: number, salt: number) => hash(m.seed + b.i, k, salt, 71);
+      const case_ = b.objects.filter(o => o.kind === 'casa');
+      const campi = [...b.ground].filter(([, g]) => g.sprite === 'arato').map(([t]): Pt => [Math.floor(t / 256) - 64, (t % 256) - 64]);
+      const n = Math.min(9, Math.round(2 + Math.sqrt(b.abitanti) / 9));
+      for (let k = 0; k < n && case_.length; k++) {
+        const da = case_[Math.floor(r(k, 1) * case_.length)];
+        const a: Pt = campi.length && r(k, 2) < 0.5 ? campi[Math.floor(r(k, 3) * campi.length)] : r(k, 4) < 0.5 ? [cx, cy + Math.round(r(k, 3) * 8 - 4)] : [cx + Math.round(r(k, 3) * 8 - 4), cy];
+        const via = route(tutto, blocked, [da.gx, da.gy], a);
+        if (!via || via.length < 2) continue;
+        const sprite = b.stato === 'covo' ? 'brigante' : ['contadino', 'contadina', 'servo', 'portatrice'][Math.floor(r(k, 5) * 4)];
+        out.push(makeWalker(`borgo-${b.i}-${k}`, sprite, via, { speed: 0.9 + r(k, 6) * 0.4, wait: r(k, 7) * 5, pause: [2 + r(k, 8) * 6, 2 + r(k, 9) * 5], side: (r(k, 10) - 0.5) * 0.36 }));
+      }
+    }
+    // i mercanti fra la città e i borghi (non dove ci sono i briganti o la peste)
+    for (const b of contado.borghi) {
+      if (b.stato === 'peste' || b.stato === 'covo') continue;
+      const via = route(tutto, blocked, b.centro, [C + 2, C + 2]);
+      if (via && via.length > 1) out.push(makeWalker(`borgo-${b.i}-mercante`, 'mercante-asino', via, { speed: 0.9, wait: b.i * 3, pause: [5, 8], side: 0.15 }));
+    }
+    return out;
+  };
+  /** Il fumo dei camini nei borghi (qualche casa, l'opificio) e quello nero delle case bruciate nel covo; con la peste, camini spenti. */
+  const fumoDeiBorghi = () => {
+    for (const b of contado?.borghi ?? []) {
+      if (b.stato === 'peste') continue;
+      let n = 0;
+      for (const o of b.objects) {
+        if (o.kind !== 'opificio' && o.kind !== 'accampamento' && !(o.kind === 'casa' && hash(b.i, o.gx, o.gy, 72) < 0.25 && n++ < 5)) continue;
+        const s = o.size, p = center(o.gx + (s - 1) / 2, o.gy + (s - 1) / 2);
+        effects.add({ kind: 'fumo', x: p.x + 4, y: p.y - (o.kind === 'casa' ? 36 : 56), rate: o.kind === 'casa' ? 1.4 : 3, group: 'vita' });
+      }
+      for (const [t, g] of b.ground) if (g.sprite === 'bruciato') {
+        const p = center(Math.floor(t / 256) - 64, (t % 256) - 64);
+        effects.add({ kind: 'fumo', x: p.x, y: p.y - 6, rate: 2.4, spread: 12, group: 'vita' });
+      }
+    }
+  };
 
   /** La vita di tutti i giorni: chi c'era e fa ancora la stessa strada continua da dov'è. */
   const populate = () => {
     if (!model || !scene) return;
     const chiave = (w: Walker) => `${w.id}|${w.path.join(';')}|${w.lavoro ?? ''}`;
     const old = new Map(folk.map(w => [chiave(w), w]));
-    folk = ambient(model, scene.vita).map(w => old.get(chiave(w)) ?? w);
+    folk = [...ambient(model, scene.vita), ...genteDeiBorghi(model)].map(w => old.get(chiave(w)) ?? w);
     reliquia = scene.vita.reliquia ? postoReliquia(model)?.reliquia ?? null : null;
     effects.clear('vita');
+    fumoDeiBorghi();
     if (scene.vita.folla < 0.3) return;
     // fumo dai camini: qualche casa, gli opifici, l'accampamento
     let n = 0;
@@ -170,6 +242,9 @@ function createCity(): City {
   /** Dove si sono disegnati gli omini bersaglio nell'ultimo fotogramma: il clic li cerca lì */
   let bersagliVisti: { w: Walker; x: number; y: number; wd: number; ht: number }[] = [];
   let fuocoChiuso = false;
+  /** È del colloquio col messo (Gruppo.udienza)? */
+  const inUdienza = (w: Walker) => w.id.startsWith('scena') && !!scene?.gruppi[Number(w.id.split('-')[1])]?.udienza;
+  let udienzaDetta = false;
   const quantiBersagli = () => focolai.length + cast.filter(bersaglio).length;
   const chiudiFuoco = () => {
     if (fuocoChiuso || !quantiBersagli()) return;
@@ -196,7 +271,9 @@ function createCity(): City {
 
   /** Gli attori dell'imprevisto e i suoi effetti. */
   const stage = () => {
+    const prima = cast;
     cast = [];
+    udienzaDetta = false;
     effects.clear('scena');
     sceneAt = clock;
     if (scene?.tinta !== tintNow) {
@@ -219,10 +296,15 @@ function createCity(): City {
         // in doppia fila: chi sta dietro si ferma prima e parte dopo
         const row = Math.floor(j / 2), len = makeWalker('', '', path).cum.slice(-1)[0];
         const leaving = gr.mode === 'parte';
+        // chi aspetta che un altro gruppo sia arrivato
+        const arrivo = gr.dopo === undefined ? 0 : Math.max(0, ...cast.filter(w => w.id.startsWith(`scena-${gr.dopo}-`)).map(w => w.wait + w.stop / w.speed));
         cast.push(makeWalker(`scena-${gi}-${j}`, gr.sprite, path, {
           mode: gr.mode, speed: gr.speed * (1 + (hash(m.seed, gi, j, 41) - 0.5) * 0.08), side: gr.n > 1 ? (j % 2 ? 0.22 : -0.22) : 0, stop: len - row * 0.85,
-          wait: (gr.attesa ?? 0) + (leaving ? (Math.ceil(gr.n / 2) - 1 - row) * 0.25 : spread ? j * 0.4 : (row * 0.85) / gr.speed), ...(gr.torce ? { torch: true } : {}),
+          wait: arrivo + (gr.attesa ?? 0) + (leaving ? (Math.ceil(gr.n / 2) - 1 - row) * 0.25 : spread ? j * 0.4 : (row * 0.85) / gr.speed), ...(gr.torce ? { torch: true } : {}),
         }));
+        // congedati prima di essere arrivati: tornano indietro da dove sono
+        const w = cast[cast.length - 1], era = gr.udienza && leaving ? prima.find(x => x.sprite === w.sprite && x.mode === 'arriva') : undefined;
+        if (era) [w.pos, w.alpha] = [Math.min(w.pos, era.pos), era.alpha];
       }
     });
     // la preda senza una strada (non dovrebbe succedere): è come se fosse fuggita
@@ -558,12 +640,11 @@ function createCity(): City {
     });
   };
 
-  /** Croci di legno accanto alla chiesa. */
-  const crossFigures = (m: CityModel, out: Figure[]) => {
-    const t = placeOf(m, 'chiesa');
+  /** Croci di legno davanti al lotto della chiesa (2×2) in `t`, una dopo l'altra dall'istante `da`. */
+  const crossFigures = (t: Pt, da: number, out: Figure[]) => {
     for (let k = 0; k < 6; k++) {
       const gx = t[0] + 0.3 + (k % 3) * 0.55, gy = t[1] + 2.3 + Math.floor(k / 3) * 0.5, p = toWorld(gx, gy);
-      if (clock - tintAt < 1 + k * 0.7) continue;
+      if (clock - da < 1 + k * 0.7) continue;
       out.push({
         x: p.x - 5, y: p.y - 15, w: 10, h: 17, depth: gx + gy,
         paint(c) {
@@ -611,7 +692,7 @@ function createCity(): City {
     if (strutture.model === m) return strutture;
     // i cinque livelli delle mura: più bassi i primi, e la cerchia interna (del palazzo) più bassa dell'esterna, per vedere la città
     const giu = MURA_BASSE[m.mura ?? 5] ?? 0;
-    const tutte = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0, bassa: o.id.startsWith('mura-2-') ? Math.min(MURA_BASSA_MAX, Math.max(MURA_INTERNA, giu + 6)) : giu }));
+    const tutte: Struttura[] = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0, bassa: o.id.startsWith('mura-2-') ? Math.min(MURA_BASSA_MAX, Math.max(MURA_INTERNA, giu + 6)) : giu }));
     return (strutture = { model: m, tutte, dove: new Map(tutte.map(s => [`${s.o.gx},${s.o.gy}`, s])) });
   };
   const muraFigures = (m: CityModel, out: Figure[]) => {
@@ -673,7 +754,35 @@ function createCity(): City {
     }
   };
 
+  /** Il messo e il signore sono fermi l'uno davanti all'altro (o `subito`): chi aspetta lo viene a sapere. */
+  const avvisaUdienza = (subito = false) => {
+    if (udienzaDetta || !udienzaAttesa) return;
+    const due = cast.filter(inUdienza);
+    if (!due.length || due.some(w => w.mode !== 'arriva' || (!subito && w.pos < w.stop))) return;
+    udienzaDetta = true;
+    setTimeout(() => udienzaAttesa?.(), 0);
+  };
+  /** Le porte di AoE si alzano quando il messo è vicino, e riscendono dietro di lui (come sul campo di battaglia). */
+  const CANCELLO = { vicino: 2.6, secondi: 0.8 };
+  const cancelli = (m: CityModel, dt: number) => {
+    if (!muraAoe()) return;
+    const passanti = cast.filter(inUdienza).map(w => poseOf(w));
+    for (const s of struttureDi(m).tutte) {
+      if (s.o.kind !== 'porta') continue;
+      const vuole = passanti.some(p => Math.hypot(p.gx - s.o.gx - 0.5, p.gy - s.o.gy - 0.5) < CANCELLO.vicino) ? 1 : 0, ora = s.aperta ?? 0;
+      if (vuole !== ora) s.aperta = Math.max(0, Math.min(1, ora + Math.sign(vuole - ora) * (dt / CANCELLO.secondi)));
+    }
+  };
+
   // ------------------------------------------------------------ ciclo
+
+  const lasciaReame = () => {
+    contado = null;
+    unito = null;
+    cantiereBorghi = Infinity;
+    staticDirty = true;
+    populate();
+  };
 
   const frame = (now: number) => {
     raf = 0;
@@ -693,11 +802,16 @@ function createCity(): City {
       canvas.width = Math.round(cw * px);
       canvas.height = Math.round(ch * px);
     }
+    // nella veduta del reame lo strato è quello leggero, o quello fine se ci si avvicina
+    const voluto = reame ? (mira(cw, ch).z * px > 1 ? MONDO_REAME_VICINO : MONDO_REAME) : contado ? layerDi : WORLD;
+    if (voluto !== layerDi) staticDirty = true;
     if (staticDirty) {
-      layer ??= makeLayer();
+      // la veduta del reame ha un mondo più largo: lo strato si rifà quando si entra e quando si esce
+      const mondo = voluto, tutto = quadro(model);
+      if (!layer || layerDi !== mondo) [layer, layerDi] = [makeLayer(mondo), mondo];
       // senza gli edifici che si disegnano animati (aoeFigures); con la grafica di AoE, le sue case
-      const fermi = model.objects.filter(o => !aoeEdificio(o) && !(muraAoe() && pezzoDiMura(o))), conAoe = graficaAoe() ? casePerAoe(model, fermi) : fermi;
-      statics = drawStatic(layer, conAoe.length < model.objects.length || conAoe !== fermi ? { ...model, objects: conAoe } : model, assets);
+      const fermi = tutto.objects.filter(o => !aoeEdificio(o) && !(muraAoe() && pezzoDiMura(o))), conAoe = graficaAoe() ? casePerAoe(tutto, fermi) : fermi;
+      statics = drawStatic(layer, conAoe.length < tutto.objects.length || conAoe !== fermi ? { ...tutto, objects: conAoe } : tutto, assets, undefined, mondo);
       staticDirty = false;
     }
     const still = reduced();
@@ -705,15 +819,24 @@ function createCity(): City {
     last = now;
     clock += dt;
     // l'inquadratura segue la città che cresce, senza scatti
-    const target = frameFor(frameExtent(model), cw, ch, view ?? home, zoom);
+    const target = mira(cw, ch);
     if (!cam || still) cam = target;
     else {
-      const step = (a: number, b: number, eps: number) => (Math.abs(b - a) < eps ? b : a + (b - a) * 0.08);
+      // verso il reame e ritorno si va più piano, perché si veda il paese aprirsi
+      const passo = contado ? 0.05 : 0.08, step = (a: number, b: number, eps: number) => (Math.abs(b - a) < eps ? b : a + (b - a) * passo);
       const next = { x: step(cam.x, target.x, 0.3), y: step(cam.y, target.y, 0.3), z: step(cam.z, target.z, 0.001) };
       cam = next;
     }
+    // tornati sulla città: i borghi non si vedono più, e lo strato torna quello di sempre (dal prossimo fotogramma)
+    if (!reame && contado && cam.x === target.x && cam.y === target.y && cam.z === target.z) lasciaReame();
+    if (clock >= cantiereBorghi) {
+      cantiereBorghi = Infinity;
+      build(contado?.borghi.flatMap(b => b.nuovi) ?? []);
+    }
     if (still) {
       ambiente.ferma();
+      // senza animazioni il messo è già arrivato
+      avvisaUdienza(true);
       // senza animazioni il tempo non scorre: i focolai non si possono spegnere, e la preda è già fuggita
       if (quantiBersagli()) chiudiFuoco();
       if (cast.some(w => preda(w) && !w.fermato)) {
@@ -721,10 +844,11 @@ function createCity(): City {
         setTimeout(() => caccia?.fuggita(), 0);
       }
       const fermi: Figure[] = [];
-      aoeFigures(model, fermi);
+      aoeFigures(quadro(model), fermi);
       muraFigures(model, fermi);
       reliquiaFigure(fermi);
-      drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, fermi);
+      drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, fermi, c => { if (contado) targhe(c, contado.borghi, cam!.z, 1, invalidate); }, layerDi);
+      if (staticDirty) invalidate();
       return;
     }
     const figures: Figure[] = [];
@@ -742,6 +866,8 @@ function createCity(): City {
       }
     }
     cast = cast.filter(w => !w.done);
+    avvisaUdienza();
+    cancelli(model, dt);
     // i bersagli: finito il tempo, o presi tutti, la prova ha il suo esito
     if (quantiBersagli() && !fuocoChiuso && ((focolai.every(x => x.spento) && cast.filter(bersaglio).every(w => presi.has(w))) || clock - sceneAt >= (scene?.secondi ?? INCENDIO_SECONDI))) chiudiFuoco();
     // i suoni (zitti sotto la battaglia animata, che ha i suoi): la campana se c'è la chiesa, il galoppo se si vede camminare una bestia, i passi secondo la gente in giro
@@ -767,12 +893,13 @@ function createCity(): City {
       if (f && bersaglio(w) && !presi.has(w) && w.alpha > 0.2) bersagliVisti.push({ w, x: f.x, y: f.y, wd: f.w, ht: f.h });
     }
     waterFigures(model, figures);
-    aoeFigures(model, figures);
+    aoeFigures(quadro(model), figures);
     muraFigures(model, figures);
     reliquiaFigure(figures);
-    ventoFigures(model, figures);
+    ventoFigures(quadro(model), figures);
     if (scene?.barca) boatFigure(figures);
-    if (scene?.croci) crossFigures(model, figures);
+    if (scene?.croci) crossFigures(placeOf(model, 'chiesa'), tintAt, figures);
+    for (const b of contado?.borghi ?? []) if (b.stato === 'peste') crossFigures([b.centro[0] + 3, b.centro[1] + 3], -9, figures);
     effects.update(dt);
     const tint = scene?.tinta, fade = Math.min(1, (clock - tintAt) / 1.2);
     drawFrame(ctx, layer!, cam, canvas.width, canvas.height, px, statics, figures, c => {
@@ -781,7 +908,9 @@ function createCity(): City {
         c.fillRect(cam!.x - 4000, cam!.y - 4000, 8000, 8000);
       }
       effects.draw(c);
-    });
+      // i nomi compaiono quando l'inquadratura è quasi arrivata, e svaniscono tornando
+      if (contado) targhe(c, contado.borghi, cam!.z, reame ? Math.max(0, Math.min(1, (clock - reameAt - 0.8) / 0.6)) : Math.max(0, 1 - (clock - reameAt) / 0.3), invalidate);
+    }, layerDi);
     invalidate();
   };
   const invalidate = () => {
@@ -792,20 +921,25 @@ function createCity(): City {
   document.addEventListener('visibilitychange', invalidate);
 
   // ---- zoom con la rotellina (attorno al puntatore), trascinamento per spostarsi, doppio clic per tornare all'inquadratura di partenza
-  const frameNow = () => (model ? frameFor(frameExtent(model), canvas.clientWidth, canvas.clientHeight, view ?? home, zoom) : null);
+  const frameNow = () => (model ? mira(canvas.clientWidth, canvas.clientHeight) : null);
+  const setView = (v: { x: number; y: number } | null) => {
+    if (reame) viewReame = v;
+    else view = v;
+  };
   canvas.addEventListener('wheel', e => {
     const f = frameNow();
     if (!f || !model) return;
     e.preventDefault();
     const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
     const wx = f.x + mx / f.z, wy = f.y + my / f.z;
-    const base = frameFor(frameExtent(model), r.width, r.height, home, 1).z;
-    zoom = Math.max(0.5, Math.min(ZOOM_MAX / base, zoom * Math.exp(-e.deltaY * 0.0015)));
-    const z = frameFor(frameExtent(model), r.width, r.height, home, zoom).z;
+    const base = mira(r.width, r.height, null, 1).z, voluto = Math.max(0.5, Math.min(ZOOM_MAX / base, (reame ? zoomReame : zoom) * Math.exp(-e.deltaY * 0.0015)));
+    if (reame) zoomReame = Math.max(1, voluto);
+    else zoom = voluto;
+    const z = mira(r.width, r.height, null).z;
     // il punto sotto il puntatore resta dov'è
-    view = { x: wx - mx / z, y: wy - my / z };
+    setView({ x: wx - mx / z, y: wy - my / z });
     cam = frameNow();
-    saveZoom(zoom);
+    if (!reame) saveZoom(zoom);
     invalidate();
   }, { passive: false });
   let drag: { x: number; y: number } | null = null, premuto: { x: number; y: number } | null = null;
@@ -818,7 +952,7 @@ function createCity(): City {
   canvas.addEventListener('pointermove', e => {
     const f = drag && frameNow();
     if (!drag || !f) return;
-    view = { x: f.x - (e.clientX - drag.x) / f.z, y: f.y - (e.clientY - drag.y) / f.z };
+    setView({ x: f.x - (e.clientX - drag.x) / f.z, y: f.y - (e.clientY - drag.y) / f.z });
     drag = { x: e.clientX, y: e.clientY };
     cam = frameNow();
     invalidate();
@@ -878,9 +1012,9 @@ function createCity(): City {
   canvas.addEventListener('pointerup', drop);
   canvas.addEventListener('pointercancel', drop);
   canvas.addEventListener('dblclick', () => {
-    zoom = 1;
-    view = null;
-    saveZoom(zoom);
+    setView(null);
+    if (reame) zoomReame = 1;
+    else saveZoom((zoom = 1));
     invalidate();
   });
 
@@ -914,6 +1048,16 @@ function createCity(): City {
         }
         model = next;
         staticDirty = true;
+        const entra = !!next.contado && (!reame || other);
+        if (entra || (reame && !next.contado)) reameAt = clock;
+        if (entra) {
+          zoomReame = 1;
+          viewReame = null;
+          cantiereBorghi = clock + 1.6;
+        }
+        // tornando alla stessa città i borghi restano finché l'inquadratura non si è stretta; in un'altra città no
+        if (next.contado || other) contado = next.contado ?? null;
+        reame = !!next.contado;
       }
       scene = nextScene ?? null;
       if (ctx && (changed || staged)) {

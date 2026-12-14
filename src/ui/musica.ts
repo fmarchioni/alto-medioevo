@@ -13,12 +13,16 @@
  * - La peste: quando scoppia suona la sua traccia, tutta intera; poi niente musica (né sottofondo né tracce brevi, solo gli
  *   effetti sonori) finché la peste non è finita (musicaPeste).
  *
- * - La guerra: quando comincia una battaglia animata con un altro signore o con una fazione, al posto del sottofondo suona il
+ * - Le fazioni: il tema di ciascuna parte appena appare la sua vignetta, al posto di ogni altro suono dell'arrivo, e va da capo
+ *   fino alla fine della battaglia o del pagamento; poi sfuma (musicaFazione). Chi non ha un tema suo tiene quello della difesa.
+ *
+ * - La guerra: quando comincia una battaglia animata con un altro signore o coi briganti, al posto del sottofondo suona il
  *   tema dell'attacco o della difesa, da capo finché dura l'anno; dall'anno dopo sfuma e torna il sottofondo (musicaGuerra).
  *
  * I browser non suonano prima di un gesto del giocatore: la musica parte al primo clic o tasto.
  * La scelta sì/no del giocatore si ricorda. Se il file di configurazione manca, valgono i valori qui sotto.
  */
+import type { FactionId } from '../domain/fazioni';
 import { volumeMusica } from './suoni';
 
 const ENV = (import.meta as { env?: { BASE_URL?: string; MODE?: string } }).env;
@@ -44,6 +48,8 @@ export const CODA_BATTAGLIA_MS = 10000;
 export type TemaGuerra = 'attacco' | 'difesa';
 
 export interface ConfigMusica {
+  /** il tema di ogni fazione che ne ha uno */
+  fazioni: Partial<Record<FactionId, string>>;
   guerra: Record<TemaGuerra, string>;
   /** tracce di sottofondo per modalità: 'base' o l'id dell'espansione */
   modalita: Record<string, string[]>;
@@ -63,6 +69,7 @@ export const CONFIG_DEFAULT: ConfigMusica = {
   },
   momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3', peste: 'peste.mp3' },
   guerra: { attacco: 'attack.mp3', difesa: 'defense.mp3' },
+  fazioni: { franchi: 'franchi.mp3', saraceni: 'saraceni.mp3', longobardi: 'longobardi.mp3', bizantini: 'bizantini.mp3' },
   volume: 0.35,
   sfumatura: 6,
   silenzio: 3,
@@ -81,6 +88,7 @@ export function leggiConfig(j: unknown): ConfigMusica {
     modalita: { ...CONFIG_DEFAULT.modalita, ...liste },
     momenti,
     guerra: Object.fromEntries((['attacco', 'difesa'] as const).map(t => [t, typeof o.guerra?.[t] === 'string' ? o.guerra[t] : CONFIG_DEFAULT.guerra[t]])) as Record<TemaGuerra, string>,
+    fazioni: { ...CONFIG_DEFAULT.fazioni, ...Object.fromEntries(Object.entries(o.fazioni ?? {}).filter(([, v]) => typeof v === 'string' && v)) },
     volume: num(o.volume, CONFIG_DEFAULT.volume, 1),
     sfumatura: num(o.sfumatura, CONFIG_DEFAULT.sfumatura, 60),
     silenzio: num(o.silenzio, CONFIG_DEFAULT.silenzio, 60),
@@ -176,7 +184,7 @@ function attacca(): void {
   pausa = null;
   // durante una traccia breve il sottofondo tace: la traccia seguente aspetta che finisca
   // (anche quando la traccia breve è partita nel silenzio fra due tracce: prima le suonava sopra)
-  if (sospesa || stacco || guerra || muta()) {
+  if (sospesa || stacco || guerra || tace || muta()) {
     pausa = setTimeout(attacca, 1000);
     return;
   }
@@ -223,6 +231,7 @@ function passa(): void {
  * lascia suonare.
  */
 function vigila(): void {
+  if (tace) return;
   if (guerra) {
     if (!stacco && (!tema || tema.paused)) temaSu();
     return;
@@ -305,7 +314,7 @@ let ritorno: ReturnType<typeof setTimeout> | null = null;
 
 /** Il sottofondo messo in pausa da una traccia breve riparte da dove era, da zero volume. */
 function riprendi(): void {
-  if (!sospesa || guerra) return;
+  if (!sospesa || guerra || tace) return;
   sospesa = false;
   const a = audio;
   if (!a || !musicaAccesa()) return;
@@ -334,6 +343,7 @@ function chiudiStacco(subito = false, ms = SFUMA_STACCO_MS, torna = true): void 
   if (!torna) return;
   const su = () => {
     ritorno = null;
+    if (tace) return;
     if (guerra) {
       temaSu(ms);
       return;
@@ -381,14 +391,17 @@ export function suonaStacco(tipo: Stacco, key: string): void {
     avviaAudio(s, () => stacco === s && chiudiStacco(true));
   };
   // durante la guerra cala il suo tema, che riprende dopo da dove era; a guerra finita, quello che già sfumava cala in fretta
-  const t = guerra ? tema : temaVecchio;
+  // (quello di una fazione con più calma: è la fine della battaglia o del pagamento, e deve sfumare)
+  const vecchio = !!temaVecchio && !temaVecchio.paused, t = vecchio ? temaVecchio : tema;
   if (t && !t.paused) {
-    sfuma(t, 0, ZITTO_MS);
+    const ms = vecchio && vecchioFazione ? SFUMA_FAZIONE_MS : ZITTO_MS;
+    sfuma(t, 0, ms);
     setTimeout(() => {
+      if (t === temaVecchio) ferma(t);
       if (stacco !== s) return;
       ferma(t);
       parti();
-    }, ZITTO_MS + 20);
+    }, ms + 20);
     return;
   }
   // il sottofondo cala a zero e si mette in pausa (al suo punto), poi la traccia breve attacca da sola
@@ -413,16 +426,28 @@ export function suonaStacco(tipo: Stacco, key: string): void {
 // ---------------------------------------------------------------- la guerra
 
 /** la battaglia dell'anno `anno` (q), e il tema che suona al posto del sottofondo */
-let guerra: { parte: TemaGuerra; anno: number } | null = null;
+interface Guerra { parte: TemaGuerra | FactionId; anno: number }
+let guerra: Guerra | null = null;
 let tema: HTMLAudioElement | null = null;
 /** il tema che sfuma, finita la guerra */
 let temaVecchio: HTMLAudioElement | null = null;
+/** il tema che sfuma era di una fazione */
+let vecchioFazione = false;
+/** la guerra dello stesso anno che l'arrivo della fazione ha interrotto: dopo, il suo tema riprende */
+let interrotta: Guerra | null = null;
+/** quanto sfuma il tema di una fazione, se dopo viene una traccia breve (l'esito) */
+const SFUMA_FAZIONE_MS = 3000;
+
+const eFazione = (p: Guerra['parte']): p is FactionId => p !== 'attacco' && p !== 'difesa';
+/** La fazione ha un tema tutto suo? Allora al suo arrivo non suona nient'altro. */
+export const haTema = (f: FactionId): boolean => !!config.fazioni[f];
+const fileTema = (p: Guerra['parte']): string => (eFazione(p) ? config.fazioni[p] ?? config.guerra.difesa : config.guerra[p]);
 
 /** Il tema di guerra attacca, o riprende da dove era, salendo piano. */
 function temaSu(ms = ATTACCO_MS): void {
-  if (!guerra || !musicaAccesa() || typeof Audio === 'undefined') return;
+  if (!guerra || tace || !musicaAccesa() || typeof Audio === 'undefined') return;
   if (!tema) {
-    tema = new Audio(CARTELLA + config.guerra[guerra.parte]);
+    tema = new Audio(CARTELLA + fileTema(guerra.parte));
     tema.loop = true;
     tema.volume = 0;
   }
@@ -435,7 +460,7 @@ function temaSu(ms = ATTACCO_MS): void {
  * Comincia una battaglia: via il sottofondo (si ferma al suo punto) e la traccia breve, suona il tema di chi attacca o di chi
  * difende. Un'altra battaglia dello stesso anno dalla stessa parte non lo fa ricominciare.
  */
-export function musicaGuerra(parte: TemaGuerra, anno: number): void {
+export function musicaGuerra(parte: TemaGuerra | FactionId, anno: number): void {
   const prima = guerra;
   guerra = { parte, anno };
   if (prima?.parte !== parte && tema) {
@@ -456,7 +481,25 @@ export function musicaGuerra(parte: TemaGuerra, anno: number): void {
     sospesa = true;
     setTimeout(() => audio === a && sospesa && ferma(a), ZITTO_MS + 20);
   }
-  void caricaConfig().then(() => setTimeout(() => guerra && !stacco && temaSu(), ZITTO_MS));
+  // il tema di una fazione attacca subito, mentre il resto cala; quello di guerra nel silenzio
+  const subito = eFazione(parte);
+  void caricaConfig().then(() => setTimeout(() => guerra && !stacco && temaSu(subito ? ZITTO_MS : ATTACCO_MS), subito ? 0 : ZITTO_MS));
+}
+
+/**
+ * A ogni ridisegno: la fazione alle porte che aspetta la risposta (null: nessuna). Se ha un tema suo, suona da adesso; quando la
+ * scelta è fatta (finita la battaglia, o pagato) sfuma e torna quel che suonava prima.
+ */
+export function musicaFazione(f: FactionId | null, anno = 0): void {
+  if (f && haTema(f)) {
+    if (guerra?.parte === f && guerra.anno === anno) return;
+    if (guerra && !eFazione(guerra.parte)) interrotta = guerra;
+    musicaGuerra(f, anno);
+  } else if (guerra && eFazione(guerra.parte)) {
+    const g = interrotta;
+    interrotta = null;
+    finisciTema(g);
+  }
 }
 
 /**
@@ -464,9 +507,16 @@ export function musicaGuerra(parte: TemaGuerra, anno: number): void {
  * il sottofondo, da dove era.
  */
 export function annoMusica(anno: number | null): void {
+  if (interrotta && interrotta.anno !== anno) interrotta = null;
   if (!guerra || guerra.anno === anno) return;
-  guerra = null;
-  const t = tema, ms = t && !t.paused ? config.sfumatura * 1000 : 0;
+  finisciTema(null);
+}
+
+/** Il tema che suona sfuma; poi riprende quello della guerra `dopo`, o il sottofondo da dove era. */
+function finisciTema(dopo: Guerra | null): void {
+  vecchioFazione = !!guerra && eFazione(guerra.parte);
+  guerra = dopo;
+  const t = tema, ms = t && !t.paused ? (tace ? SFUMA_FAZIONE_MS : config.sfumatura * 1000) : 0;
   tema = null;
   if (t) {
     temaVecchio = t;
@@ -474,8 +524,12 @@ export function annoMusica(anno: number | null): void {
     else ferma(t);
   }
   setTimeout(() => {
-    // una traccia breve in corso, o un'altra guerra: ci penserà lei, finendo
-    if (guerra || stacco || ritorno) return;
+    // una traccia breve in corso: ci penserà lei, finendo
+    if (stacco || ritorno || tace) return;
+    if (guerra) {
+      if (!tema || tema.paused) temaSu();
+      return;
+    }
     if (!sospesa) {
       vigila();
       return;
@@ -483,6 +537,37 @@ export function annoMusica(anno: number | null): void {
     riprendi();
     if (audio && !finendo && musicaAccesa()) sfuma(audio, livello(), ATTACCO_MS);
   }, ms);
+}
+
+// ---------------------------------------------------------------- il silenzio
+
+/** la vignetta aperta non vuole musica: né il sottofondo né il tema di guerra */
+let tace = false;
+
+/**
+ * A ogni ridisegno: la schermata vuole il silenzio? (la vignetta dopo aver pagato una fazione) Il tema della fazione sfuma
+ * (musicaFazione, chiamata subito dopo), il resto cala e si ferma al suo punto; lasciata la schermata riprende da lì.
+ */
+export function taci(ora: boolean): void {
+  if (ora === tace) return;
+  tace = ora;
+  if (ora) {
+    const a = audio, t = tema;
+    if (a && !a.paused) {
+      sfuma(a, 0, ZITTO_MS);
+      sospesa = true;
+      setTimeout(() => audio === a && sospesa && ferma(a), ZITTO_MS + 20);
+    }
+    if (t && !t.paused && guerra && !eFazione(guerra.parte)) sfuma(t, 0, ZITTO_MS, () => t.pause());
+    return;
+  }
+  // il tema della fazione sfuma ancora, o c'è una traccia breve: finendo, ci penseranno loro (finisciTema, chiudiStacco)
+  if (stacco || ritorno || (temaVecchio && !temaVecchio.paused)) return;
+  if (guerra) temaSu();
+  else if (sospesa) {
+    riprendi();
+    if (audio && !finendo && musicaAccesa()) sfuma(audio, livello(), ATTACCO_MS);
+  } else vigila();
 }
 
 // ---------------------------------------------------------------- la peste

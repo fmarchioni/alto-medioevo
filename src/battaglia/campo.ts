@@ -41,6 +41,8 @@ export interface Config {
   fuoco?: boolean;
   /** il via della battaglia (contro una fazione: si è scelto di combattere), una volta */
   inizio?: () => void;
+  /** l'arrivo del nemico senza voce né marcia: c'è già la musica (il tema della fazione) */
+  arrivoMuto?: boolean;
   /** la resa fra signori: le condizioni fra cui si sceglie a battaglia finita (src/domain/resa.ts); la scelta va in Assalto.condizioni */
   condizioni?: (a: Assalto) => CondizioniGuerra;
   /** riga in cima alla finestra di fine, prima del resoconto (chi contro chi) */
@@ -1007,9 +1009,9 @@ function ricomincia(): void {
  */
 function avvio(): void {
   arrivo = null;
-  marciaSuona = false;
+  marciaSuona = !!cfg.arrivoMuto;
   re = null;
-  annuncio = FAZ?.messaggero ? 'visite' : DIFENDO && !CAMPALE ? 'nemici' : null;
+  annuncio = cfg.arrivoMuto ? null : FAZ?.messaggero ? 'visite' : DIFENDO && !CAMPALE ? 'nemici' : null;
   const marciano = DIFENDO && !CAMPALE && !q.get('auto');
   if (FAZ?.messaggero) mandaMessaggero(marciano);
   if (marciano) {

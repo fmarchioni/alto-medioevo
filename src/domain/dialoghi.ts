@@ -35,8 +35,8 @@ export const DIALOGO_PESTE = {
   speziale: { costo: 0.5, minimo: 500, chance: 0.5 },
   /** quota del granaio e del raccolto in vendita che va in fumo, e morti in meno su cento */
   rogo: { quota: 0.15, morti: 10 },
-  /** scudi per ogni morto in città, o per ogni abitante del borgo, e umore perso in città */
-  eredita: { morto: 3, abitante: 3, umore: 40 },
+  /** scudi per ogni morto in città, o per ogni abitante del borgo (dal borgo al più `tettoBorgo`), e umore perso in città */
+  eredita: { morto: 3, abitante: 3, tettoBorgo: 300, umore: 40 },
   /** riconoscenza del borgo aiutato l'ultimo anno, in misure per abitante */
   grazie: 1,
 };
@@ -137,7 +137,7 @@ export function rispondiPeste(p: Player, sc: Scalars, q: number, id: SceltaPeste
         e.scudi = INT((Math.max(0, p.servi) * mortiPeste(p)) / 100) * d.eredita.morto;
         umore(-d.eredita.umore);
       } else {
-        e.scudi = abitantiDi(borgo, i, q) * d.eredita.abitante;
+        e.scudi = Math.min(d.eredita.tettoBorgo, abitantiDi(borgo, i, q) * d.eredita.abitante);
         e.offeso = borgo.nome;
         borgo.grazie = 0;
         borgo.rifiuti = [...borgo.rifiuti, q];

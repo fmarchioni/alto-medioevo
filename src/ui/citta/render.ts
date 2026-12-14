@@ -5,10 +5,18 @@
  */
 import { SPRITES, type Assets } from './assets';
 import { depthOf, TH, toWorld, TW } from './iso';
-import { groundAt, hash, wildAt, type CityModel, type CityObject } from './layout';
+import { groundAt, hash, tileKey, wildAt, type CityModel, type CityObject } from './layout';
 
+/** Un rettangolo di mondo da disegnare; `ss`: la risoluzione del suo strato, se non è SS. */
+export interface Mondo { x0: number; y0: number; w: number; h: number; ss?: number }
 /** Rettangolo di mondo coperto dallo strato statico (il centro della mappa è a x = 0). */
 export const WORLD = { x0: -1150, y0: -300, w: 2300, h: 1400 };
+/**
+ * Il mondo più largo della veduta del reame, coi borghi (contado.ts). Visto tutto intero basta uno strato poco definito (rimpicciolire
+ * a ogni fotogramma quello fine dimezzava i fotogrammi); quando ci si avvicina si passa a quello fine.
+ */
+export const MONDO_REAME: Mondo = { x0: -1600, y0: -800, w: 3200, h: 2400, ss: 0.8 };
+export const MONDO_REAME_VICINO: Mondo = { ...MONDO_REAME, ss: undefined };
 /** Risoluzione dello strato statico rispetto alla scala di gioco. */
 export const SS = 1.25;
 /**
@@ -22,10 +30,11 @@ const BG = '#4d6427';
 
 export interface Camera { x: number; y: number; z: number }
 
-export function makeLayer(): HTMLCanvasElement {
+export function makeLayer(mondo: Mondo = WORLD): HTMLCanvasElement {
+  const ss = mondo.ss ?? SS;
   const c = document.createElement('canvas');
-  c.width = Math.round(WORLD.w * SS);
-  c.height = Math.round(WORLD.h * SS);
+  c.width = Math.round(mondo.w * ss);
+  c.height = Math.round(mondo.h * ss);
   return c;
 }
 
@@ -131,27 +140,28 @@ function drawPlaced(ctx: CanvasRenderingContext2D, p: Placed, shadow: boolean): 
  * Ridisegna lo strato statico: tutto il mondo visibile, non solo la mappa. Con `prato` (in coordinate di mondo) il fondo è quella
  * trama al posto del verde pieno, e le tessere d'erba non si disegnano (la prova ?grafica=aoe dell'assalto).
  */
-export function drawStatic(layer: HTMLCanvasElement, m: CityModel, a: Assets, prato?: CanvasPattern): Placed[] {
+export function drawStatic(layer: HTMLCanvasElement, m: CityModel, a: Assets, prato?: CanvasPattern, mondo: Mondo = WORLD): Placed[] {
+  const ss = mondo.ss ?? SS;
   const ctx = layer.getContext('2d');
   if (!ctx) return [];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, layer.width, layer.height);
-  ctx.setTransform(SS, 0, 0, SS, -WORLD.x0 * SS, -WORLD.y0 * SS);
+  ctx.setTransform(ss, 0, 0, ss, -mondo.x0 * ss, -mondo.y0 * ss);
   if (prato) {
     ctx.fillStyle = prato;
-    ctx.fillRect(WORLD.x0, WORLD.y0, WORLD.w, WORLD.h);
+    ctx.fillRect(mondo.x0, mondo.y0, mondo.w, mondo.h);
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const sMin = Math.floor(WORLD.y0 / (TH / 2)) - 2, sMax = Math.ceil((WORLD.y0 + WORLD.h) / (TH / 2)) + 1;
-  const dMax = Math.ceil(WORLD.w / TW) + 1;
+  const sMin = Math.floor(mondo.y0 / (TH / 2)) - 2, sMax = Math.ceil((mondo.y0 + mondo.h) / (TH / 2)) + 1;
+  const dMax = Math.ceil(mondo.w / TW) + 1;
   const all: CityObject[] = [...m.objects];
   for (let s = sMin; s <= sMax; s++) for (let d = -dMax; d <= dMax; d++) {
     if ((s + d) & 1) continue;
     const gx = (s + d) / 2, gy = (s - d) / 2;
     drawTile(ctx, m, a, gx, gy, prato);
-    const wild = wildAt(m.seed, gx, gy);
+    const wild = m.radura?.has(tileKey(gx, gy)) ? null : wildAt(m.seed, gx, gy);
     if (wild) all.push({ id: '', kind: 'natura', sprite: wild, gx, gy, size: 0, flip: hash(m.seed, gx, gy, 16) < 0.5 });
   }
   all.sort((p, q) => depthOf(p.gx, p.gy, p.size) - depthOf(q.gx, q.gy, q.size) || p.gx - q.gx);
@@ -196,12 +206,12 @@ export interface Figure {
  * `px`: pixel del canvas per pixel CSS.
  */
 export function drawFrame(ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement, cam: Camera, cw: number, ch: number, px: number,
-  statics: Placed[] = [], figures: Figure[] = [], over?: (ctx: CanvasRenderingContext2D) => void): void {
+  statics: Placed[] = [], figures: Figure[] = [], over?: (ctx: CanvasRenderingContext2D) => void, mondo: Mondo = WORLD): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, cw, ch);
-  const k = (cam.z * px) / SS;
-  ctx.setTransform(k, 0, 0, k, (WORLD.x0 - cam.x) * cam.z * px + cw / 2, (WORLD.y0 - cam.y) * cam.z * px + ch / 2);
+  const k = (cam.z * px) / (mondo.ss ?? SS);
+  ctx.setTransform(k, 0, 0, k, (mondo.x0 - cam.x) * cam.z * px + cw / 2, (mondo.y0 - cam.y) * cam.z * px + ch / 2);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(layer, 0, 0);
@@ -242,11 +252,19 @@ export const ZOOM_MAX = 2.6;
 export function frameFor(extent: number, cw: number, ch: number, center: { x: number; y: number }, zoom = 1): Camera {
   const side = 2 * (extent + 0.5) + 1;
   const fit = Math.min(cw / (side * TW * 0.72), ch / (side * TH + 110));
-  const zMin = Math.max(cw / WORLD.w, ch / WORLD.h);
-  const z = Math.max(zMin, Math.min(ZOOM_MAX, Math.min(1.9, fit) * zoom));
-  // la veduta non esce dal mondo disegnato
+  return dentro(WORLD, cw, ch, center, Math.min(ZOOM_MAX, Math.min(1.9, fit) * zoom));
+}
+
+/** Il centro e la misura (px di mondo) della veduta del reame: la città e i tre borghi coi loro nomi. */
+export const REAME = { x: 0, y: 390, w: 2260, h: 1260 };
+export const frameReame = (cw: number, ch: number, center: { x: number; y: number } = REAME, zoom = 1): Camera =>
+  dentro(MONDO_REAME, cw, ch, center, Math.min(ZOOM_MAX, Math.min(cw / REAME.w, ch / REAME.h) * zoom));
+
+/** La veduta non esce dal mondo disegnato. */
+function dentro(mondo: Mondo, cw: number, ch: number, center: { x: number; y: number }, voluto: number): Camera {
+  const z = Math.max(cw / mondo.w, ch / mondo.h, voluto);
   const hw = cw / (2 * z), hh = ch / (2 * z);
-  const x = Math.max(WORLD.x0 + hw, Math.min(WORLD.x0 + WORLD.w - hw, center.x));
-  const y = Math.max(WORLD.y0 + hh, Math.min(WORLD.y0 + WORLD.h - hh, center.y));
+  const x = Math.max(mondo.x0 + hw, Math.min(mondo.x0 + mondo.w - hw, center.x));
+  const y = Math.max(mondo.y0 + hh, Math.min(mondo.y0 + mondo.h - hh, center.y));
   return { x, y, z };
 }
