@@ -14,8 +14,14 @@ import { haTema, type Stacco } from './musica';
 /** Più tracce nella stessa schermata: suona la più forte. */
 export const PRIORITA: readonly Stacco[] = ['requiem', 'sin', 'battaglia', 'vittoria', 'sconfitta', 'nozze', 'intrigo', 'gloria', 'alleluia', 'scongiuro', 'sorpresa', 'festa'];
 
-/** Dopo la distribuzione del grano: oltre questi nati suona l'alleluia; se muore qualcuno di fame, sempre il sin. */
-export const ALLELUIA_NATI = 50;
+/**
+ * Dopo la distribuzione del grano: suona l'alleluia se nascono almeno tanti servi per ogni servo del feudo (l'1%: 20 nati
+ * su 2000), e almeno ALLELUIA_MIN; se muore qualcuno di fame, sempre il sin. La soglia fissa di 50 nati non si passava
+ * quasi mai nei primi anni, da quando la sazietà e la crescita certa tengono basse le nascite.
+ */
+export const ALLELUIA_QUOTA = 0.01;
+export const ALLELUIA_MIN = 5;
+export const alleluia = (nati: number, servi: number) => nati >= Math.max(ALLELUIA_MIN, Math.ceil(Math.max(0, servi - nati) * ALLELUIA_QUOTA));
 export const piuForte = (xs: (Stacco | null | undefined)[]): Stacco | null =>
   PRIORITA.find(t => xs.includes(t)) ?? null;
 
@@ -96,7 +102,7 @@ export function staccoDi(g: Game, avviso: Stacco | null = null, dispacci: Stacco
       return { tipo: st.players[ph.winner] && !st.players[ph.winner].bot ? 'gloria' : 'requiem', key: base };
     case 'esitoNutrimento': {
       const n = st.scalars.natiMorti;
-      return n < 0 ? { tipo: 'sin', key: base } : n > ALLELUIA_NATI ? { tipo: 'alleluia', key: base } : null;
+      return n < 0 ? { tipo: 'sin', key: base } : alleluia(n, st.players[st.current].servi) ? { tipo: 'alleluia', key: base } : null;
     }
     case 'commercio':
       return dispacci ? { tipo: dispacci, key: `${base}-dispacci` } : null;

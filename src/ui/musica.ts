@@ -69,7 +69,7 @@ export const CONFIG_DEFAULT: ConfigMusica = {
   },
   momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3', peste: 'peste.mp3' },
   guerra: { attacco: 'attack.mp3', difesa: 'defense.mp3' },
-  fazioni: { franchi: 'franchi.mp3', saraceni: 'saraceni.mp3', longobardi: 'longobardi.mp3', bizantini: 'bizantini.mp3' },
+  fazioni: { franchi: 'franchi.mp3', saraceni: 'saraceni.mp3', longobardi: 'longobardi.mp3', bizantini: 'bizantini.mp3', ungari: 'ungari.mp3' },
   volume: 0.35,
   sfumatura: 6,
   silenzio: 3,
