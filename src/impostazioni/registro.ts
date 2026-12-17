@@ -16,6 +16,8 @@
  */
 import DISCO from './impostazioni.json';
 import { BORGHI } from '../domain/borghi';
+import { PERSONAGGI } from '../domain/personaggi';
+import { SEMINA } from '../domain/semina';
 import { RENDITA } from '../domain/economy';
 import { ABILITA, EVENTS, REGOLABILI as EVENTI } from '../domain/events';
 import { REGOLABILI as FATTI } from '../domain/fatti';
@@ -99,6 +101,22 @@ const pick = <T extends Record<string, number>>(_acc: T, ...k: (keyof T)[]) => k
 apriSezione('economia', 'Economia');
 tabella(gruppo('rendita', 'Rendita maggiorata', "Per un avvio più svelto: moltiplica tutte le voci della rendita annua (bevere, macina, mercati, opifici) e il grano venduto. 1 = come nel listato originale. Non vale con le regole del listato (ORIGINAL_OPTIONS)."), 'RENDITA', RENDITA, {
   moltiplicatore: '1 = la rendita del listato; 1.1 = +10%',
+});
+tabella(gruppo('semina', 'La semina', 'Quanta semente va nei campi, quanto rende ogni misura nelle tre annate, quanto si stanca la terra e quante volte Frate Anselmo indovina.'), 'SEMINA', SEMINA, {
+  base: 'misure di semente fisse, qualunque siano gli acri', perAcro: 'misure di semente in più per acro', alPiu: 'al più tante misure di semente per acro (conta solo nei feudi piccolissimi)', presagio: 'quante volte il presagio è giusto (0.6 = 60%)',
+  'terra.0': 'resa della terra fresca', 'terra.1': 'resa della terra stanca (seminata un anno di fila)', 'terra.2': 'resa della terra sfinita (due anni o più)',
+});
+tabella(gruppo('personaggi', 'I personaggi', 'Quanto vale ogni personaggio: 0.1 = 10%. I primi nove sono quelli delle città, gli altri si sorteggiano.'), 'PERSONAGGI', PERSONAGGI, {
+  'bertoldo.raccolto': 'Bertoldo: raccolto della semina in più', 'ambrogio.vendita': 'Ambrogio: prezzo in più vendendo grano', 'ambrogio.perAcro': 'Ambrogio: misure per acro l\'anno a quel prezzo',
+  'macinone.macina': 'Macinone: macina in più', 'zappaterra.riposo': 'Zappaterra: quota di resa che la terra stanca non perde', 'abbondanzio.quota': 'Abbondanzio: quota del grano chiesto dai borghi che manda il papa',
+  'malocchia.giusto': 'Malocchia: quante volte il presagio è giusto', 'malocchia.scongiuro': 'Malocchia: ogni quanti anni scaccia un imprevisto',
+  'gennarone.testa': 'Gennarone: misure rubate per abitante del borgo', 'gennarone.perAcro': 'Gennarone: al più tante misure per acro del ladro', 'gennarone.scoperto': 'Gennarone: quante volte è scoperto', 'gennarone.multa': 'Gennarone: la multa, in volte il valore del maltolto',
+  'centovele.sconto': 'Centovele: sconto comprando grano', 'centovele.perAcro': 'Centovele: misure per acro l\'anno a quel prezzo', 'zampillo.media': 'Zampillo: quanto la carestia si avvicina all\'annata media (0 - 1)',
+  'orlando.difesa': 'Orlando: forza in più in difesa', 'lusinga.sconto': 'Lusinga: sconto su consiglieri e sensali',
+  'nessuno.arresto': 'Ser Nessuno: rischio d\'arresto nelle imprese temerarie', 'nessuno.complice': 'Ser Nessuno: rischio l\'anno che un complice parli', 'nessuno.doppio': 'Ser Nessuno: rischio che il traditore faccia il doppio gioco', 'nessuno.traffici': 'Ser Nessuno: scudi l\'anno per servo, dai suoi traffici',
+  'cerotto.morti': 'Cerotto: quota dei morti di peste che resta', 'cerotto.nati': 'Cerotto: nati in più l\'anno, per servo', 'peppone.rivolte': 'Peppone: quota delle rivolte che resta', 'peppone.danni': 'Peppone: quota del danno che resta', 'peppone.gabelle': 'Peppone: quanto pesano in meno bevere e macina sul popolo',
+  'baldassarre.commerzio': 'Baldassarre: quanto pesa in meno il commerzio sulla fiducia', 'gattone.capienza': 'Gattone: capienza dei granai in più',
+  'spoletta.opifici': 'Spoletta: rendita degli opifici in più', 'calcinaccio.sconto': 'Calcinaccio: sconto su palazzo e granai', 'usuraio.tasso': 'L\'usuraio: usura fissa sui debiti del suo signore, per cento', 'usuraio.quota': 'L\'usuraio: quota della rendita su cui porta l\'usura dell\'anno', 'roffredo.sconto': 'Roffredo: sconto sugli scudi delle opere delle ere',
 });
 {
   const g = gruppo('borghi', 'I borghi vicini', 'Quanto crescono i borghi, quanto pagano di vassallaggio da conte in su, quanti uomini chiedono per un anno e quanto li pagano.');

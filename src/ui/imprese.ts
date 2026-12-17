@@ -4,7 +4,7 @@
  * regole sono in src/domain/imprese.ts.
  */
 import {
-  BOTTINO_MAX, BOTTINO_MIN, cartaInMano, COMPLICE_ANNI, COMPLICE_CHANCE, IMPRESA_SUCCESSO, MULTA_FATTORE, multa, scadenza, silenzioDal, type EsitoImpresa, type ImpresaId,
+  BOTTINO_MAX, BOTTINO_MIN, cartaInMano, COMPLICE_ANNI, compliceParla, MULTA_FATTORE, multa, riuscitaImpresa, scadenza, silenzioDal, type EsitoImpresa, type ImpresaId,
 } from '../domain/imprese';
 import { pesteCitta } from '../domain/borghi';
 import type { Game } from '../domain/turn';
@@ -93,9 +93,9 @@ export function impreseAside(g: Game): string {
       <div class="impresa-head"><span class="impresa-emblem" aria-hidden="true">${t.emblem}</span><b>${t.title}</b></div>
       <p>${t.blurb}</p>
       <ul class="impresa-terms">
-        <li>${pct(IMPRESA_SUCCESSO)} di riuscita: da ${n(BOTTINO_MIN)} a ${n(BOTTINO_MAX)} scudi</li>
+        <li>${pct(riuscitaImpresa(p))} di riuscita: da ${n(BOTTINO_MIN)} a ${n(BOTTINO_MAX)} scudi</li>
         <li>se fallisce, l'arresto: la partita finisce</li>
-        <li>per ${COMPLICE_ANNI} anni, ogni anno ${pct(COMPLICE_CHANCE)} che ${t.accomplice} parli: pagate il ${MULTA_FATTORE === 2 ? 'doppio' : `${MULTA_FATTORE} volte il`} guadagno, o finite in ceppi</li>
+        <li>per ${COMPLICE_ANNI} anni, ogni anno ${pct(compliceParla(p))} che ${t.accomplice} parli: pagate il ${MULTA_FATTORE === 2 ? 'doppio' : `${MULTA_FATTORE} volte il`} guadagno, o finite in ceppi</li>
       </ul>
       <p class="impresa-due">Si può tentare fino all'anno ${year(scadenza(i))}${q === scadenza(i) ? ': è l\'ultimo!' : '.'}</p>
       <button data-act="impresa" ${ok ? 'class="primary"' : 'disabled title="si tenta nella Delibera o nei dispendimenti"'}>${pesteCitta(p, q) ? "C'è la peste: porte chiuse" : "Tenta l'impresa"}</button>

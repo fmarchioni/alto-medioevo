@@ -59,6 +59,7 @@
  * Il caso delle battaglie usa un generatore proprio, salvato nello stato:
  * la sequenza RND del gioco base non cambia.
  */
+import { ha, PERSONAGGI } from '../../domain/personaggi';
 import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, pesteCitta, recluteDisponibili, uominiPartiti } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
@@ -609,10 +610,14 @@ export const standingWalls = (mura: number, cat = 0) => Math.max(0, mura - cat /
 /** Cerchie che le catapulte potrebbero aprire oltre quelle del feudo (0: le mura bastano a fermarle). */
 export const bombardRings = (mura: number, cat = 0) => Math.max(0, cat / CATAPULTS_PER_RING - mura);
 
+/** Quanto valgono di più i soldati di chi difende la sua città (Orlando Spaccamontagne). */
+export const vigoreDifesa = (p: Player) => (ha(p, 'orlando') ? 1 + PERSONAGGI.orlando.difesa : 1);
+
 /** Forza difensiva media di un feudo (senza il tiro), contro un esercito con `cat` catapulte. */
 export function defenseOf(p: Player, soldati: number, mura: number, cat = 0): number {
   const m = standingWalls(mura, cat);
-  return (soldati + INT(Math.max(0, p.servi) * MILITIA) + WALL_MEN * m) * (1 + WALL_BONUS * m);
+  // Orlando Spaccamontagne: i soldati che difendono la città valgono di più
+  return (soldati * vigoreDifesa(p) + INT(Math.max(0, p.servi) * MILITIA) + WALL_MEN * m) * (1 + WALL_BONUS * m);
 }
 
 /**
@@ -1262,6 +1267,31 @@ export function declareWar(g: Game, target: number, sent: number, scelta: WarGoa
   if (siege) c.scortata = true;
   else soccorri(protCtx(g));
   return { ok: true, campaign: c, joined: !!siege };
+}
+
+/** Quota dei soldati del fortino che il signore derubato manda contro il ladro. */
+export const FURTO_SOLDATI = 0.6;
+
+/**
+ * I ladri di `ladro` scoperti in un borgo di `vittima` (Gennarone Manolesta): un signore del computer mette subito in marcia
+ * parte del suo fortino, per prendersi il bottino. Non lo fa se non può (milizia, trattato, alleanza, protezione, parentela,
+ * peste, troppi pochi soldati o scudi, già in guerra quest'anno); chi gioca decide da sé. Ritorna gli uomini partiti.
+ */
+function marciaPerFurto(g: Game, ladro: number, vittima: number): number {
+  const st = ss(g), p = g.state.players[vittima], q = g.state.q;
+  if (!p.bot || !alive(g, vittima) || vietato(p, 'marcia') || p.vocazioneDal === q || appestata(g, vittima) || st.lastWar[vittima] === q) return 0;
+  if (treatyOf(g, ladro, vittima) || alleati(st, ladro, vittima) || patto(st, vittima, ladro) || patto(st, ladro, vittima) || g.parenti(ladro, vittima)) return 0;
+  if (siegesBy(st, vittima).some(s => s.target === ladro)) return 0;
+  const n = INT(st.soldati[vittima] * FURTO_SOLDATI);
+  if (n < WAR_MIN || !canSpend(p, n * CAMPAIGN_COST)) return 0;
+  for (const x of (st.proposte ?? []).filter(y => isPair(y.from, y.to, ladro, vittima))) settleTreaty(g, x, false);
+  p.scudi -= n * CAMPAIGN_COST;
+  st.lastWar[vittima] = q;
+  st.soldati[vittima] -= n;
+  const arrive = q + travelYears(g, vittima, ladro);
+  (st.campagne ??= []).push({ owner: vittima, target: ladro, n, cat: 0, goal: 'bottino', q, arrive });
+  note(g, vittima, 'march', { target: ladro, n, cat: 0, goal: 0, arrive: 900 + arrive, merc: 0 });
+  return n;
 }
 
 /** Quota degli uomini che muore di peste sulla via del ritorno da una città appestata. */
@@ -3071,6 +3101,8 @@ export const rules: ExpansionRules = {
   },
 
   // l'assalto a un covo: i soldati caduti; finito il covo, la banda accampata che ne veniva se ne va
+  furtoScoperto: marciaPerFurto,
+
   onCovo(g, nome, soldati, finito) {
     const st = ss(g), me = g.state.current;
     // l'assalto al covo è una battaglia: chi assale, anche vincendo, non "difende" (la milizia del mercante non sale)

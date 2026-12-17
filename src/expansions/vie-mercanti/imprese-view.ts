@@ -97,7 +97,7 @@ function cardBody(g: Game, st: ImpreseState & FieraState, c: CartaMerc, can: boo
     }
     case 'contrabbando': {
       const max = Math.min(CONTRABBANDO_MAX, cant.manufatti);
-      return `<p>Da ${CONTRABBANDO_MIN} a ${CONTRABBANDO_MAX} manufatti per Costantinopoli: fra ${CONTRABBANDO_ANNI} anni rendono da ${CONTRABBANDO_MULT[0]} a ${CONTRABBANDO_MULT[1]} volte il prezzo di fiera. Una nave su ${Math.round(1 / CONTRABBANDO_FERMATA)} è fermata: si perde tutto, e nel ${pct(smuggleArrest(p.feudo))} dei casi si viene arrestati${hasPort(p.feudo) ? ' (il vostro porto dimezza il rischio)' : ''}.</p>
+      return `<p>Da ${CONTRABBANDO_MIN} a ${CONTRABBANDO_MAX} manufatti per Costantinopoli: fra ${CONTRABBANDO_ANNI} anni rendono da ${CONTRABBANDO_MULT[0]} a ${CONTRABBANDO_MULT[1]} volte il prezzo di fiera. Una nave su ${Math.round(1 / CONTRABBANDO_FERMATA)} è fermata: si perde tutto, e nel ${pct(smuggleArrest(p))} dei casi si viene arrestati${hasPort(p.feudo) ? ' (il vostro porto dimezza il rischio)' : ''}.</p>
         <span class="ext-form"><input type="number" name="smuggle-qty" min="${CONTRABBANDO_MIN}" max="${Math.max(CONTRABBANDO_MIN, max)}" value="${Math.max(CONTRABBANDO_MIN, max)}" inputmode="numeric" aria-label="manufatti da imbarcare">
         <button data-act="ext" data-op="smuggle" ${can && max >= CONTRABBANDO_MIN ? '' : 'disabled'}>Imbarcate</button></span>`;
     }

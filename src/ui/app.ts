@@ -65,8 +65,12 @@ import { fazionePagata, staccoDi } from './stacchi';
 import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
-import { maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
+import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
 import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
+import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
+import type { TipoSemina } from '../domain/semina';
+import { deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
+import { seminaQuestion, seminaReaction } from './semina';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import { bottegheBar } from './botteghe-bar';
 import { preparaSchedaTip } from './scheda-tip';
@@ -226,6 +230,8 @@ export interface MountOptions {
   rngKind?: RngKind;
   /** false: partite senza fatti del reame (test che non li riguardano) */
   fatti?: boolean;
+  /** false: partite senza i personaggi da scegliere al primo turno (test che non li riguardano) */
+  personaggi?: boolean;
   /** false: niente scheda della città al primo turno (test che non la riguardano) */
   benvenuto?: boolean;
 }
@@ -343,7 +349,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (g && ph?.kind === 'evento' && ph.eventId === BRIGANTI && !ph.faction && ph.awaitingChoice && g.state.options.battaglieAnimate && !g.player.bot
       && !ui.realmReview && !ui.interlude && ui.chronicleYear === null && !ui.scenes) apriBriganti(g);
     // all'inizio del turno di un giocatore, il bot esperto gioca lo stesso anno su una copia: a fine anno si confrontano le mosse
-    if (g && ph && !g.player.bot && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
+    if (g && ph && !g.player.bot && !deveScegliere(g) && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
       ui.ombra = avviaOmbra(g, turnKey(g));
     }
     // alle rendite il consigliere che giudica le gabelle è già al lavoro
@@ -702,7 +708,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       return;
     }
     const mode = ui.trade.mode;
-    if (!g || mode === 'menu' || mode === 'borghi' || (t.name !== 'qty' && t.name !== 'qty-range')) return;
+    if (!g || mode === 'menu' || isPagina(mode) || (t.name !== 'qty' && t.name !== 'qty-range')) return;
     const max = maxQty(mode, g.player, g.state.scalars);
     const v = Math.max(0, Math.min(max, Math.floor(Number(t.value) || 0)));
     ui.trade.qty = v;
@@ -717,7 +723,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     let cost = 0;
     if (a === 'hireSensale') cost = hasSensale(g) ? 0 : sensaleCost(g.player, sensaleNow(g));
     if (a === 'invest') cost = (costoDi(g.player, data.kind as InvestmentKind) ?? 0) * Math.max(1, Number(data.times) || 1);
-    else if (a === 'confirmTrade' && ui.trade.mode === 'buy') cost = Math.ceil((field('qty') * g.state.scalars.prezzo) / 1000);
+    else if (a === 'confirmTrade' && ui.trade.mode === 'buy') cost = Math.ceil((field('qty') * g.state.scalars.prezzo) / 1000 - g.favoreGrano('buy', field('qty')));
     else if (a === 'borgoCompraSi' && ui.trade.compra) cost = Math.ceil((field('compra-borgo') * (g.state.scalars.borghi?.[ui.trade.compra.i]?.prezzo ?? 0)) / 1000);
     else if (a === 'dialogo') cost = g.dialogo()?.find(o => o.id === data.opt)?.costo ?? 0;
     else if (a === 'ext') cost = findExpansion(g.state.expansion)?.view.cost?.(g, data.op!, data, field) ?? 0;
@@ -804,7 +810,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         applicaTaratura(ui.setup.taratura);
         // la Dinastia si gioca sempre con le vocazioni (le due espansioni insieme); il Regno con l'espansione scelta
         const exp = findExpansion(ui.setup.obiettivo === 'dinastia' ? VOCAZIONI_ID : ui.setup.expansion);
-        const rules = GAME_OPTIONS;
+        const rules = opts.personaggi === false ? { ...GAME_OPTIONS, personaggi: false } : GAME_OPTIONS;
         const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
         ui.game = Game.create(players, makeRng(ui.rngKind), ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen, exp?.rules ?? null);
         if (Object.keys(ui.setup.taratura).length) ui.game.state.taratura = { ...ui.setup.taratura };
@@ -1011,10 +1017,46 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           ui.message = '';
           return render();
         }
+        // la semina si decide prima di nutrire il popolo: chi non l'ha fatta passa di lì, e poi prosegue
+        const senzaSemina = btn.dataset.mode === 'feed' && !!g!.state.options.semina && !g!.seminaDecisa;
+        if (btn.dataset.mode === 'semina' || senzaSemina) {
+          ui.trade = { ...ui.trade, mode: 'semina', poiNutrire: senzaSemina, advisor: seminaQuestion(g!) };
+          ui.message = '';
+          return render();
+        }
         const mode = btn.dataset.mode as TradeMode;
         const sc = g!.state.scalars, p = g!.player;
         const start = mode === 'feed' ? Math.min(sc.domanda, p.grano) : 0;
         ui.trade = { ...ui.trade, mode, advisor: question(mode, p, sc), qty: start };
+        ui.message = '';
+        return render();
+      }
+      case 'semina': {
+        const tipo = btn.dataset.tipo as TipoSemina, r = g!.semina(tipo), p = g!.player, sc = g!.state.scalars;
+        if (!r.ok) ui.trade.advisor = refusal(r.reason, p);
+        else if (ui.trade.poiNutrire) ui.trade = { ...ui.trade, mode: 'feed', poiNutrire: false, advisor: question('feed', p, sc), qty: Math.min(sc.domanda, p.grano) };
+        else ui.trade = { ...ui.trade, mode: 'menu', advisor: seminaReaction(g!, tipo) };
+        return render();
+      }
+      case 'personaggio': {
+        const id = btn.dataset.id as PersonaggioId, r = g!.scegliPersonaggio(id);
+        if (!r.ok) return act(() => r);
+        // il presagio e i prezzi possono essere cambiati: la Delibera riparte da capo
+        ui.trade = { ...ui.trade, mode: 'menu', advisor: `Ottima scelta: ${NOME_PERSONAGGIO[id]} è al vostro servizio. Che cosa deliberate?` };
+        ui.message = '';
+        return render();
+      }
+      case 'furtoApri':
+        ui.ext = { ...ui.ext, panel: null };
+        ui.trade = { ...ui.trade, mode: 'furto' };
+        ui.message = '';
+        return render();
+      case 'furto': {
+        const { signore, borgo } = btn.dataset;
+        const r = g!.ruba(signore === undefined ? {} : { signore: Number(signore), borgo: Number(borgo) });
+        if (!r.ok || !r.esito) return act(() => r);
+        ui.notice = furtoNotice(g!, r.esito);
+        ui.trade = { ...ui.trade, mode: 'menu', advisor: "Di Gennarone io non so nulla. Cos'altro comandate?" };
         ui.message = '';
         return render();
       }
@@ -1543,6 +1585,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   // Dinastia: il pannello della casata prende il posto della Delibera o dei dispendimenti
   const casataOpen = !!casata?.open && !!st.dinastia?.persone && (ph.kind === 'commercio' || ph.kind === 'investimenti');
   if (end || over) body = '';
+  else if (deveScegliere(g)) body = renderScelta(g);
   else if (casataOpen) body = renderCasata(g, casata!);
   else switch (ph.kind) {
     case 'fatto': {
@@ -1587,7 +1630,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
-        body = trade.mode === 'borghi' ? `<h2>I borghi vicini</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
+        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
       }
       break;
     }
@@ -1736,15 +1779,15 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna.
     // Gli imprevisti e i fatti del reame no: la città li recita (src/ui/citta/scene.ts), e la loro vignetta sta nella colonna accanto
-    casataOpen || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
-      || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (trade.mode === 'borghi' || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
+    casataOpen || deveScegliere(g) || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
+      || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (isPagina(trade.mode) || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
     casataOpen);
   return `
   <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(p)}</span>
     ${tools}</header>
   ${resourceBar(g, exp)}${pactsStrip(g.player)}${effettiStrip(g.player)}
   <div class="layout">
-    <aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>
+    <aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>
     <section class="card phase castle">${battlements}${message ? `<p class="msg">${esc(message)}</p>` : ''}${body}</section>
   </div>
   <details class="card log"><summary>Cronache</summary><ol>${st.log.slice(-30).reverse().map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;
@@ -1779,7 +1822,7 @@ function renderModerna(g: Game, exp: Expansion | null, tools: string, body: stri
     : '';
   const win = end || (over ? over.window ?? '' : wide ? phase : '');
   const col = over ? (over.column ? `<section class="card phase m-phase">${over.column}</section>` : '') : wide ? '' : phase;
-  const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
+  const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
   const log = end ? '' : `<details class="card log"><summary>Cronache</summary><ol>${st.log.slice(-30).reverse().map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;
   return `<div class="moderna">
   <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(over?.player ?? g.player)}</span></header>

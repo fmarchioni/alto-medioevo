@@ -96,6 +96,30 @@ input[type="number"] { width: 8em; }
 .imprese h3 { margin: 0 0 8px; color: var(--gold); font-size: 1rem; }
 .impresa-card { border: 2px solid var(--gold); border-radius: 8px; padding: 10px; background: var(--paper); box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: .9rem; }
 .impresa-card p { margin: 6px 0; }
+/* la semina: le rese nelle tre annate, una per riga */
+.semina-rese { display: block; width: 100%; margin-top: 8px; font-size: .85rem; }
+.semina-rese > span { display: flex; justify-content: space-between; gap: 8px; padding: 2px 4px; border-top: 1px dotted var(--line); }
+.semina-rese > span:only-child { display: block; }
+.semina-rese .presagita { outline: 2px solid var(--gold); border-radius: 4px; }
+.semina-scelte .scelta { box-shadow: 0 0 0 3px var(--gold); }
+.semina-stato .terra-2 { color: var(--red); }
+.personaggio-aside { margin: 0 0 14px; border-top: 0; padding-top: 0; font-size: .9rem; }
+.personaggio-aside p { margin: 6px 0; }
+.personaggio-testa { display: flex; align-items: center; gap: 10px; }
+/* i personaggi: il busto è una striscia di 30 fotogrammi affiancati */
+.busto { display: block; width: 100%; background-size: 3000% 100%; background-repeat: no-repeat; animation: busto 3s steps(30, jump-none) infinite; }
+.busto.torna { animation-direction: alternate; }
+.busto.fermo { width: 104px; flex: none; animation-play-state: paused; }
+.busto.fermo:hover { animation-play-state: running; }
+@keyframes busto { from { background-position-x: 0; } to { background-position-x: 100%; } }
+@media (prefers-reduced-motion: reduce) { .busto { animation: none; } }
+.personaggi-scelte { display: flex; gap: 16px; justify-content: center; }
+.personaggi-scelte .personaggio-card { flex: 1 1 0; max-width: 400px; gap: 6px; justify-content: flex-start; }
+.personaggi-scelte .busto { width: auto; height: 176px; max-width: 100%; margin: 0 auto; }
+.personaggio-mestiere { font-size: .8rem; color: var(--muted); }
+.personaggio-battuta { font-style: italic; font-size: .85rem; }
+.personaggio-effetto { display: block; font-size: .95rem; line-height: 1.35; }
+.personaggio-prendi { margin-top: auto; padding: 6px 18px; background: var(--red); color: #fff; border-radius: 4px; font-weight: bold; }
 .impresa-head { display: flex; align-items: center; gap: 8px; }
 .impresa-emblem { color: var(--red); font-size: 1.3rem; }
 .impresa-terms { margin: 6px 0; padding-left: 1.2em; color: var(--muted); }

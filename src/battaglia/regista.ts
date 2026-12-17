@@ -45,7 +45,7 @@ export class Regista {
     this.b.contatto = false;
     this.b.tiro = false;
     // il rango dei soldati: la giornata di ciascuno
-    for (const p of ['att', 'dif'] as const) this.b.e[p].giornata *= forzaRango(a.setup.rango?.[p] ?? 1);
+    for (const p of ['att', 'dif'] as const) this.b.e[p].giornata *= forzaRango(a.setup.rango?.[p] ?? 1) * (p === 'dif' ? a.setup.vigore ?? 1 : 1);
     this.b.e.dif.formazione = formazioneTabella(a.setup.strategiaDif?.formazione ?? 'compatta');
     this.b.e.att.formazione = formazioneTabella(a.schema?.formazione ?? 'compatta');
   }

@@ -13,6 +13,7 @@
  *
  * I numeri stanno in ERE (modificabile solo dalla taratura, tools/taratura).
  */
+import { ha, PERSONAGGI } from './personaggi';
 import type { Player } from './types';
 
 export type OperaId = 'mulino' | 'rotazione' | 'strade' | 'scriptorium';
@@ -81,7 +82,7 @@ export const RISPARMIO_DA = 0.7;
 export function prossimaOpera(p: Player, cerchie?: number): (Opera & { scudi: number; grano: number; requisito: number; mura: number }) | null {
   if (p.era === undefined || p.era >= ERA_MAX) return null;
   const mura = cerchie === undefined ? 0 : ERE.mura[p.era];
-  return { ...OPERE[p.era], scudi: ERE.scudi[p.era], grano: ERE.grano[p.era], requisito: ERE.requisito[p.era] - (mura ? 1 : 0), mura };
+  return { ...OPERE[p.era], scudi: Math.round(ERE.scudi[p.era] * (ha(p, 'roffredo') ? 1 - PERSONAGGI.roffredo.sconto : 1)), grano: ERE.grano[p.era], requisito: ERE.requisito[p.era] - (mura ? 1 : 0), mura };
 }
 
 /** Botteghe del signore: mercati più opifici. */

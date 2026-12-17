@@ -20,6 +20,7 @@
  *
  * Solo stato e regole delle carte; battaglie e assedi le applicano in rules.ts.
  */
+import { ha, PERSONAGGI } from '../../domain/personaggi';
 import { rankOf } from '../../domain/rank';
 import { registerEvents } from '../../domain/events';
 import type { Game } from '../../domain/turn';
@@ -85,7 +86,7 @@ export const truceOn = (g: Game, st: SpadeState, i: number) => st.tregue?.[i] ==
 export function drawCard(g: Game, st: SpadeState, i: number, id: CartaId, rnd: () => number): CartaGuerra {
   const c: CartaGuerra = { id, dal: g.state.q };
   if (id === 'mercenari') c.n = mercenariPerRango(rankOf(g.state.players[i]));
-  if (id === 'traditore') c.doppio = rnd() < DOPPIO_GIOCO;
+  if (id === 'traditore') c.doppio = rnd() < (ha(g.state.players[i], 'nessuno') ? PERSONAGGI.nessuno.doppio : DOPPIO_GIOCO);
   const all = (st.carte ??= g.state.players.map(() => []));
   all[i] = [...(all[i] ?? []).filter(x => x.id !== id), c];
   // il doppiogiochista è già al lavoro: aprirà le porte al primo assalto, finché la carta vale

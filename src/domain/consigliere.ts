@@ -15,9 +15,9 @@
  * I signori del computer non hanno consigliere: assoldano il sensale come prima (src/domain/sensale.ts).
  */
 import { rankOf } from './rank';
-import { hasSensale, SENSALE_RANK, type SensaleId } from './sensale';
+import { hasSensale, scontoConsiglieri, SENSALE_RANK, type SensaleId } from './sensale';
 import type { Game } from './turn';
-import type { ActionResult } from './types';
+import type { ActionResult, Player } from './types';
 
 export type GradoConsigliere = 1 | 2 | 3;
 export const GRADI: readonly GradoConsigliere[] = [1, 2, 3];
@@ -42,7 +42,7 @@ export const CONSIGLIERI: Record<GradoConsigliere, Consigliere> = {
 };
 
 /** Il compenso annuo del consigliere per il signore di questo rango. */
-export const costoConsigliere = (rango: number, grado: GradoConsigliere) => CONSIGLIERI[grado].base * SENSALE_RANK[Math.max(0, Math.min(4, rango - 1))];
+export const costoConsigliere = (rango: number, grado: GradoConsigliere, p?: Player) => Math.floor(CONSIGLIERI[grado].base * SENSALE_RANK[Math.max(0, Math.min(4, rango - 1))] * scontoConsiglieri(p));
 
 /** Il consigliere al servizio del signore `i` (null: nessuno, o partita senza consiglieri). */
 export function consigliereDi(g: Game, i = g.state.current): GradoConsigliere | null {
@@ -94,7 +94,7 @@ export function incaricaGabelle(g: Game): void {
 export function pagaConsigliere(g: Game): number {
   const grado = consigliereDi(g);
   if (!grado) return 0;
-  const cost = costoConsigliere(rankOf(g.player), grado);
+  const cost = costoConsigliere(rankOf(g.player), grado, g.player);
   g.player.scudi -= cost;
   return cost;
 }

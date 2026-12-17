@@ -217,7 +217,7 @@ function banco(g: Game, st: MercantiState): string {
         <label>Anni <input type="number" name="loan-years" min="1" max="${LOAN_MAX_YEARS}" value="1" inputmode="numeric"></label>
         <button data-act="ext" data-op="postLoan" ${p.scudi < LOAN_MIN ? 'disabled' : ''}>Offri al banco</button>
       </div>
-      <p class="hint">La somma esce subito dalle casse. Gli altri signori hanno la precedenza; se nessuno la prende, al vostro prossimo turno la prendono i mercanti di passaggio, purché l'interesse annuo (l'interesse diviso per gli anni) non superi l'usura di quest'anno, il <b>${sc.usura}%</b>. I mercanti rendono all'inizio del vostro turno, alla scadenza, prima del grano e dei dispendimenti; ma uno su ${Math.round(1 / MERCANTI_FALLIMENTO)} l'anno fallisce e ne rende solo la metà. Altrimenti la somma torna in cassa. Il banco è aperto anche durante i dispendimenti, quando le rendite sono in cassa.</p>`;
+      <p class="hint">La somma esce subito dalle casse. Gli altri signori hanno la precedenza; se nessuno la prende, al vostro prossimo turno la prendono i mercanti di passaggio, purché l'interesse annuo (l'interesse diviso per gli anni) non superi l'usura di quest'anno, il <b>${sc.usuraPiena ?? sc.usura}%</b>. I mercanti rendono all'inizio del vostro turno, alla scadenza, prima del grano e dei dispendimenti; ma uno su ${Math.round(1 / MERCANTI_FALLIMENTO)} l'anno fallisce e ne rende solo la metà. Altrimenti la somma torna in cassa. Il banco è aperto anche durante i dispendimenti, quando le rendite sono in cassa.</p>`;
   const debts = st.loans.filter(l => l.debtor === me).map(l => `<li>Dovete <b>${n(l.due)}</b> scudi a ${P(l.lender)} a fine ${900 + l.dueQ}.</li>`);
   const credits = [
     ...st.loans.filter(l => l.lender === me).map(l => `<li>${P(l.debtor)} vi deve ${n(l.due)} scudi a fine ${900 + l.dueQ}.</li>`),
@@ -225,7 +225,7 @@ function banco(g: Game, st: MercantiState): string {
   ];
   const ledger = debts.length || credits.length ? `<h3>Il libro dei conti</h3><ul class="ext-ledger">${debts.join('')}${credits.join('')}</ul>` : '';
   return `<h3>Prestiti offerti</h3>${table}${ledger}<h3>Prestare</h3>${lend}
-    <p class="hint">Gli usurai lombardi chiedono quest'anno il ${sc.usura}% sui debiti, e a fine anno pignorano i beni di chi deve loro oltre il credito concesso. Chi non rende un prestito fra signori si vede pignorare i beni dal creditore, al loro prezzo pieno.</p>`;
+    <p class="hint">Gli usurai lombardi${sc.usuraPiena !== undefined ? `, col vostro banchiere, vi chiedono solo il ${sc.usura}%` : ` chiedono quest'anno il ${sc.usura}%`} sui debiti, e a fine anno pignorano i beni di chi deve loro oltre il credito concesso. Chi non rende un prestito fra signori si vede pignorare i beni dal creditore, al loro prezzo pieno.</p>`;
 }
 
 /** Il mercato: la merce in magazzino, e i mercanti di passaggio che la comprano e ne vendono un poco. */

@@ -77,6 +77,8 @@ export interface Setup {
   strategiaDif?: Strategia;
   /** rango medio dei soldati di ciascuna parte (RANGHI: 0 recluta, 1 medio, 2 veterano; anche fra due); se manca, medio */
   rango?: { att?: number; dif?: number };
+  /** quanto valgono di più i soldati di chi difende (Orlando Spaccamontagne); se manca, 1 */
+  vigore?: number;
   /** nel gioco: la città vera del signore assalito (il suo feudo e cityExtra); se manca, una città di prova coi mercati e gli opifici pieni */
   citta?: { signore: Player; extra: CityExtra };
   /**
@@ -1008,7 +1010,7 @@ export class Assalto {
 
   /** il rango cambia danno e resistenza dei soldati */
   private forza(parte: Parte, tipo: Tipo): number {
-    return tipo === 'arciere' || tipo === 'fante' ? Math.sqrt(forzaRango(this.setup.rango?.[parte] ?? 1)) : 1;
+    return tipo === 'arciere' || tipo === 'fante' ? Math.sqrt(forzaRango(this.setup.rango?.[parte] ?? 1) * (parte === 'dif' ? this.setup.vigore ?? 1 : 1)) : 1;
   }
 
   private nuova(parte: Parte, tipo: Tipo, x: number, y: number): Unita {

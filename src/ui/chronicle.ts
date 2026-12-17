@@ -3,6 +3,8 @@
  * i fatti salienti in prima pagina, le notizie del regno e il trafiletto della vita dei feudi.
  * I fatti vengono dalle annotazioni strutturate del motore (GameState.chronicle).
  */
+import { NOME_PERSONAGGIO } from '../domain/personaggi';
+import { furtoSentence, personaggioSentence } from './personaggi';
 import { EVENTS } from '../domain/events';
 import { FEUDI, titleName } from '../domain/rank';
 import type { ChronicleEntry, ChronicleFact, GameState, Player } from '../domain/types';
@@ -237,6 +239,13 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
       const h = impresaHeadline(f.id, f.esito);
       add(2, h.title, impresaSentence(f.id, f.esito, f.amount), f.esito === 'riuscita' ? 'fortuna' : f.esito === 'arresto' ? 'rovina' : f.esito === 'scaduta' ? 'mistero' : 'sciagura', { art: h.art, titolo: l => `${h.title} a ${l}` });
     }
+    // i personaggi: chi arriva a corte, gli scongiuri; il furto non scoperto resta un mistero
+    for (const f of py.of('personaggio')) add(2, f.k === 'scelto' ? NOME_PERSONAGGIO[f.id] : 'Lo scongiuro di Zia Malocchia', personaggioSentence(f), f.k === 'scelto' ? 'fortuna' : 'mistero');
+    for (const f of py.of('furto')) {
+      const testo = furtoSentence(f, i => (players[i] ? esc(players[i].name) : 'un signore'));
+      if (testo) add(2, 'Ladri nella notte', testo, 'sciagura', { art: 'contrabbando' });
+    }
+    for (const f of py.of('derubato')) if (f.da === undefined) add(2, `I ladri di ${f.nome}`, `Una notte sparirono ${n(f.qty)} misure di grano dai granai di ${f.nome}: nessuno seppe mai chi avesse mandato i ladri.`, 'mistero', { art: 'contrabbando' });
     for (const f of py.of('bancarotta')) add(2, `La rovina di ${feudo}`, `Chiuse l'anno con ${n(-f.scudi)} scudi di debiti: gli usurai lo fecero arrestare, e uscì dalla storia del regno.`, 'rovina');
 
     // le opere delle ere
@@ -283,6 +292,13 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
   put(bought || sold ? 1 : 0, grain + '.');
   const coloni = py.of('sell').reduce((a, f) => a + (f.coloni ?? 0), 0);
   if (coloni) put(3, `Il suo grano sfamò i feudi vicini nella carestia, e ${n(coloni)} famiglie vennero a stabilirsi nelle sue terre.`);
+  // la semina dell'anno prima
+  for (const f of py.of('raccolto')) {
+    if (f.tipo === 'maggese') continue;
+    const resa = f.qty / Math.max(1, f.seme);
+    put(resa >= 4 || resa < 1 ? 2.5 : 0.9, resa >= 4 ? `I suoi campi di ${f.tipo} resero ${n(f.qty)} misure da ${n(f.seme)} di semente: un raccolto da ricordare.`
+      : resa < 1 ? `Il ${f.tipo === 'frumento' ? 'frumento seminato' : 'raccolto di segale'} andò perduto: da ${n(f.seme)} misure di semente ne tornarono ${n(f.qty)}.` : `I suoi campi di ${f.tipo} resero ${n(f.qty)} misure.`);
+  }
   // i borghi vicini
   for (const f of py.of('borghi')) {
     for (const x of f.furti ?? []) put(1.8, `I briganti di ${x.nome} gli rubarono ${n(x.qty)} misure di grano.`);
@@ -394,7 +410,7 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
 
   // fine dell'anno
   if (end) {
-    if (end.usury > 0) put(3, `Gli usurai pretesero ${n(end.usury)} scudi d'interesse sui suoi debiti.`);
+    if (end.usury > 0) put(3, `Gli usurai pretesero ${n(end.usury)} scudi d'interesse sui suoi debiti${end.usuryA !== undefined ? `, e finirono tutti nelle casse di ${esc(players[end.usuryA].name)}` : ''}.`);
     if (end.seized) put(3, seizedSentence(end.seized));
     if (end.tribute.length) {
       const payers = end.tribute.map(t => esc(players[t.from].name)).join(', ').replace(/, ([^,]*)$/, ' e $1');

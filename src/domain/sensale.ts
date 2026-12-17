@@ -8,6 +8,8 @@
 import {
   fiduciaOf, fiduciaTarget, LIVELLO_MIN, umoreOf, MOOD_DRIFT, nextFiducia, nextUmore, tolleranzaMercanti, tolleranzaServi, umoreTarget,
 } from './gabelle';
+import { INT } from './economy';
+import { ha, PERSONAGGI } from './personaggi';
 import { rankOf } from './rank';
 import { RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import { Mulberry32 } from './rng';
@@ -26,6 +28,9 @@ export const SENSALE_IDS = Object.keys(SENSALI) as SensaleId[];
  * il compenso raddoppia a ogni passaggio di rango, non cresce con gli anni.
  */
 export const SENSALE_RANK = [1, 2, 4, 8, 16] as const;
+
+/** Donna Lusinga è amica di tutti i consiglieri: costano meno. */
+export const scontoConsiglieri = (p?: Player) => (ha(p, 'lusinga') ? 1 - PERSONAGGI.lusinga.sconto : 1);
 
 /** Sensale al servizio di un signore per l'anno q, con lo scarto (fisso per l'anno) delle sue stime. */
 export interface SensaleHire {
@@ -56,7 +61,7 @@ export function sensaleOfTurn(g: Game, i = g.state.current): SensaleId {
   return SENSALE_IDS[Math.floor(new Mulberry32(seed(g, g.state.q, i, 0x5e75a1e)).next() * SENSALE_IDS.length)];
 }
 
-export const sensaleCost = (p: Player, who: SensaleId) => SENSALI[who].cost * SENSALE_RANK[rankOf(p) - 1];
+export const sensaleCost = (p: Player, who: SensaleId) => INT(SENSALI[who].cost * SENSALE_RANK[rankOf(p) - 1] * scontoConsiglieri(p));
 const hireOf = (g: Game, i: number) => {
   const s = g.state.sensale?.[i];
   return s && s.q === g.state.q ? s : null;
@@ -130,8 +135,8 @@ function stima(g: Game, s: SensaleHire): Stima {
   return {
     u0,
     f0,
-    metaU: (b, m) => Math.round(umoreTarget(b, m, tu) + capU + s.errU),
-    metaF: c => Math.round(fiduciaTarget(c, tf) + capF + s.errF),
+    metaU: (b, m) => Math.round(umoreTarget(b, m, tu, q) + capU + s.errU),
+    metaF: c => Math.round(fiduciaTarget(c, tf, q) + capF + s.errF),
     nextU: (b, m) => nextUmore({ ...q, rateBevere: b, rateMacina: m, capriccioU: capU }, tu) + s.errU,
     nextF: c => nextFiducia({ ...q, rateCommerzio: c, capriccioF: capF }, tf) + s.errF,
   };

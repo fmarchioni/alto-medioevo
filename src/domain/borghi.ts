@@ -15,6 +15,7 @@
  *
  * È il contrappeso del popolo sazio (src/domain/sazieta.ts): il grano che il popolo non mangia più ha qui il suo uso.
  */
+import { ha, PERSONAGGI } from './personaggi';
 import { serviLiberi } from './citta';
 import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
 import { INT, natiMediPerMisura } from './economy';
@@ -159,6 +160,8 @@ export interface Borgo {
   reclute?: { q: number; n: number };
   /** abitanti di adesso (assente: partita salvata prima che i borghi crescessero da soli) */
   anime?: number;
+  /** derubato da Gennarone per conto di un altro signore: finché il suo signore non lo viene a sapere, all'inizio del turno */
+  derubato?: import('./personaggi').Derubato;
   /** quanti abitanti ha guadagnato o perso alla fine dell'ultimo anno */
   variazione?: number;
 }
@@ -319,7 +322,8 @@ export function puoLazzaretto(p: Player, q: number): { ok: true } | { ok: false;
 }
 
 /** Servi su cento che la peste in città si porta via, con il lazzaretto e con la risposta data a Frate Anselmo quest'anno. */
-export const mortiPeste = (p: Player) => (haLazzaretto(p) ? BORGHI.lazzaretto.con : BORGHI.lazzaretto.senza) + (p.peste && p.rispostePeste?.q === p.peste.q ? p.rispostePeste.morti : 0);
+export const mortiPeste = (p: Player) => Math.round(((haLazzaretto(p) ? BORGHI.lazzaretto.con : BORGHI.lazzaretto.senza) + (p.peste && p.rispostePeste?.q === p.peste.q ? p.rispostePeste.morti : 0))
+  * (ha(p, 'cerotto') ? PERSONAGGI.cerotto.morti : 1));
 
 /** Misure che la città chiede in più dopo la peste. */
 export const domandaDopoPeste = (p: Player, q: number, domanda: number) => (p.peste?.casa && daPoco(p.peste.q, q) ? INT(domanda * BORGHI.peste.domanda) : 0);
@@ -335,8 +339,9 @@ export function richiesteBorghi(p: Player, q: number, delFeudo: AnnataKind): Ric
     const annata = annataBorgo(b, q, delFeudo), abitanti = abitantiDi(b, i, q);
     const band = PRICE_BAND[annata], r = new Mulberry32(mix(b.seme, q, 0x9e37)).next();
     const fermo = chiuse || borgoMalato(p, i, q), dopoPeste = daPoco(b.peste, q);
-    const eccedenza = fermo || dopoPeste || b.covo !== undefined ? 0 : Math.round(abitanti * BORGHI.eccedenza[annata]);
-    const misure = fermo || eccedenza > 0 ? 0 : Math.round(abitanti * (BORGHI.chiesta[annata] + (dopoPeste ? BORGHI.peste.misure : 0)));
+    // derubato: non ha più niente da vendere, e chiede indietro quel che ha perso
+    const eccedenza = fermo || dopoPeste || b.derubato || b.covo !== undefined ? 0 : Math.round(abitanti * BORGHI.eccedenza[annata]);
+    const misure = fermo || eccedenza > 0 ? 0 : Math.round(abitanti * (BORGHI.chiesta[annata] + (dopoPeste ? BORGHI.peste.misure : 0)) + (b.derubato?.qty ?? 0));
     return { annata, abitanti, misure, prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0, ...(eccedenza > 0 ? { eccedenza } : {}) };
   });
 }

@@ -10,6 +10,8 @@
  * - difficile: scelte calcolate (gabelle ottimali, nessun grano sprecato,
  *   investimenti che rendono, pugna che in media conviene)
  */
+import { ha, PERSONAGGI, type PersonaggioId } from './personaggi';
+import { probabilita, SEMINA, semeNecessario, seminaMigliore, terraDi, TIPI_SEMINA, valoriSemina, type TipoSemina } from './semina';
 import { SELL_DEBT_LIMIT, trustFactor, type RateKind } from './economy';
 import { crescitaConviene, spesaCitta } from './citta';
 import { botteghe, prossimaOpera, puoCostruireOpera, RISPARMIO_DA } from './ere';
@@ -27,7 +29,7 @@ import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP,
 import type { Game } from './turn';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
-import { compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
+import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
 
@@ -153,6 +155,71 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
   return Math.min(feed, p.grano);
 }
 
+/** Il computer sceglie la semina: il difficile fa i conti con terra, prezzo e presagio; il medio segue il presagio; il facile a caso. */
+function botSemina(c: Ctx, level: BotLevel): void {
+  const { g, rnd, log } = c;
+  const st = g.state, p = g.player, sc = st.scalars;
+  if (!st.options.semina) return;
+  const terra = terraDi(p), pre = sc.presagio, seme = semeNecessario(p);
+  // la semente non deve togliere il pane al popolo; se il granaio non basta si compra, finché al mercato ce n'è e il tesoro lo paga
+  const compra = Math.min(sc.raccolto, (Math.max(0, p.scudi) * 1000) / Math.max(1, sc.prezzo)), pane = p.grano - seme + compra;
+  let tipo: TipoSemina;
+  if (level === 'facile' ? p.grano < seme : pane < sc.domanda * 1.05) tipo = 'maggese';
+  else if (level === 'facile') tipo = TIPI_SEMINA[Math.floor(rnd() * 3)];
+  else if (level === 'medio') tipo = terra === 2 || (terra === 1 && annataOf(sc) === 'carestia') ? 'maggese' : pre?.annata === 'buona' || (pre?.annata === 'media' && terra === 0) ? 'frumento' : 'segale';
+  else {
+    const pr = probabilita(pre?.annata, pre?.giusto);
+    tipo = seminaMigliore(valoriSemina(terra, p.grano >= seme + sc.domanda ? sc.prezzoVendita ?? sc.prezzo : sc.prezzo, pr, 1, p.personaggio));
+    // granai già pieni: il raccolto marcirebbe
+    if (st.options.granai && p.grano - sc.domanda * SAZIETA.mezza > granaryCapacity(p) * 0.8) tipo = 'maggese';
+  }
+  // Zia Malocchia annuncia la carestia: prima che il prezzo salga si riempie il granaio, con un terzo del tesoro
+  if (level === 'difficile' && pre && pre.giusto > SEMINA.presagio && pre.annata === 'carestia' && annataOf(sc) !== 'carestia') {
+    const q = Math.floor(Math.min(compra / 3, granaryCapacity(p) - p.grano));
+    if (q > 0 && g.buy(q).ok) log.push(`fa scorta di ${n(q)} misure per la carestia annunciata`);
+  }
+  if (tipo !== 'maggese' && p.grano < seme) g.buy(Math.ceil(seme - p.grano));
+  if (!g.semina(tipo).ok) g.semina('maggese');
+  const fatta = g.seminaDecisa;
+  if (fatta) log.push(fatta === 'maggese' ? 'lascia i campi a maggese' : `semina ${n(seme)} misure di ${fatta}`);
+}
+
+/** Il computer manda Gennarone a rubare: il facile ogni tanto, gli altri ogni anno, nel borgo più ricco. */
+function botFurto(c: Ctx, level: BotLevel): void {
+  const { g, rnd, log } = c;
+  if (g.bloccoFurto() || (level === 'facile' && rnd() > 0.5)) return;
+  const tt = g.bersagliLadri();
+  const t = !tt.length ? undefined : level === 'facile' ? tt[Math.floor(rnd() * tt.length)] : tt.reduce((a, b) => (b.qty > a.qty ? b : a));
+  if (g.ruba(t ? { signore: t.signore, borgo: t.borgo } : {}).ok) log.push('manda Gennarone a rubare del grano');
+}
+
+/** Ambrogio e Centovele: il grano a prezzo di favore si compra e si rivende subito, finché dura. Il facile non ci pensa. */
+function botFavore(c: Ctx, level: BotLevel): void {
+  const { g, log } = c, p = g.player, sc = g.state.scalars;
+  if (level === 'facile' || pesteCitta(p, g.state.q)) return;
+  for (const verso of ['sell', 'buy'] as const) {
+    const n0 = Math.min(g.misureFavore(verso), maxBuyable(p, sc), Math.floor((Math.max(0, p.scudi) * 1000) / Math.max(1, sc.prezzo)));
+    if (n0 < 100 || g.favoreGrano(verso, n0) <= (n0 * (sc.prezzo - (sc.prezzoVendita ?? sc.prezzo))) / 1000) continue;
+    if (g.buy(n0).ok && g.sell(n0).ok) log.push(`compra e rivende ${n(n0)} misure di grano con ${verso === 'sell' ? 'Ambrogio' : 'Centovele'}`);
+  }
+}
+
+/** Quanto vale ogni personaggio per il computer: dalla taratura (docs/equilibrio.md). */
+export const VALORE_PERSONAGGIO: Partial<Record<PersonaggioId, number>> = {
+  bertoldo: 5, ambrogio: 5, macinone: 5, zappaterra: 3, abbondanzio: 5, malocchia: 5, gennarone: 5, centovele: 5, zampillo: 5,
+  orlando: 2, lusinga: 4, nessuno: 4, cerotto: 4, peppone: 4, baldassarre: 4, gattone: 4,
+  spoletta: 3, calcinaccio: 3, usuraio: 6, roffredo: 2,
+};
+
+/** Il computer sceglie il personaggio: il facile a caso, gli altri il più adatto, con un po' di gusto personale. */
+function botPersonaggio(g: Game, level: BotLevel): void {
+  const of = g.player.offerta;
+  if (!of) return;
+  const rnd = decisionRng(g), gusto = level === 'facile' ? 100 : level === 'medio' ? 4 : 2;
+  const voto = of.map(id => (VALORE_PERSONAGGIO[id] ?? 4) + rnd.next() * gusto);
+  g.scegliPersonaggio(of[voto.indexOf(Math.max(...voto))]);
+}
+
 function trade(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
   const p = g.player, sc = g.state.scalars;
@@ -163,6 +230,8 @@ function trade(c: Ctx, level: BotLevel): void {
     if (g.rispondi(id).ok) log.push(`contro la peste: ${NOMI_PESTE[id]}`);
   }
   g.rules?.botBeforeTrade?.(ext);
+  botFurto(c, level);
+  botSemina(c, level);
   // grano oltre il quale la macina rende meno (solo con le espansioni che la limitano)
   const rule = g.macinaRule();
   const cap = macinaConviene(p, sc.prezzo, rule.beyond) ? Infinity : rule.cap;
@@ -244,6 +313,7 @@ function trade(c: Ctx, level: BotLevel): void {
   feed = Math.min(feed, p.grano);
   // granai limitati: quel che non entra nei granai marcirebbe a fine anno, meglio venderlo
   if (g.state.options.granai && level !== 'facile') sell(p.grano - feed - granaryCapacity(p));
+  botFavore(c, level);
   if (g.feed(feed).ok) {
     const f = sc.natiMorti;
     log.push(`distribuisce ${n(feed)} misure al popolo: ${f >= 0 ? `nascono ${n(f)}` : `muoiono ${n(-f)}`} servi`);
@@ -386,7 +456,10 @@ function reformRates(c: Ctx, level: BotLevel): Rates {
   let mood = level === 'difficile' ? 38 - Math.max(0, RIOT_MOOD + 5 - umore) : 25 + Math.floor(rnd() * 35);
   // Dinastia: con il popolo scontento la congiura minaccia la vita del signore: gabelle più miti
   if (g.state.dinastia && umore < CONGIURA_UMORE) mood -= Math.round((CONGIURA_UMORE - umore) * (level === 'difficile' ? 1 : 0.5));
-  const comCap = level === 'difficile' ? 38 : 25 + Math.floor(rnd() * 40);
+  // Baldassarre e Peppone: la stessa gabella pesa meno, e se ne può chiedere di più
+  if (ha(p, 'peppone')) mood /= 1 - PERSONAGGI.peppone.gabelle;
+  const leggero = ha(p, 'baldassarre') ? 1 / (1 - PERSONAGGI.baldassarre.commerzio) : 1;
+  const comCap = level === 'difficile' ? Math.round(38 * leggero) : 25 + Math.floor(rnd() * 40);
   const value: Rates = { ...y, commerzio: y.commerzio * (MARKET_MULT * fiducia) / 100 };
   const cost = { bevere: 1, macina: MACINA_MOOD_WEIGHT };
   const r: Rates = { bevere: 0, macina: 0, commerzio: 0 };
@@ -488,7 +561,7 @@ function opificioYield(p: Player): number {
   const sum = p.rateBevere + p.rateMacina + p.rateCommerzio;
   const corr = sum > 180 ? 180 / sum : 1;
   const mult = p.umore === undefined ? 3 / 2 : OPIFICIO_MULT * workFactor(livelloMid(livelloOf(umoreOf(p))));
-  return (p.servi * p.rateCommerzio) / 500 * corr * mult;
+  return (p.servi * p.rateCommerzio) / 500 * corr * mult * (ha(p, 'spoletta') ? 1 + PERSONAGGI.spoletta.opifici : 1);
 }
 
 /**
@@ -725,6 +798,7 @@ export function playBotTurn(g: Game): BotTurnReport {
     g.continueAfterSuccessione();
   }
   const me = g.player;
+  botPersonaggio(g, level);
   // un complice ha parlato: si paga, o il signore finisce in ceppi e il turno passa
   if (g.state.phase.kind === 'impresa') {
     g.continueAfterImpresa();

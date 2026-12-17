@@ -124,6 +124,20 @@ export interface Player {
   rispostePeste?: import('./dialoghi').RispostePeste;
   /** cantieri della peste: quest'anno palazzo e mura costano meno */
   cantieri?: true;
+  /** la semina di quest'anno, o quella da raccogliere all'inizio dell'anno (solo con `semina`, src/domain/semina.ts) */
+  semina?: import('./semina').SeminaAnno;
+  /** stanchezza della terra: 0 fresca, 1 stanca, 2 sfinita (solo con `semina`) */
+  terra?: number;
+  /** il personaggio scelto (solo con `personaggi`, src/domain/personaggi.ts) */
+  personaggio?: import('./personaggi').PersonaggioId;
+  /** l'usura degli altri signori incassata dal suo ultimo turno (solo col personaggio dell'usuraio): gli scudi sono già nel tesoro */
+  usuraAltrui?: { da: number; scudi: number }[];
+  /** i personaggi fra cui il signore deve ancora scegliere: all'inizio della partita e, nella Dinastia, quando succede l'erede */
+  offerta?: import('./personaggi').PersonaggioId[];
+  /** ultimo anno (q) in cui Zia Malocchia ha scacciato un imprevisto */
+  scongiuro?: number;
+  /** anno (q) dell'ultimo furto di Gennarone */
+  furto?: number;
   /** per i signori del computer: vocazione (dare grano al popolo o commerciarlo) */
   strategia?: Strategia;
 }
@@ -193,6 +207,20 @@ export interface Scalars {
   rendita?: number;
   /** grano comprato quest'anno e non ancora rivenduto: si rivende senza la rendita maggiorata (solo con `rendita`) */
   comprato?: number;
+  /** il raccolto della semina dell'anno scorso, arrivato nel granaio a inizio anno (solo con `semina`) */
+  semina?: import('./semina').RaccoltoSemina;
+  /** il presagio per l'anno prossimo e la probabilità che sia giusto (solo con `semina` e `annate`) */
+  presagio?: { annata: AnnataKind; giusto: number };
+  /** misure già vendute (Ambrogio) e comprate (Centovele) al prezzo di favore, quest'anno */
+  favore?: { sell: number; buy: number };
+  /** che cosa ha fatto il personaggio quest'anno: grano del papa ai borghi, scudi dei traffici di Ser Nessuno, l'imprevisto scacciato */
+  personaggio?: { papa?: number; gente?: number; traffici?: number; scacciato?: string; usura?: { da: number; scudi: number }[] };
+  /** l'usura dell'anno senza il personaggio dell'usuraio, che paga un tasso suo (assente: è quella di `usura`) */
+  usuraPiena?: number;
+  /** il fatto del reame aspetta che il signore scelga il suo personaggio (solo con `personaggi`) */
+  dopoLaScelta?: boolean;
+  /** borghi del signore derubati dai ladri di un altro signore; `da`: chi è stato, se si sa */
+  derubati?: { nome: string; qty: number; da?: number }[];
 }
 
 export interface Options {
@@ -260,6 +288,10 @@ export interface Options {
   sazieta?: boolean;
   /** i borghi vicini: chiedono grano nelle loro carestie, lo pagano con scudi e gente, e aiutano chi è stato generoso (src/domain/borghi.ts) */
   borghi?: boolean;
+  /** la semina: frumento, segale o maggese per l'anno dopo, con il presagio di Frate Anselmo e la terra che si stanca (src/domain/semina.ts) */
+  semina?: boolean;
+  /** i personaggi: ognuno ne sceglie uno fra quello della sua città e un sorteggiato (src/domain/personaggi.ts) */
+  personaggi?: boolean;
   /** la rendita maggiorata: tutte le voci della rendita (bevere, macina, mercati, opifici) per RENDITA.moltiplicatore (src/domain/economy.ts) */
   rendita?: boolean;
 }
@@ -311,6 +343,8 @@ export const GAME_OPTIONS: Options = {
   sazieta: true,
   borghi: true,
   rendita: true,
+  semina: true,
+  personaggi: true,
 };
 
 export type Phase =
@@ -399,6 +433,8 @@ export interface RenditePreview {
   correttivo: number; // c
   totale: number; // l
   conVassalli: number; // tt
+  /** gli interessi dei prestiti dell'usuraio (personaggio), a parte dalla rendita: non pagano decime né tributi */
+  usuraio?: number;
 }
 
 export interface EventOutcome {
@@ -488,6 +524,16 @@ export type ChronicleFact =
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo | 'compra'; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
   | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number }
+  /** la semina dell'anno, decisa quando si nutre il popolo */
+  | { t: 'semina'; tipo: import('./semina').TipoSemina; seme: number }
+  /** il raccolto della semina dell'anno prima */
+  | { t: 'raccolto'; tipo: import('./semina').TipoSemina; seme: number; qty: number }
+  /** il personaggio scelto; l'imprevisto scacciato da Zia Malocchia; i nati in più di Fra' Cerotto */
+  | { t: 'personaggio'; id: import('./personaggi').PersonaggioId; k: 'scelto' | 'scacciato'; evento?: string }
+  /** Gennarone ha rubato il grano di un borgo (`vittima`, `borgo`) o di un convoglio */
+  | { t: 'furto'; qty: number; scudi?: number; scoperto?: boolean; guerra?: boolean; vittima?: number; borgo?: string }
+  /** un borgo del signore derubato (`da`: il ladro, se scoperto) */
+  | { t: 'derubato'; nome: string; qty: number; da?: number }
   /** servi mandati a lavorare un anno in un borgo, e il loro ritorno (`scudi` assente) con i morti di peste */
   | { t: 'uomini'; nome: string; n: number; scudi?: number; morti?: number }
   /** assalto al covo di un borgo: servi e soldati caduti */
@@ -562,6 +608,8 @@ export type ChronicleFact =
   | {
       t: 'yearEnd';
       usury: number;
+      /** il signore che ha incassato l'usura (col personaggio dell'usuraio) */
+      usuryA?: number;
       titleBefore: number;
       titleAfter: number;
       /** tributi riscossi da questo signore: chi ha pagato e quanto */

@@ -18,7 +18,7 @@ import type { EsitoScontro, Scontro } from '../domain/types';
 import { SPADE_ID, subExt } from '../domain/vocazioni';
 import { RANGO } from '../domain/ranghi';
 import { haTema, musicaGuerra } from './musica';
-import { rangoOf, type SpadeState } from '../expansions/spade-castelli/rules';
+import { rangoOf, vigoreDifesa, type SpadeState } from '../expansions/spade-castelli/rules';
 
 /** Il rango medio dei soldati del signore `i` (src/domain/ranghi.ts); senza l'espansione dei soldati, medi. */
 function rangoDi(g: Game, i: number): number {
@@ -81,6 +81,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
       ...FAZ.setup(q),
       // il rango dei soldati di chi difende; l'orda della fazione, media
       rango: { att: 1, dif: rangoDi(g, i) },
+      vigore: vigoreDifesa(p),
     },
     ruolo: 'difesa', fazione: FAZ,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
@@ -205,6 +206,7 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
       cavalleria: { att: Math.round((s.n * 0.45) / 2), dif: Math.round((difensori * 0.45) / 2) },
       // il rango dei soldati di ciascuna parte (src/domain/ranghi.ts)
       ...(s.rango ? { rango: s.rango } : {}),
+      vigore: vigoreDifesa(d),
       // senza mura, quando assale chi gioca: la battaglia a tabella (in prova)
       ...(ruolo === 'attacco' && s.mura <= 0 && motoreTabella() ? { tabella: true } : {}),
     },

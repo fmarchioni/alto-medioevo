@@ -74,6 +74,8 @@ export interface MerchantLoan { id: number; lender: number; principal: number; d
 export const MERCANTI_FALLIMENTO = 0.05;
 export const FALLIMENTO_RESO = 0.5;
 /** I mercanti di passaggio prendono il prestito se l'interesse annuo non supera l'usura dell'anno in cui è offerto. */
+/** L'usura dell'anno per i mercanti di passaggio: non il tasso di favore di chi ha l'usuraio (src/domain/personaggi.ts). */
+export const usuraMercanti = (g: Game) => g.state.scalars.usuraPiena ?? g.state.scalars.usura;
 export const merchantsTake = (o: { rate: number; years: number; usura?: number }) => o.usura !== undefined && o.rate / o.years <= o.usura;
 
 /** Notizie per un signore, lette all'inizio del suo turno. */
@@ -166,7 +168,7 @@ export function postLoan(g: Game, amount: number, rate: number, years: number): 
   if (p.scudi < amount) return { ok: false, reason: 'si presta solo denaro che si possiede' };
   if (st.offers.some(o => o.lender === me)) return { ok: false, reason: 'avete già un prestito offerto al banco' };
   p.scudi -= amount;
-  st.offers.push({ id: st.nextId++, lender: me, amount, rate, years, q: g.state.q, usura: g.state.scalars.usura });
+  st.offers.push({ id: st.nextId++, lender: me, amount, rate, years, q: g.state.q, usura: usuraMercanti(g) });
   note(g, me, 'loanOffer', { amount, rate, years });
   return { ok: true };
 }
@@ -660,7 +662,7 @@ function botLend(c: BotCtx): void {
   if (st.offers.some(o => o.lender === me)) return;
   // si presta a chi può chiedere: il difficile aspetta che qualcuno sia in rosso, o che l'usura sia alta per i mercanti di passaggio
   const others = g.state.players.filter((x, i) => i !== me && x.caduto === undefined);
-  const usura = g.state.scalars.usura, debtors = others.some(x => x.scudi < 0);
+  const usura = usuraMercanti(g), debtors = others.some(x => x.scudi < 0);
   if (level === 'difficile' ? !debtors && usura < BOT_USURA_MERCANTI : !others.length) return;
   let offer: { amount: number; rate: number; years: number } | null = null;
   if (level === 'difficile') {

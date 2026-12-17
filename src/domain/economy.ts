@@ -2,6 +2,7 @@
  * Economia: trascrizione letterale delle righe 120-690 e 860-1180 del listato.
  * Ogni funzione indica le righe BASIC di riferimento.
  */
+import { ha, interessiUsuraio, PERSONAGGI } from './personaggi';
 import type { ActionResult, AnnataKind, Options, Player, RenditePreview, Scalars } from './types';
 import type { Rng } from './rng';
 import { PRICE_BAND } from './annate';
@@ -21,13 +22,13 @@ export const INT = Math.floor;
  * rendite. Il grano comprato nello stesso anno si rivende al prezzo semplice (altrimenti, con i mercanti fiduciosi,
  * comprare e rivendere subito sarebbe un guadagno sicuro). Non tocca il tributo dei vassalli e le battaglie. Così
  * l'economia corre più svelta senza che una voce diventi più conveniente delle altre.
- * 1 = la rendita del listato; 1.1 = +10% (dal 2026-12-08: in Spade e Castelli l'economia ristagnava per dieci anni intorno
- * ai 2000 scudi l'anno). Si cambia qui, e vale da subito, anche per le partite salvate.
+ * 1 = la rendita del listato; 1.1 = +10% (dal 2026-12-08 al 2026-12-15: in Spade e Castelli l'economia ristagnava per dieci anni intorno
+ * ai 2000 scudi l'anno); di nuovo 1 dal 2026-12-15, perché la semina e i personaggi fanno già correre l'economia. Si cambia qui, e vale da subito, anche per le partite salvate.
  * Si cambia anche dal pulsante Settings della pagina iniziale (src/impostazioni): per una partita, o su disco in
  * src/impostazioni/impostazioni.json, che vale sopra questo numero.
  * Per controllare l'equilibrio con le partite fra bot: $env:TARATURA_RENDITA=1.2; npm run taratura
  */
-export const RENDITA = { moltiplicatore: 1.1 };
+export const RENDITA = { moltiplicatore: 1 };
 
 /**
  * Righe 120 e 180: raccolto, prezzo, domanda e usura di inizio turno. Consuma 2 RND.
@@ -165,7 +166,7 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   const tf = p.patti ? tradeFactors(p) : { mercati: 1, opifici: 1 };
   let l1 = INT(((p.baseMercati * p.rateCommerzio) / 500) * trustFactor(p) * tf.mercati * (sc.mercatiPeste ?? 1));
   if (l1 < 0) l1 = 0;
-  let l2 = INT(((p.baseOpifici * p.rateCommerzio) / 500) * tf.opifici);
+  let l2 = INT(((p.baseOpifici * p.rateCommerzio) / 500) * tf.opifici * (ha(p, 'spoletta') ? 1 + PERSONAGGI.spoletta.opifici : 1));
   if (l2 < 0) l2 = 0;
   // la città: le botteghe senza addetti sono chiuse e non rendono
   if (p.citta) {
@@ -182,6 +183,8 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   if (p.servi === 0) sc.macina = 0;
   // fatti del reame: mulino guasto, ciambellano abile, sdegno del re
   let pa = p.effetti ? INT(sc.macina * fattiMacinaFactor(p)) : sc.macina;
+  // Mastro Macinone: la macina rende di più
+  if (ha(p, 'macinone')) pa = INT(pa * (1 + PERSONAGGI.macinone.macina));
   // le ere: il mulino ad acqua fa rendere di più la macina
   if (p.era) pa = INT(pa * fattoreMacinaOpere(p));
   // la rendita maggiorata: tutte le voci allo stesso modo (RENDITA)
@@ -195,7 +198,9 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   }
   const l = p.effetti ? INT((ac + da + pa) * c * fattiIncomeFactor(p)) : INT((ac + da + pa) * c);
   p.credito = l + p.vassalli;
-  return { mercati: l1, opifici: l2, bevere: ac, macina: pa, commerzio: da, correttivo: c, totale: l, conVassalli: p.credito };
+  // l'usuraio: gli interessi dei suoi prestiti, a parte (non alzano il credito presso gli usurai)
+  const usuraio = ha(p, 'usuraio') ? interessiUsuraio(l, sc.usuraPiena ?? sc.usura) : 0;
+  return { mercati: l1, opifici: l2, bevere: ac, macina: pa, commerzio: da, correttivo: c, totale: l, conVassalli: p.credito, ...(usuraio > 0 ? { usuraio } : {}) };
 }
 
 export type RateKind = 'bevere' | 'macina' | 'commerzio';
@@ -222,4 +227,5 @@ export function collectRendite(p: Player, preview: RenditePreview, options: Opti
   } else {
     p.scudi += preview.totale;
   }
+  p.scudi += preview.usuraio ?? 0;
 }

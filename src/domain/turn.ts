@@ -15,7 +15,11 @@ import {
   CIAMBELLANO_THEFT_CHANCE, DECIMA, expireEffetti, fattiHarvestFactor, fattiRandom, fattoOptionOk, fattoOptions, hasEffetto, initFatti, pickFatto,
   INCENDIO_BOT, INCENDIO_FOCOLAI, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
-import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, umoreOf, UMORE_START } from './gabelle';
+import { abitantiDi } from './borghi';
+import { PIOGGE_BONUS } from './fatti';
+import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
+import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
+import { bottinoLadri, favore, ha, misureDiFavore, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
 import type { ExpansionRules, MacinaRule } from './expansion';
 import { ABILITA, ABILITA_BOT, abilitaDi, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
@@ -26,7 +30,7 @@ import {
 import { dialogoPeste, rispondiPeste, type EsitoPeste, type OpzionePeste, type SceltaPeste } from './dialoghi';
 import { Mulberry32 } from './rng';
 import { canInvestTimes, invest, roomFor, type InvestmentKind } from './investments';
-import { bottino, cartaInMano, COMPLICE_CHANCE, IMPRESA_SUCCESSO, impresaOfEvent, multa, scadenza, silenzioDal } from './imprese';
+import { bottino, cartaInMano, compliceParla, impresaOfEvent, multa, riuscitaImpresa, scadenza, silenzioDal } from './imprese';
 import { calculateVassalTribute, DEBITO_ARRESTO, FEUDI, endOfPlayerYear, palazzoServi, rankOf, TRIBUTE_PER_RANK, victoryRule, wealthIndex } from './rank';
 import {
   accettaNozze, annoFamiglia, casusBelli, celebra, doteCasata, doteForestiera, ETA_MAGGIORE, etaP, nozzeBlock, nozzeDi, parenti, personaOf, REGGENZA_QUOTA, ripudia, ripudiabili, signoreP, type Sposo,
@@ -99,6 +103,20 @@ export function newLord(options: Options, np: NewPlayer, feudo: number): Player 
   if (options.ere) p = { ...p, era: 0 };
   if (np.bot) p = { ...p, strategia: np.strategia ?? (feudo % 2 ? 'mercante' : 'macina') };
   return p;
+}
+
+/** Com'è andato il furto di Gennarone. */
+export interface EsitoFurto {
+  /** misure rubate */
+  qty: number;
+  scoperto: boolean;
+  /** la multa pagata (negativa), se scoperto e senza guerra */
+  scudi?: number;
+  /** i soldati in marcia per vendetta */
+  guerra?: number;
+  /** il signore e il borgo derubati (assenti: un convoglio di passaggio) */
+  vittima?: number;
+  borgo?: string;
 }
 
 const BOT_FORZA: Record<BotLevel, number> = { facile: 0, medio: 1, difficile: 2 };
@@ -225,9 +243,11 @@ export class Game {
     const st = this.state;
     // Dinastia: il signore può morire prima di cominciare l'anno; l'erede gioca il turno con quello che gli resta
     const succ = this.deathAtTurnStart();
+    this.inizioPersonaggio(!!succ);
     if (st.options.annate) st.annate ??= initAnnate(st);
     const annata = st.annate ? annataOf(st.annate, st.current, st.q) : undefined;
     startOfTurn(this.player, st.scalars, this.rng, annata);
+    delete st.scalars.usuraPiena;
     // la città: senza abbastanza contadini il raccolto resta in parte nei campi (il prezzo non cambia)
     if (this.player.citta) st.scalars.raccolto = INT(st.scalars.raccolto * fattoreRaccolto(this.player));
     // la guerra rincara il denaro, la pace lo fa scendere: l'usura del raccolto più quella dell'espansione, mai sotto il minimo
@@ -238,10 +258,12 @@ export class Game {
     const war = extra > 0 ? usura - base : extra < 0 ? Math.min(0, usura - base) : 0;
     if (war) st.scalars.usuraGuerra = war;
     else delete st.scalars.usuraGuerra;
+    this.usuraDelPersonaggio();
     // la rendita maggiorata (RENDITA): vale già per il grano venduto nell'anno; il grano comprato si rivende al prezzo semplice
     this.rendita();
     this.applyReformToTurn();
     this.applyPactsToTurn();
+    this.raccogliSemina(annata);
     if (st.options.granai) st.scalars.capienza = granaryCapacity(this.player);
     else delete st.scalars.capienza;
     if (this.player.granai !== undefined) {
@@ -252,6 +274,7 @@ export class Game {
       delete st.scalars.coloni;
     }
     this.startBorghi(annata);
+    this.annoDelPersonaggio();
     // Dinastia: i prestiti di casata scaduti si rendono da soli (prima dei dispacci dell'espansione, e dopo aver saputo della peste)
     scadenzePrestiti(this);
     this.rules?.onTurnStart?.(this);
@@ -269,7 +292,7 @@ export class Game {
     }
     this.state.phase = { kind: 'commercio' };
     // un complice che parla viene prima di tutto; poi il fatto del reame, se tocca a questo signore, prima della Delibera
-    if (!this.impresaAtTurnStart()) this.applyFattiToTurn();
+    this.primaDellaDelibera();
     this.sync();
   }
 
@@ -407,6 +430,7 @@ export class Game {
     const st = this.state, ph = st.phase as Extract<GameState['phase'], { kind: 'successione' }>;
     if (!ph.s.trasferibile?.includes(citta) || !cittaLibere(st, st.current).includes(citta)) return { ok: false, reason: 'scegliete una delle città libere vicine' };
     const t = trasferisci(st, ph.s, st.current, citta);
+    if (this.player.offerta) this.player.offerta[0] = PERSONAGGIO_DEL_FEUDO[citta];
     this.rules?.onTrasferimento?.(this, st.current, t.da);
     this.record({ t: 'famiglia', k: 'trasferimento', chi: this.player.name, citta, da: t.da });
     this.log(`lascia ${FEUDI[t.da]} ai fratelli e si trasferisce a ${FEUDI[citta]}`);
@@ -595,7 +619,7 @@ export class Game {
     }
     this.ramoCadetto(ph.s);
     st.phase = { kind: 'commercio' };
-    if (!this.impresaAtTurnStart()) this.applyFattiToTurn();
+    this.primaDellaDelibera();
     this.sync();
     return { ok: true };
   }
@@ -678,7 +702,7 @@ export class Game {
       delete p.impresa;
       return false;
     }
-    if (q === i.usata || this.rng.next() >= COMPLICE_CHANCE) return false;
+    if (q === i.usata || this.rng.next() >= compliceParla(p)) return false;
     const amount = multa(i);
     delete p.impresa;
     if (p.scudi >= amount) {
@@ -724,7 +748,7 @@ export class Game {
     const ph = this.state.phase;
     if (!this.canUseImpresa() || (ph.kind !== 'commercio' && ph.kind !== 'investimenti')) return { ok: false, reason: 'nessuna impresa da tentare ora' };
     const p = this.player, i = p.impresa!;
-    if (this.rng.next() < IMPRESA_SUCCESSO) {
+    if (this.rng.next() < riuscitaImpresa(p)) {
       const amount = bottino(this.rng.next());
       p.scudi += amount;
       p.impresa = { ...i, usata: this.state.q, bottino: amount };
@@ -750,6 +774,15 @@ export class Game {
     this.state.phase = { kind: 'commercio' };
     if (ph.dopo === 'inizio') this.applyFattiToTurn();
     this.sync();
+  }
+
+  /** Il complice che parla e il fatto del reame. Chi gioca sceglie prima il suo personaggio: fino ad allora aspettano. */
+  private primaDellaDelibera(): void {
+    if (!this.player.bot && this.player.offerta?.length) {
+      this.state.scalars.dopoLaScelta = true;
+      return;
+    }
+    if (!this.impresaAtTurnStart()) this.applyFattiToTurn();
   }
 
   /**
@@ -909,6 +942,7 @@ export class Game {
   continueAfterFatto(): void {
     const ph = this.state.phase;
     if (ph.kind !== 'fatto' || ph.awaitingChoice) throw new Error('fatto non concluso');
+    if (ph.outcome) this.fattoSuiCampi(ph.outcome);
     // il fatto può avere cambiato il prezzo del grano in città: i borghi lo seguono
     if (this.state.scalars.borghi) allineaPrezzi(this.state.scalars.borghi, this.state.scalars);
     this.state.phase = { kind: 'commercio' };
@@ -920,6 +954,256 @@ export class Game {
     if (!p.patti) return;
     for (const x of expirePacts(p, this.state.q)) this.record({ t: 'pactEnd', faction: x.faction, kind: x.kind });
     this.state.scalars.raccolto = INT(this.state.scalars.raccolto * harvestFactor(p));
+  }
+
+  // ---------- la semina (src/domain/semina.ts)
+
+  /** Quanta parte dei campi si raccoglie: contadini, devastazioni, mulino. */
+  private campi(): number {
+    const p = this.player;
+    return (p.citta ? fattoreRaccolto(p) : 1) * (p.patti ? harvestFactor(p) : 1) * (p.effetti ? fattiHarvestFactor(p) : 1);
+  }
+
+  /** Inizio dell'anno: il raccolto di quel che si è seminato l'anno scorso, e il presagio per l'anno prossimo. */
+  private raccogliSemina(annata: AnnataKind | undefined): void {
+    const st = this.state, p = this.player, sc = st.scalars;
+    delete sc.semina;
+    delete sc.presagio;
+    if (!st.options.semina || p.caduto !== undefined) return;
+    const s = p.semina?.q === st.q - 1 ? p.semina : undefined;
+    delete p.semina;
+    if (s && s.tipo !== 'maggese') {
+      const vera = annata ?? 'media', campi = this.campi();
+      const qty = INT(s.seme * resaSemina(s.tipo, vera, s.terra, p.personaggio) * campi);
+      p.grano += qty;
+      p.terra = Math.min(SEMINA.terra.length - 1, s.terra + 1);
+      sc.semina = { tipo: s.tipo, seme: s.seme, terra: s.terra, qty, campi, ...(vera === 'carestia' && ha(p, 'zampillo') ? { canali: true as const } : {}) };
+      this.record({ t: 'raccolto', tipo: s.tipo, seme: s.seme, qty });
+    } else {
+      p.terra = 0;
+      if (s) sc.semina = { tipo: 'maggese', seme: 0, terra: s.terra, qty: 0, campi: 1 };
+    }
+    this.presagisci();
+  }
+
+  /** Il presagio per l'anno prossimo: di Frate Anselmo, o di Zia Malocchia (quasi sempre giusto). */
+  private presagisci(): void {
+    const st = this.state, p = this.player;
+    if (!st.annate || !st.options.semina) return;
+    const zia = ha(p, 'malocchia'), giusto = zia ? PERSONAGGI.malocchia.giusto : SEMINA.presagio;
+    const vera = annataOf(st.annate, st.current, st.q + 1);
+    st.scalars.presagio = { annata: presagioDi(vera, giusto, semePresagio(p, st.q, st.annate.rng, zia ? 1 : 0), zia), giusto };
+  }
+
+  /**
+   * Il fatto del reame che cambia il raccolto tocca anche i campi del signore: le cavallette ne mangiano la stessa quota del
+   * raccolto in vendita, le piogge abbondanti lo portano a quello di un'annata buona, e un po' di più.
+   */
+  private fattoSuiCampi(o: FattoOutcome): void {
+    const sc = this.state.scalars, s = sc.semina, p = this.player;
+    if (!s || !s.seme || s.fatto !== undefined || o.raccolto === undefined) return;
+    if (o.id === 'cavallette') {
+      const prima = sc.raccolto - o.raccolto;
+      s.fatto = prima > 0 ? -Math.min(INT(p.grano), INT((s.qty * -o.raccolto) / prima)) : 0;
+    } else if (o.id === 'piogge') {
+      s.fatto = Math.max(0, INT(s.seme * resaSemina(s.tipo, 'buona', s.terra, p.personaggio) * s.campi * (1 + PIOGGE_BONUS)) - s.qty);
+    } else return;
+    p.grano += s.fatto;
+    if (sc.scorta !== undefined) sc.scorta += s.fatto;
+  }
+
+  /** Che cosa si semina quest'anno: si può cambiare idea finché non si nutre il popolo. La semente esce subito dal granaio. */
+  semina(tipo: TipoSemina): ActionResult {
+    this.expect('commercio');
+    const st = this.state, p = this.player;
+    if (!st.options.semina) return { ok: false, reason: 'in questa partita non si semina' };
+    if (!TIPI_SEMINA.includes(tipo)) return { ok: false, reason: 'scegliete frumento, segale o maggese' };
+    const reso = p.semina?.q === st.q ? p.semina.seme : 0, seme = tipo === 'maggese' ? 0 : semeNecessario(p);
+    if (p.grano + reso < seme) return { ok: false, reason: `servono ${seme} misure di semente` };
+    p.grano += reso - seme;
+    p.semina = { q: st.q, tipo, seme, terra: terraDi(p) };
+    return { ok: true };
+  }
+
+  /** La semina di quest'anno, se è già decisa. */
+  get seminaDecisa(): TipoSemina | null {
+    return this.player.semina?.q === this.state.q ? this.player.semina.tipo : null;
+  }
+
+  // ---------- i personaggi (src/domain/personaggi.ts)
+
+  /** Inizio del turno: chi non ha ancora un personaggio, e l'erede che succede, ne trova due fra cui scegliere. */
+  private inizioPersonaggio(erede: boolean): void {
+    const st = this.state, p = this.player;
+    delete st.scalars.personaggio;
+    delete st.scalars.favore;
+    delete st.scalars.dopoLaScelta;
+    if (!st.options.personaggi || p.caduto !== undefined || (!erede && (p.personaggio || p.offerta))) return;
+    // i sorteggiati degli altri signori in gioco, e quello del padre, non tornano
+    const presi = new Set<PersonaggioId | undefined>(st.players.flatMap(x => (x.caduto !== undefined ? [] : [x.personaggio, ...(x.offerta ?? [])])));
+    const guerra = !!this.rules?.factionDefense;
+    const liberi = SORTEGGIATI.filter(id => !presi.has(id) && serve(id, st.options, guerra));
+    const seme = semePresagio(p, st.q, st.rngState.reduce((a, v) => (a ^ v) >>> 0, 0), 0x9e7);
+    p.offerta = offertaDi(p.feudo, liberi, new Mulberry32(seme).next());
+  }
+
+  /** Il signore sceglie il suo personaggio: vale da subito. Fino alla scelta l'erede ha ancora quello del padre. */
+  scegliPersonaggio(id: PersonaggioId): ActionResult {
+    const p = this.player, sc = this.state.scalars;
+    if (!p.offerta?.includes(id)) return { ok: false, reason: 'questo personaggio non è fra quelli che vi si offrono' };
+    p.personaggio = id;
+    // Zia Malocchia prepara lo scongiuro: il primo non prima di tanti anni
+    if (id === 'malocchia') p.scongiuro = this.state.q;
+    delete p.offerta;
+    this.log(`prende al suo servizio ${NOME_PERSONAGGIO[id]}`);
+    this.record({ t: 'personaggio', id, k: 'scelto' });
+    if (sc.capienza !== undefined) sc.capienza = granaryCapacity(p);
+    this.presagisci();
+    if (p.fiducia !== undefined && sc.prezzoBase !== undefined) {
+      this.prezziDeiMercanti(sc.prezzoBase, fiduciaPrezzi(p));
+      if (sc.borghi) allineaPrezzi(sc.borghi, sc);
+    }
+    this.usuraDelPersonaggio();
+    this.annoDelPersonaggio();
+    if (sc.dopoLaScelta) {
+      delete sc.dopoLaScelta;
+      this.primaDellaDelibera();
+    }
+    this.sync();
+    return { ok: true };
+  }
+
+  /** L'usuraio fa pagare al suo signore un tasso fisso; chi lo lascia (l'erede che sceglie un altro) torna all'usura dell'anno. */
+  private usuraDelPersonaggio(): void {
+    const sc = this.state.scalars, piena = sc.usuraPiena ?? sc.usura;
+    if (ha(this.player, 'usuraio')) {
+      sc.usuraPiena = piena;
+      sc.usura = PERSONAGGI.usuraio.tasso;
+      delete sc.usuraGuerra;
+    } else if (sc.usuraPiena !== undefined) {
+      sc.usura = piena;
+      delete sc.usuraPiena;
+    }
+  }
+
+  /** L'usura pagata dal signore di turno va a chi ha l'usuraio, se c'è: il suo posto, o undefined. */
+  private versaUsura(scudi: number): number | undefined {
+    const st = this.state, a = st.players.findIndex((x, i) => i !== st.current && x.caduto === undefined && ha(x, 'usuraio'));
+    if (a < 0 || scudi <= 0) return undefined;
+    st.players[a].scudi += scudi;
+    (st.players[a].usuraAltrui ??= []).push({ da: st.current, scudi });
+    return a;
+  }
+
+  /** Che cosa fa da sé il personaggio all'inizio dell'anno: il grano del papa, i traffici di Ser Nessuno. Una volta l'anno. */
+  private annoDelPersonaggio(): void {
+    const p = this.player, sc = this.state.scalars, x = (sc.personaggio ??= {});
+    if (p.usuraAltrui) {
+      if (ha(p, 'usuraio')) x.usura = p.usuraAltrui;
+      delete p.usuraAltrui;
+    }
+    if (ha(p, 'nessuno') && x.traffici === undefined) {
+      x.traffici = INT(Math.max(0, p.servi) * PERSONAGGI.nessuno.traffici);
+      p.scudi += x.traffici;
+    }
+    if (ha(p, 'abbondanzio') && x.papa === undefined && sc.borghi) {
+      x.papa = x.gente = 0;
+      sc.borghi.forEach((r, i) => {
+        const q = INT(r.misure * PERSONAGGI.abbondanzio.quota);
+        if (q <= 0) return;
+        p.grano += q;
+        const d = this.dono(i, 'dona', q);
+        if (!d.ok) return void (p.grano -= q);
+        x.papa! += q;
+        x.gente! += d.gente ?? 0;
+      });
+    }
+  }
+
+  /** Scudi in più (vendendo con Ambrogio) o risparmiati (comprando con Centovele) su `qty` misure, oggi. */
+  favoreGrano(verso: 'sell' | 'buy', qty: number): number {
+    const sc = this.state.scalars;
+    return favore(this.player, verso, qty, verso === 'sell' ? sc.prezzoVendita ?? sc.prezzo : sc.prezzo, sc.favore?.[verso] ?? 0);
+  }
+
+  /** Misure che hanno ancora il prezzo di favore, quest'anno. */
+  misureFavore(verso: 'sell' | 'buy'): number {
+    return misureDiFavore(this.player, verso, this.state.scalars.favore?.[verso] ?? 0);
+  }
+
+  /** Incassa il prezzo di favore su `qty` misure (dopo la compravendita). */
+  private incassaFavore(verso: 'sell' | 'buy', qty: number): void {
+    const sc = this.state.scalars;
+    if (this.misureFavore(verso) <= 0) return;
+    this.player.scudi += this.favoreGrano(verso, qty);
+    sc.favore = { sell: 0, buy: 0, ...sc.favore };
+    sc.favore[verso] += qty;
+  }
+
+  /** Zia Malocchia scaccia l'imprevisto cattivo: uno ogni `scongiuro` anni, contati dalla scelta. */
+  private scongiura(ev: RandomEvent): boolean {
+    const p = this.player, q = this.state.q;
+    if (!ha(p, 'malocchia') || q < (p.scongiuro ?? 0) + PERSONAGGI.malocchia.scongiuro) return false;
+    if (!imprevistoAvverso(ev) && ev.id !== RIOT_EVENT && ev.id !== FUGA_EVENT && ev.id !== CIAMBELLANO) return false;
+    p.scongiuro = q;
+    (this.state.scalars.personaggio ??= {}).scacciato = ev.title;
+    this.log(`${NOME_PERSONAGGIO.malocchia} scaccia un imprevisto: ${ev.title}`);
+    this.record({ t: 'personaggio', id: 'malocchia', k: 'scacciato', evento: ev.title });
+    return true;
+  }
+
+  /** I borghi che Gennarone può derubare: quelli degli altri signori ancora in gioco. */
+  bersagliLadri(): { signore: number; borgo: number; nome: string; qty: number }[] {
+    const st = this.state;
+    return st.players.flatMap((x, j) => (j === st.current || x.caduto !== undefined ? [] : (x.borghi ?? []).flatMap((b, i) =>
+      (b.covo !== undefined || b.derubato || borgoMalato(x, i, st.q) ? [] : [{ signore: j, borgo: i, nome: b.nome, qty: bottinoLadri(abitantiDi(b, i, st.q), this.player.acri) }]))));
+  }
+
+  /** Perché Gennarone non può rubare adesso (null: può). */
+  bloccoFurto(): string | null {
+    const st = this.state, p = this.player;
+    if (!ha(p, 'gennarone')) return 'Gennarone non è al vostro servizio';
+    if (st.phase.kind !== 'commercio') return 'si ruba nella Delibera, prima di nutrire il popolo';
+    if (p.furto === st.q) return "quest'anno ha già rubato: meglio non farsi notare";
+    if (pesteCitta(p, st.q)) return "c'è la peste, e le porte della città sono chiuse";
+    // al primo anno gli altri signori non hanno ancora i loro borghi; chi gioca da solo assale invece un convoglio
+    if (st.options.borghi && !this.bersagliLadri().length && st.players.some((x, i) => i !== st.current && x.caduto === undefined)) return "quest'anno non c'è nessun borgo da derubare";
+    return null;
+  }
+
+  /** Gennarone ruba in un borgo di un altro signore, o un convoglio di passaggio se non ce ne sono. Chi scopre fa guerra, o vuole la multa. */
+  ruba(x: { signore?: number; borgo?: number } = {}): ActionResult & { esito?: EsitoFurto } {
+    const no = this.bloccoFurto();
+    if (no) return { ok: false, reason: no };
+    const st = this.state, p = this.player, sc = st.scalars, c = PERSONAGGI.gennarone, tt = this.bersagliLadri();
+    const t = tt.find(y => y.signore === x.signore && y.borgo === x.borgo);
+    if (tt.length && !t) return { ok: false, reason: 'scegliete il borgo da derubare' };
+    const r = new Mulberry32(semePresagio(p, st.q, 0x1ad21, st.rngState[0] ?? 0));
+    const e: EsitoFurto = { qty: t?.qty ?? INT((p.acri * c.perAcro) / 2), scoperto: r.next() < c.scoperto };
+    p.furto = st.q;
+    p.grano += e.qty;
+    const multa = INT((e.qty * sc.prezzo * c.multa) / 1000);
+    if (t) {
+      const v = st.players[t.signore];
+      e.vittima = t.signore;
+      e.borgo = t.nome;
+      v.borghi![t.borgo].derubato = { qty: e.qty, q: st.q, ...(e.scoperto ? { da: st.current } : {}) };
+      if (e.scoperto) e.guerra = this.rules?.furtoScoperto?.(this, st.current, t.signore) ?? 0;
+      if (e.scoperto && !e.guerra) {
+        v.scudi += multa;
+        p.scudi -= multa;
+        e.scudi = -multa;
+      }
+    } else if (e.scoperto) {
+      p.scudi -= multa;
+      e.scudi = -multa;
+    }
+    // un furto non scoperto non si scrive: lo leggerebbero anche gli altri
+    if (e.scoperto) this.log(`${NOME_PERSONAGGIO.gennarone} è colto a rubare`);
+    const { guerra, ...fatti } = e;
+    this.record({ t: 'furto', ...fatti, ...(guerra ? { guerra: true } : {}) });
+    this.sync();
+    return { ok: true, esito: e };
   }
 
   /** Riforma delle gabelle: domanda gonfiata dall'abitudine e ricarico dei mercanti sfiduciati. */
@@ -944,7 +1228,7 @@ export class Game {
     sc.domandaAnno = sc.domanda;
     sc.nutrito = 0;
     sc.venduto = 0;
-    this.prezziDeiMercanti(sc.prezzo, p.fiducia);
+    this.prezziDeiMercanti(sc.prezzo, fiduciaPrezzi(p));
   }
 
   /** Il prezzo del grano dell'anno, con il ricarico dei mercanti sfiduciati. */
@@ -974,6 +1258,7 @@ export class Game {
     delete sc.borghiInizio;
     delete sc.mercatiPeste;
     delete sc.uominiTornati;
+    delete sc.derubati;
     delete p.cantieri;
     if (!st.options.borghi || p.caduto !== undefined) {
       delete sc.borghi;
@@ -992,6 +1277,13 @@ export class Game {
     const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
     allineaPrezzi(rr, sc);
     sc.borghi = rr;
+    // i borghi derubati dai ladri di un altro signore: adesso si viene a sapere
+    for (const b of p.borghi) if (b.derubato) {
+      const { qty, da } = b.derubato, x = { nome: b.nome, qty, ...(da === undefined ? {} : { da }) };
+      (sc.derubati ??= []).push(x);
+      this.record({ t: 'derubato', ...x });
+      delete b.derubato;
+    }
     const ini = inizioBorghi(p, rr, st.q, delFeudo, sc);
     if (ini.resi.length || ini.aiuti.length || ini.furti) {
       sc.borghiInizio = ini;
@@ -1022,6 +1314,10 @@ export class Game {
   /** Dà grano al borgo i: vendendolo, donandolo o prestandolo. */
   borgo(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number; redento?: boolean } {
     this.expect('commercio');
+    return this.dono(i, scelta, qty);
+  }
+
+  private dono(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number; redento?: boolean } {
     const p = this.player, b = p.borghi?.[i], r = this.state.scalars.borghi?.[i];
     if (!b || !r) return { ok: false, reason: 'non c\'è un borgo così' };
     const e = daiAlBorgo(p, b, r, scelta, qty, this.state.q, x => granoMaggiorato(this.state.scalars, x));
@@ -1084,6 +1380,7 @@ export class Game {
     if (!isQuantity(qty)) return { ok: false, reason: 'quantità non valida' };
     const r = buyGrain(this.player, this.state.scalars, qty);
     if (r.ok) {
+      this.incassaFavore('buy', qty);
       this.log(`compra ${qty} grano`);
       this.record({ t: 'buy', qty, price: this.state.scalars.prezzo });
     }
@@ -1098,6 +1395,7 @@ export class Game {
     const price = sc.prezzoVendita ?? sc.prezzo;
     const r = sellGrain(p, sc, qty);
     if (r.ok) {
+      this.incassaFavore('sell', qty);
       // commercio del grano: le scorte vendute in carestia (e a metà ritmo nelle annate medie care) attirano famiglie dai feudi vicini
       let coloni = 0;
       const media = sc.annata === 'media' && (sc.prezzoBase ?? sc.prezzo) >= SETTLER_MEDIA_PRICE;
@@ -1136,6 +1434,7 @@ export class Game {
       }
       // la scalare s alimenta la macina (riga 990): un'espansione può limitarne la parte che conta
       this.closeBorghi();
+      if (p.semina?.q === this.state.q) this.record({ t: 'semina', tipo: p.semina.tipo, seme: p.semina.seme });
       // il grano dato ai borghi paga la macina per la quota BORGHI.macina (0: si macina ai mulini dei borghi)
       this.state.scalars.s = this.macinaBase(utile + INT((this.state.scalars.borghi ?? []).reduce((a, r) => a + r.dato, 0) * BORGHI.macina));
       if (utile < qty) this.state.scalars.sprecato = qty - utile;
@@ -1184,7 +1483,7 @@ export class Game {
     const p = this.player;
     // un'impresa temeraria arriva solo a chi non ne ha già una in serbo o in corso; con un'espansione ci sono solo le sue, e le decime dell'abate per chi ha un covo di briganti
     const libero = !!this.state.options.imprese && !p.impresa, impresa = libero && !this.rules;
-    const riot = p.umore === undefined ? 0 : riotSlots(umoreOf(p)), fuga = fugaSlots(p), attack = p.patti ? attackSlots(p) : -1;
+    const riot = p.umore === undefined ? 0 : Math.round(riotSlots(umoreOf(p)) * (ha(p, 'peppone') ? PERSONAGGI.peppone.rivolte : 1)), fuga = fugaSlots(p), attack = p.patti ? attackSlots(p) : -1;
     // ricorrenza: un imprevisto non militare non torna dallo stesso signore prima di RICORRENZA_ANNI anni
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
     const pausa = (e: RandomEvent) => ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q);
@@ -1195,7 +1494,7 @@ export class Game {
     // senza mazzo la casella resta vuota (il numero di RND non cambia)
     // inizio mite: nei primi anni niente imprevisti solo avversi
     if (ev && (pausa(ev) || (ev.id === PESTE && this.state.scalars.borghi) || (sorteMite(this.state.options, q) && imprevistoAvverso(ev)))) ev = null;
-    if (!ev) return this.enterRendite();
+    if (!ev || this.scongiura(ev)) return this.enterRendite();
     if (ricorrenza && haRicorrenza(ev)) segnaRicorrenza(p, eventKey(ev.id), q);
     if (ev.effect.kind === 'impresa') {
       p.impresa = { id: impresaOfEvent(ev.id)!, dal: this.state.q };
@@ -1358,7 +1657,9 @@ export class Game {
   /** Forze del signore di turno contro un'orda: servi, soldati e mura. */
   factionDefense(): Defense {
     const x = this.rules?.factionDefense?.(this) ?? { soldati: 0, mura: 1 };
-    return defenseFrom(this.player, x.soldati, x.mura);
+    const d = defenseFrom(this.player, x.soldati, x.mura);
+    // Orlando Spaccamontagne: contro le orde vale di più tutta la difesa (nel gioco base non ci sono soldati)
+    return ha(this.player, 'orlando') ? { ...d, total: INT(d.total * (1 + PERSONAGGI.orlando.difesa)) } : d;
   }
 
   /** Probabilità di vincere contro l'orda in attesa. */
@@ -1573,7 +1874,7 @@ export class Game {
     p.fiducia = nextFiducia(p, tolleranzaMercanti(sc.venduto ?? 0, domanda, p.vociMercanti), drift());
     delete p.vociMercanti;
     const liv = livelloOf(p.fiducia);
-    if (p.mercato > 1 && this.rng.next() < LEAVE_CHANCE[liv]) {
+    if (p.mercato > 1 && this.rng.next() < LEAVE_CHANCE[liv] && !ha(p, 'baldassarre')) {
       p.mercato -= 1;
       this.log('i mercanti chiudono un mercato');
       this.record({ t: 'mercanti', delta: -1 });
@@ -1710,7 +2011,10 @@ export class Game {
     }
     // il consigliere di corte vuole il suo compenso
     const grado = consigliereDi(this);
-    if (grado) this.record({ t: 'consigliere', grado, cost: pagaConsigliere(this) });
+    if (grado) {
+      const cost = pagaConsigliere(this);
+      this.record({ t: 'consigliere', grado, cost });
+    }
     // il saldo dei cittadini: famiglie che arrivano o lasciano la città
     const saldo = this.saldoCittadini();
     if (saldo) {
@@ -1718,9 +2022,12 @@ export class Game {
       this.log(`saldo dei cittadini: ${saldo > 0 ? '+' : ''}${saldo} servi`);
       this.record({ t: 'migrazioni', saldo, voci: this.vociMigrazione().filter(v => v.punti !== 0).map(v => v.voce) });
     }
+    // Fra' Cerotto: qualche culla in più ogni anno
+    if (ha(p, 'cerotto')) p.servi += INT(Math.max(0, p.servi) * PERSONAGGI.cerotto.nati);
     const kin =st.dinastia?.persone ? (a: number, b: number) => parenti(st.dinastia!, a, b) : undefined;
     delete p.vassalliBorghi;
     const end = endOfPlayerYear(st.players, st.current, st.scalars, this.rules?.usuryScale?.(this) ?? 1, !!st.options.pignoramenti, victoryRule(st.options), kin);
+    const usuryA = this.versaUsura(end.usury);
     // Dinastia: il trono non chiude la partita; chi ne ha le condizioni, a trono vacante, è candidato all'elezione di fine anno
     const din = st.dinastia;
     if (din) {
@@ -1743,7 +2050,7 @@ export class Game {
     }
     // con più signori chi supera la soglia attende la fine dell'anno: se sono più d'uno, vince il più ricco
     const wait = end.won && st.options.tieBreakWealth && st.players.length > 1;
-    this.record({ t: 'yearEnd', usury: end.usury, titleBefore, titleAfter: p.title, tribute: end.tribute, scudi: p.scudi, servi: p.servi, won: end.won && !wait, ...(end.seized ? { seized: end.seized } : {}) });
+    this.record({ t: 'yearEnd', usury: end.usury, ...(usuryA !== undefined ? { usuryA } : {}), titleBefore, titleAfter: p.title, tribute: end.tribute, scudi: p.scudi, servi: p.servi, won: end.won && !wait, ...(end.seized ? { seized: end.seized } : {}) });
     if (end.seized) this.log(`subisce il pignoramento: ${end.seized.acri} acri, ${end.seized.mercati} mercati, ${end.seized.opifici} opifici, ${end.seized.palazzo} piani di palazzo per ${end.seized.paid} scudi`);
     if (end.won && !wait) {
       this.log('sale al trono');

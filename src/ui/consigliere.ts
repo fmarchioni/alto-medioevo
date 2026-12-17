@@ -28,7 +28,7 @@ export const SERVIZI: Record<GradoConsigliere, string> = {
 /** Il consigliere alle rendite: la scelta, o il suo giudizio sulle gabelle. */
 export function renderConsigliereRendite(g: Game, say?: string): string {
   const p = g.player, h = honorific(p), grado = consigliereDi(g), rango = rankOf(p);
-  const tabella = `<table class="ext-table sensali"><thead><tr><th>Consigliere</th><th>Che cosa fa</th><th>Compenso l'anno</th><th></th></tr></thead><tbody>${GRADI.map(x => `<tr class="${x === grado ? 'cur' : ''}"><td>${CONSIGLIERI[x].nome}<br><small>${CONSIGLIERI[x].ruolo}</small></td><td>${SERVIZI[x]}</td><td>${n(costoConsigliere(rango, x))} scudi</td><td>${x === grado ? '<i>al vostro servizio</i>' : `<button data-act="consigliere" data-grado="${x}">${grado ? 'Prendete lui' : 'Assumete'}</button>`}</td></tr>`).join('')}</tbody></table>
+  const tabella = `<table class="ext-table sensali"><thead><tr><th>Consigliere</th><th>Che cosa fa</th><th>Compenso l'anno</th><th></th></tr></thead><tbody>${GRADI.map(x => `<tr class="${x === grado ? 'cur' : ''}"><td>${CONSIGLIERI[x].nome}<br><small>${CONSIGLIERI[x].ruolo}</small></td><td>${SERVIZI[x]}</td><td>${n(costoConsigliere(rango, x, p))} scudi</td><td>${x === grado ? '<i>al vostro servizio</i>' : `<button data-act="consigliere" data-grado="${x}">${grado ? 'Prendete lui' : 'Assumete'}</button>`}</td></tr>`).join('')}</tbody></table>
     <p class="hint">Il compenso si paga a fine anno e raddoppia a ogni rango. Il consigliere resta finché non lo congedate.</p>`;
   // finché non è assunto, il consigliere non parla: ne parla Ser Bonifacio, e qui c'è solo la tabella per sceglierlo
   if (!grado) {

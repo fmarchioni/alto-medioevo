@@ -10,6 +10,7 @@
  * complice può parlare: si paga il doppio del bottino, o si finisce in ceppi.
  */
 import { INT } from './economy';
+import { ha, PERSONAGGI } from './personaggi';
 import type { Player } from './types';
 
 export type ImpresaId = 'decime' | 'commercio';
@@ -40,6 +41,9 @@ export const BOTTINO_MAX = 5000;
 /** Anni dopo l'impresa in cui un complice può parlare, e probabilità annua. */
 export const COMPLICE_ANNI = 10;
 export const COMPLICE_CHANCE = 0.1;
+/** Con Ser Nessuno si rischia meno: la probabilità di riuscire, e che un complice parli. */
+export const riuscitaImpresa = (p: Player) => (ha(p, 'nessuno') ? 1 - PERSONAGGI.nessuno.arresto : IMPRESA_SUCCESSO);
+export const compliceParla = (p: Player) => (ha(p, 'nessuno') ? PERSONAGGI.nessuno.complice : COMPLICE_CHANCE);
 /** Chi viene scoperto paga questo multiplo del bottino. */
 export const MULTA_FATTORE = 2;
 

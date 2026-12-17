@@ -18,7 +18,7 @@ import { pesoProfughi, pesteCitta } from './borghi';
 import { INT } from './economy';
 import { sorteMite } from './mite';
 import { fattoKey, inPausa } from './ricorrenza';
-import { grainPrices } from './gabelle';
+import { fiduciaPrezzi, grainPrices } from './gabelle';
 import { ACRI_PER_ACQUISTO, COSTS, MAX_ACRI, roomFor } from './investments';
 import { wealthIndex } from './rank';
 import { Mulberry32 } from './rng';
@@ -294,7 +294,7 @@ export function rendiAbbondante(
   // in proporzione: ciò che altri effetti hanno già aggiunto al raccolto (il mulino) resta
   sc.raccolto = Math.max(sc.raccolto, INT((sc.raccolto * (1 - dopo)) / (1 - prima)));
   if (sc.prezzoBase !== undefined && p.fiducia !== undefined) {
-    const { compra, vendi } = grainPrices(nuovo, p.fiducia);
+    const { compra, vendi } = grainPrices(nuovo, fiduciaPrezzi(p));
     sc.prezzoBase = nuovo;
     sc.prezzo = compra;
     sc.prezzoVendita = vendi;

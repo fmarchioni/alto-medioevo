@@ -19,6 +19,7 @@
  * Il grano non deperisce più a ogni ritocco delle gabelle: perde fino al 10%
  * l'anno solo se il tesoro è in debito (i granai non si riparano).
  */
+import { ha, PERSONAGGI } from './personaggi';
 import { INT, natiMediPerMisura } from './economy';
 import type { EventOutcome, Player } from './types';
 
@@ -104,12 +105,13 @@ export const MACINA_MOOD_WEIGHT = 0.5;
  * terra; la macina al 99% da sola lo lascia a metà, ma insieme a un po' di
  * bevere lo spinge verso le rivolte.
  */
-export const umoreTarget = (bevere: number, macina = 0, tolleranza = 0) => 100 - (bevere + MACINA_MOOD_WEIGHT * macina) * (1 - tolleranza / 100);
+export const umoreTarget = (bevere: number, macina = 0, tolleranza = 0, p?: Player) =>
+  100 - (bevere + MACINA_MOOD_WEIGHT * macina) * (1 - tolleranza / 100) * (ha(p, 'peppone') ? 1 - PERSONAGGI.peppone.gabelle : 1);
 
 /** Umore dell'anno seguente: tolleranza in %, deriva casuale in punti. */
 export function nextUmore(p: Player, tolleranza = 0, drift = 0): number {
   const u = umoreOf(p);
-  return clamp(Math.round(u + (umoreTarget(p.rateBevere, p.rateMacina, tolleranza) + (p.capriccioU ?? 0) - u) * UMORE_SPEED + drift), 0, 100);
+  return clamp(Math.round(u + (umoreTarget(p.rateBevere, p.rateMacina, tolleranza, p) + (p.capriccioU ?? 0) - u) * UMORE_SPEED + drift), 0, 100);
 }
 
 /** Caselle (su 32) dell'estrazione degli imprevisti che diventano rivolta, per livello dell'umore. */
@@ -131,6 +133,8 @@ export function riotLosses(umore: number): { grano: number; servi: number; scudi
  */
 export function applyRiot(p: Player, fattore = 1): EventOutcome {
   const q = riotLosses(umoreOf(p));
+  // Peppone Calmapopolo: il popolo lo ascolta, e rompe meno
+  if (ha(p, 'peppone')) fattore *= PERSONAGGI.peppone.danni;
   const grano = INT(p.grano * q.grano * fattore);
   const servi = INT(p.servi * q.servi * fattore);
   const scudi = p.scudi > 0 ? INT(p.scudi * q.scudi * fattore) : 0;
@@ -172,7 +176,7 @@ export const fiduciaOf = (p: Player) => p.fiducia ?? FIDUCIA_START;
  * e senza questo rischio converrebbe tassarli al massimo. Tocca solo chi ha mercati o opifici.
  */
 export const FUGA_EVENT = 17;
-export const fugaSlots = (p: Player) => (p.fiducia === undefined || (p.mercato <= 1 && p.opificio <= 1) ? 0 : RIOT_SLOTS[livelloOf(fiduciaOf(p))]);
+export const fugaSlots = (p: Player) => (p.fiducia === undefined || ha(p, 'baldassarre') || (p.mercato <= 1 && p.opificio <= 1) ? 0 : RIOT_SLOTS[livelloOf(fiduciaOf(p))]);
 export function applyFuga(p: Player): EventOutcome {
   const out: EventOutcome = { scudi: 0, servi: 0 };
   if (p.mercato > 1) {
@@ -187,14 +191,17 @@ export function applyFuga(p: Player): EventOutcome {
 }
 
 /** La fiducia tende a 100 − commerzio, alleggerito dalla tolleranza. */
-export const fiduciaTarget = (commerzio: number, tolleranza = 0) => 100 - commerzio * (1 - tolleranza / 100);
+export const fiduciaTarget = (commerzio: number, tolleranza = 0, p?: Player) =>
+  100 - commerzio * (1 - tolleranza / 100) * (ha(p, 'baldassarre') ? 1 - PERSONAGGI.baldassarre.commerzio : 1);
 
 export function nextFiducia(p: Player, tolleranza = 0, drift = 0): number {
   const f = fiduciaOf(p);
-  return clamp(Math.round(f + (fiduciaTarget(p.rateCommerzio, tolleranza) + (p.capriccioF ?? 0) - f) * FIDUCIA_SPEED + drift), 0, 100);
+  return clamp(Math.round(f + (fiduciaTarget(p.rateCommerzio, tolleranza, p) + (p.capriccioF ?? 0) - f) * FIDUCIA_SPEED + drift), 0, 100);
 }
 
 /** Ricarico dei mercanti sul grano: nullo da fiducia 50 in su, fino al 25% a fiducia 0. */
+/** La fiducia che fa il prezzo del grano: con Baldassarre i mercanti non rincarano mai. */
+export const fiduciaPrezzi = (p: Player) => (ha(p, 'baldassarre') ? 100 : p.fiducia ?? FIDUCIA_START);
 export const ricarico = (fiducia: number) => (Math.max(0, 50 - fiducia) / 50) * MAX_RICARICO;
 
 /** Prezzo d'acquisto e di vendita del grano con il ricarico dei mercanti. */
@@ -242,7 +249,7 @@ export const STORAGE_ROT = 0.02;
 /** Misure in più per ogni granaio costruito. */
 export const GRANAIO_CAPACITY = 20000;
 
-export const granaryCapacity = (p: Player) => p.acri * GRANARY_PER_ACRE + (p.granai ?? 0) * GRANAIO_CAPACITY;
+export const granaryCapacity = (p: Player) => Math.floor((p.acri * GRANARY_PER_ACRE + (p.granai ?? 0) * GRANAIO_CAPACITY) * (ha(p, 'gattone') ? 1 + PERSONAGGI.gattone.capienza : 1));
 
 // ---------------------------------------------------------------- commercio del grano
 
@@ -279,7 +286,7 @@ export const settlersFor = (p: Player, qty: number, already: number, certa = fal
 export function storeGrain(p: Player): { over: number; rot: number } {
   const over = Math.max(0, p.grano - granaryCapacity(p));
   p.grano -= over;
-  const rot = INT(p.grano * STORAGE_ROT);
+  const rot = ha(p, 'gattone') ? 0 : INT(p.grano * STORAGE_ROT);
   p.grano -= rot;
   return { over, rot };
 }

@@ -15,18 +15,27 @@ import { speechBox } from './speaker';
 import { granoUtile, SAZIETA } from '../domain/sazieta';
 import { pesteCitta } from '../domain/borghi';
 import { avvisoPeste, borghiCard, renderBorghi } from './borghi';
+import { favore } from '../domain/personaggi';
+import { furtoCard, renderFurto } from './personaggi';
+import { notizieCampi, renderSemina, seminaCard } from './semina';
+
+/** Le pagine della Delibera che non sono una compravendita. */
+export type PaginaDelibera = 'borghi' | 'semina' | 'furto';
+export const isPagina = (m: TradeUi['mode']): m is PaginaDelibera => m === 'borghi' || m === 'semina' || m === 'furto';
 
 export interface TradeUi {
   /** giocatore+anno a cui si riferisce lo stato, per azzerarlo al cambio turno */
   key: string;
-  /** borghi: il pannello dei borghi vicini (src/ui/borghi.ts) */
-  mode: 'menu' | TradeMode | 'borghi';
+  /** borghi, semina, furto: pagine a sé (src/ui/borghi.ts, semina.ts, personaggi.ts) */
+  mode: 'menu' | TradeMode | PaginaDelibera;
   advisor: string;
   qty: number;
   /** la replica del dialogo appena fatto, da leggere prima della Delibera (src/ui/dialoghi.ts) */
   replica?: Replica;
   /** la finestra per comprare l'eccedenza del borgo `i` (src/ui/borghi.ts) */
   compra?: { i: number; qty: number };
+  /** si è aperta la semina da "Nutrire il popolo": dopo la scelta si prosegue di lì */
+  poiNutrire?: boolean;
 }
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -76,12 +85,13 @@ export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = f
 /** certa: opzione `crescitaCerta` (i nati vanno da CRESCITA_CERTA del massimo al massimo). */
 export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, certa = false, sazieta = false): string {
   if (mode === 'buy') {
-    const cost = (qty * sc.prezzo) / 1000;
+    const bonus = favore(p, 'buy', qty, sc.prezzo, sc.favore?.buy ?? 0), cost = (qty * sc.prezzo) / 1000 - bonus;
     // breve: il pulsante Compra deve vedersi senza scorrere (lo sfrido si calcola distribuendo la sola domanda)
-    return `Costo <b>${n(Math.ceil(cost))}</b> scudi · tesoro <b>${n(Math.floor(p.scudi - cost))}</b> · granaio <b>${n(p.grano + qty)}</b>${granaryNote(sc, p.grano + qty - sc.domanda)}`;
+    return `Costo <b>${n(Math.ceil(cost))}</b> scudi${bonus >= 1 ? ` (Centovele ve ne fa risparmiare ${n(bonus)})` : ''} · tesoro <b>${n(Math.floor(p.scudi - cost))}</b> · granaio <b>${n(p.grano + qty)}</b>${granaryNote(sc, p.grano + qty - sc.domanda)}`;
   }
   if (mode === 'sell') {
-    const gain = (granoMaggiorato(sc, qty, false) * (sc.prezzoVendita ?? sc.prezzo)) / 1000;
+    const bonus = favore(p, 'sell', qty, sc.prezzoVendita ?? sc.prezzo, sc.favore?.sell ?? 0);
+    const gain = (granoMaggiorato(sc, qty, false) * (sc.prezzoVendita ?? sc.prezzo)) / 1000 + bonus;
     const left = p.grano - qty;
     const warn = left < sc.domanda ? ` · <span class="warn">resteranno meno misure della domanda (${n(sc.domanda)})</span>` : '';
     // commercio del grano: in carestia le scorte vendute attirano coloni
@@ -89,7 +99,7 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
     const stock = sc.scorta === undefined ? 0 : Math.min(qty, sc.scorta);
     const coloni = sc.annata === 'carestia' || media ? settlersFor(p, media ? Math.floor(stock / 2) : stock, sc.coloni ?? 0, certa) : 0;
     const settlers = coloni ? ` · arriveranno <b>${n(coloni)}</b> famiglie dai feudi affamati` : '';
-    return `Ricavo <b>${n(gain)}</b> scudi · tesoro <b>${n(p.scudi + gain)}</b> · granaio <b>${n(left)}</b>${settlers}${warn}`;
+    return `Ricavo <b>${n(gain)}</b> scudi${bonus >= 1 ? ` (${n(bonus)} grazie ad Ambrogio)` : ''} · tesoro <b>${n(p.scudi + gain)}</b> · granaio <b>${n(left)}</b>${settlers}${warn}`;
   }
   // feed: f = INT(RND * servi/90*29*(qty-domanda)/10000), riga 670
   // il popolo sazio: conta solo il grano utile
@@ -186,15 +196,18 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         ${cardArt[mode]}<span class="card-title">${title}</span><span class="card-sub">${sub}</span></button>`;
     };
     const ext = renderExtCards(extras?.cards ?? []);
-    return `${extras?.dispatches ?? ''}${avvisoPeste(g)}${advisorBox(t.advisor)}
+    return `${extras?.dispatches ?? ''}${notizieCampi(g)}${avvisoPeste(g)}${advisorBox(t.advisor)}
       <div class="action-cards trade-menu">
         ${card('buy', 'Comprare grano', `${sc.prezzo} scudi ogni mille`)}
         ${card('sell', 'Vendere grano', chiuse ? 'porte chiuse per la peste' : sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
+        ${seminaCard(g)}${furtoCard(g)}
         ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
         ${borghiCard(g)}
       </div>${ext}`;
   }
   if (t.mode === 'borghi') return renderBorghi(g, t.advisor);
+  if (t.mode === 'semina') return renderSemina(g, advisorBox(t.advisor));
+  if (t.mode === 'furto') return renderFurto(g);
   const mode = t.mode;
   const max = maxQty(mode, p, sc);
   const qty = Math.min(t.qty, max);

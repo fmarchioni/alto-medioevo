@@ -2,6 +2,7 @@
 import type { ActionResult, Player } from './types';
 import { addettiDi, serviLiberi } from './citta';
 import { tettoBotteghe } from './ere';
+import { ha, PERSONAGGI } from './personaggi';
 
 export type InvestmentKind = 'terre' | 'mercato' | 'opificio' | 'palazzo' | 'granaio';
 
@@ -16,7 +17,9 @@ export const COSTS: Record<InvestmentKind, number> = {
 
 /** Cantieri della peste (src/domain/dialoghi.ts): quota del prezzo di palazzo e mura quell'anno. */
 export const CANTIERI = 0.75;
-export const costoDi = (p: Player, kind: InvestmentKind) => (kind === 'palazzo' && p.cantieri ? COSTS[kind] * CANTIERI : COSTS[kind]);
+/** Quanto costa al signore: con Mastro Calcinaccio palazzo e granai costano meno. */
+export const costoDi = (p: Player, kind: InvestmentKind) => Math.round(COSTS[kind] * (kind === 'palazzo' && p.cantieri ? CANTIERI : 1)
+  * (ha(p, 'calcinaccio') && (kind === 'palazzo' || kind === 'granaio') ? 1 - PERSONAGGI.calcinaccio.sconto : 1));
 
 /** Granai che si possono costruire (solo con l'opzione `commercio`). */
 export const MAX_GRANAI = 20;

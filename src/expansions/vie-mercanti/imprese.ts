@@ -15,10 +15,11 @@
  * - Il fondaco del mercante fallito: vino e manufatti a 5 scudi l'unità, con
  *   una carovana da Pisa; una parte si scopre guasta all'arrivo.
  */
+import { ha, PERSONAGGI } from '../../domain/personaggi';
 import { INT } from '../../domain/economy';
 import { registerEvents } from '../../domain/events';
 import type { Game } from '../../domain/turn';
-import type { ActionResult } from '../../domain/types';
+import type { ActionResult, Player } from '../../domain/types';
 import { hasPort, travelYears } from './geografia';
 import type { MerciState } from './merci';
 
@@ -149,8 +150,8 @@ export function smuggle(g: Game, st: ImpreseState, qty: number): ActionResult {
   return { ok: true };
 }
 
-/** Probabilità d'arresto per il contrabbando: a metà per chi ha un porto. */
-export const smuggleArrest = (feudo: number) => CONTRABBANDO_ARRESTO * (hasPort(feudo) ? 0.5 : 1);
+/** Probabilità d'arresto per il contrabbando: a metà per chi ha un porto, e meno ancora con Ser Nessuno. */
+export const smuggleArrest = (p: Player) => CONTRABBANDO_ARRESTO * (hasPort(p.feudo) ? 0.5 : 1) * (ha(p, 'nessuno') ? PERSONAGGI.nessuno.arresto / 0.5 : 1);
 
 /** Il mercante fallito: si paga subito, la merce arriva con la carovana da Pisa. */
 export function buyBankrupt(g: Game, st: ImpreseState): ActionResult & { cost?: number; arrive?: number } {
@@ -186,7 +187,7 @@ export function settleImprese(g: Game, st: ImpreseState, rnd: () => number, pres
   let arrested = false;
   for (const x of (st.contrabbandi ?? []).filter(y => y.player === me && y.arrive <= q)) {
     const r = rnd();
-    if (r < smuggleArrest(p.feudo)) {
+    if (r < smuggleArrest(p)) {
       arrested = true;
       st.arresto = { player: me, qty: x.qty, q };
       note('smuggleArrest', { qty: x.qty });

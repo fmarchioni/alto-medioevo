@@ -9,6 +9,7 @@ import { ACRI_IN_BLOCCO, ACRI_PER_ACQUISTO, COSTS, costoDi, canInvest, canInvest
 import { GRANAIO_CAPACITY, granaryCapacity, SETTLER_GRAIN } from '../domain/gabelle';
 import { LISTING_VICTORY, missingFloors, PALAZZO_SERVI, palazzoServiMin, RANK_THRESHOLDS, titleName, victoryRule, wealthIndex, type Victory } from '../domain/rank';
 import { addettiDi, addettiNecessari, CITTA, contadiniNecessari, serviLiberi, spesaCitta } from '../domain/citta';
+import { ha, PERSONAGGI } from '../domain/personaggi';
 import { botteghe, ERE, prossimaOpera, puoCostruireOpera, rangoMassimo, tettoBotteghe } from '../domain/ere';
 import type { Game } from '../domain/turn';
 import type { Player, Scalars } from '../domain/types';
@@ -81,7 +82,7 @@ export function marketYield(p: Player, fiducia = livelloOf(fiduciaOf(p))): numbe
  */
 export function opificioYield(p: Player, umore = livelloOf(umoreOf(p))): number {
   const mult = p.umore === undefined ? 3 : OPIFICIO_MULT * workFactor(livelloMid(umore));
-  return Math.floor(((mult * p.servi * p.rateCommerzio) / 500) * correttivo(p));
+  return Math.floor(((mult * p.servi * p.rateCommerzio) / 500) * correttivo(p) * (ha(p, 'spoletta') ? 1 + PERSONAGGI.spoletta.opifici : 1));
 }
 
 /** Descrizione dell'effetto di ciascun bene, con i numeri del feudo. */

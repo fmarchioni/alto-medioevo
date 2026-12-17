@@ -10,6 +10,7 @@
  * (una fase che il bot non sa giocare), il consiglio semplicemente non c'è.
  */
 import { playBotTurn } from '../domain/bots';
+import type { TipoSemina } from '../domain/semina';
 import { ACRI_PER_ACQUISTO, COSTS, type InvestmentKind } from '../domain/investments';
 import { MURA_COST } from '../expansions/spade-castelli/rules';
 import { QUOTE } from '../expansions/vie-mercanti/fiera';
@@ -48,6 +49,8 @@ export interface Mosse {
   dieta: boolean;
   mura: number;
   torri: number;
+  semina: TipoSemina | null;
+  furto: boolean;
 }
 
 const generatore = (st: GameState): Rng => (st.rngState.length === 5 ? new C64Rnd(st.rngState) : new Mulberry32(st.rngState[0]));
@@ -56,7 +59,7 @@ const generatore = (st: GameState): Rng => (st.rngState.length === 5 ? new C64Rn
 function mosseDi(facts: { player: number; fact: ChronicleFact }[], i: number): Mosse {
   const m: Mosse = {
     nutrito: 0, comprato: 0, venduto: 0, build: { terre: 0, mercato: 0, opificio: 0, palazzo: 0, granaio: 0 }, opera: false,
-    quota: -1, arruolati: 0, condotte: [], doni: [], chiamata: null, marce: [], dieta: false, mura: 0, torri: 0,
+    quota: -1, arruolati: 0, condotte: [], doni: [], chiamata: null, marce: [], dieta: false, mura: 0, torri: 0, semina: null, furto: false,
   };
   for (const { player, fact: f } of facts) {
     if (player !== i) continue;
@@ -65,6 +68,8 @@ function mosseDi(facts: { player: number; fact: ChronicleFact }[], i: number): M
     else if (f.t === 'sell') m.venduto += f.qty;
     else if (f.t === 'build') m.build[f.kind]++;
     else if (f.t === 'opera') m.opera = true;
+    else if (f.t === 'semina') m.semina = f.tipo;
+    else if (f.t === 'furto') m.furto = true;
     else if (f.t === 'ext') {
       const d = f.data;
       switch (f.kind) {
@@ -113,6 +118,8 @@ export function pianoOmbra(g: Game, o: Ombra, fase: 'commercio' | 'investimenti'
   if (fase === 'commercio') {
     if (b.comprato) cose.push(`comprerei ${n(b.comprato)} misure di grano`);
     if (b.venduto) cose.push(`venderei ${n(b.venduto)} misure di grano`);
+    if (b.furto) cose.push('manderei Gennarone a rubare');
+    if (b.semina) cose.push(b.semina === 'maggese' ? 'lascerei riposare i campi' : `seminerei ${b.semina}`);
     if (b.comprato && b.nutrito === b.comprato) cose.push('le distribuirei tutte al popolo per sfamarlo');
     else cose.push(b.nutrito ? `distribuirei ${n(b.nutrito)} misure al popolo` : 'non distribuirei grano al popolo');
   } else {

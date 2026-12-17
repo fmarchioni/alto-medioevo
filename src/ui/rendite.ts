@@ -19,6 +19,7 @@ import type { Player, RenditePreview, Scalars } from '../domain/types';
 import { treasurerPortrait } from './art';
 import { honorific } from './advisor';
 import { pick, speechBox, type Speaker } from './speaker';
+import { NOME_PERSONAGGIO } from '../domain/personaggi';
 import { c64ify } from './theme';
 
 export const BONIFACIO: Speaker = { name: 'Ser Bonifacio', role: 'camerlengo del feudo', portrait: treasurerPortrait };
@@ -228,6 +229,7 @@ export function renderLive(g: Game, r: Rates): string {
       ${hasEffetto(p, 'decima') ? `<tr><td>Decima del vescovo <small>(${Math.round(DECIMA * 100)}%)</small></td><td>−${n(pv.totale * DECIMA)}</td></tr>` : ''}
       ${pilgrimIncome(p, g.state.q) ? `<tr><td>Offerte dei pellegrini</td><td>+${n(pilgrimIncome(p, g.state.q))}</td></tr>` : ''}
       ${vass}
+      ${pv.usuraio ? `<tr><td>Interessi dei prestiti di ${NOME_PERSONAGGIO.usuraio} <small>(usura dell'anno ${sc.usuraPiena ?? sc.usura}%)</small></td><td>+${n(pv.usuraio)}</td></tr>` : ''}
       <tr><td>Credito presso gli usurai <small>(rendita + vassalli)</small></td><td>${n(pv.conVassalli)}</td></tr>
       ${cittaRows(p, pv.conVassalli)}
     </table>
