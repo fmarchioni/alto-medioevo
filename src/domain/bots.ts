@@ -27,7 +27,7 @@ import { RANK_THRESHOLDS, wealthIndex } from './rank';
 import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
-import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, costoTrasloco, FELLONI_ID, felloneDi, posti, sospetti, speseLegali } from './felloni';
+import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, FELLONI_ID, felloneDi, sospetti, speseLegali } from './felloni';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
 import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
@@ -202,7 +202,7 @@ function botFurto(c: Ctx, level: BotLevel): void {
 
 /**
  * I felloni: il computer usa solo il proprio taccuino e ciò che sanno tutti. Il suo fellone lo manda contro il più ricco (il medio a
- * sorte, il facile ogni tanto), lo sposta o lo vende quando sente odore di gendarmi; a caccia manda il Bargello finché i luoghi
+ * sorte, il facile ogni tanto), o lo vende quando sente odore di gendarmi; a caccia manda il Bargello finché i luoghi
  * possibili sono più di due, poi i gendarmi. Niente di segreto va nel resoconto del turno.
  */
 function botFelloni(g: Game, level: BotLevel): void {
@@ -214,11 +214,10 @@ function botFelloni(g: Game, level: BotLevel): void {
     const x = f.felloni[mio], allarme = (st.scalars.avvisiFelloni ?? []).some(a => a.k === 'domande')
       || (st.chronicle ?? []).slice(-200).some(e => e.year >= g.year - 1 && e.fact.t === 'fellone' && e.fact.id === mio && e.fact.k === 'mancato');
     if (level !== 'facile' && !bloccoVendita(st, i) && rnd() < (allarme ? 0.7 : x.colpi.length >= 3 ? 0.5 : 0.1)) g.vendiFellone();
-    else if (level !== 'facile' && allarme && x.vendita === undefined && p.scudi > 5 * costoTrasloco(x) && rnd() < 0.6) {
-      const altri = posti(st).filter(k => k !== x.tana!.posto);
-      if (altri.length) g.spostaTana(altri[Math.floor(rnd() * altri.length)]);
-    }
-    if (!bloccoOrdine(st, i) && (level !== 'facile' || rnd() < 0.5)) {
+    // l'ordine resta valido: lo si cambia solo se quella città non si può più colpire, o è diventata amica
+    const v = x.ordine;
+    if (v !== undefined && level !== 'facile' && g.accordo(i, v)) g.mandaFellone(null);
+    if (!bloccoOrdine(st, i) && (x.ordine === undefined || bloccoVittima(st, i, x.ordine)) && (level !== 'facile' || rnd() < 0.5)) {
       const vv = st.players.map((_, j) => j).filter(j => !bloccoVittima(st, i, j) && (level === 'facile' || !g.accordo(i, j))), estranei = vv.filter(j => !g.parenti(i, j)), tra = estranei.length ? estranei : vv;
       // Baldaccio va dove ci sono più mercati e più gabella (si sanno tutti e due); gli altri dal più ricco
       const preda = (j: number) => (mio === 'baldaccio' ? (st.players[j].mercato - 1) * st.players[j].rateCommerzio ** 2 : wealthIndex(st.players[j]));
@@ -277,7 +276,6 @@ function trade(c: Ctx, level: BotLevel): void {
   }
   g.rules?.botBeforeTrade?.(ext);
   botFurto(c, level);
-  botFelloni(g, level);
   botSemina(c, level);
   // grano oltre il quale la macina rende meno (solo con le espansioni che la limitano)
   const rule = g.macinaRule();
@@ -874,6 +872,7 @@ export function playBotTurn(g: Game): BotTurnReport {
   trade(c, level);
   event(c, level);
   taxes(c, level);
+  botFelloni(g, level);
   invest(c, level);
   g.nextYear();
   return { log: c.log, event: c.event };

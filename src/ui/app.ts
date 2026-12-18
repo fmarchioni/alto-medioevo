@@ -69,7 +69,7 @@ import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderEx
 import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
-import { ARTE_COLPO, colpoCaption, deveAccogliere, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
+import { ARTE_COLPO, colpoCaption, deveAccogliere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
 import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { seminaQuestion, seminaReaction } from './semina';
@@ -1111,7 +1111,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'felloneArma':
         ui.trade = { ...ui.trade, felloni: { id: paginaAperta(g!, ui.trade.felloni), gendarmi: !ui.trade.felloni?.gendarmi }, advisor: '' };
         return render();
-      case 'felloneOrdine': case 'felloneTana': case 'felloneVendi': case 'felloneBargello': case 'felloneGendarmi': {
+      case 'felloneOrdine': case 'felloneVendi': case 'felloneBargello': case 'felloneGendarmi': {
         const d = btn.dataset, id = paginaAperta(g!, ui.trade.felloni), luogo = { citta: Number(d.citta), posto: Number(d.posto) };
         let detto = '';
         if (a === 'felloneGendarmi' && id) {
@@ -1122,7 +1122,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           const r = g!.mandaBargello(id, luogo.citta);
           detto = r.risposta ? rispostaTesto(r.risposta) : r.ok ? '' : r.reason;
         } else {
-          const r = a === 'felloneOrdine' ? g!.mandaFellone(d.v === '' ? null : Number(d.v)) : a === 'felloneTana' ? g!.spostaTana(luogo.posto) : a === 'felloneVendi' ? g!.vendiFellone() : { ok: true as const };
+          const r = a === 'felloneOrdine' ? g!.mandaFellone(d.v === '' ? null : Number(d.v)) : a === 'felloneVendi' ? g!.vendiFellone() : { ok: true as const };
           if (!r.ok) detto = r.reason;
         }
         ui.trade = { ...ui.trade, felloni: { id }, advisor: detto };
@@ -1702,7 +1702,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
-        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : trade.mode === 'felloni' ? 'I felloni' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
+        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
       }
       break;
     }
@@ -1833,12 +1833,13 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       const war = cards.filter(c => c.menu === 'guerra'), signori = cards.filter(c => c.menu === 'signori'), rest = cards.filter(c => !c.menu);
       const opera = cantiere.opera ? operaComic(cantiere.opera) : null;
       if (opera) body = inComic(opera, '', '<button data-act="operaChiudi" class="primary">Prosegui</button>');
+      else if (trade.mode === 'felloni') body = `<h2>I felloni</h2>${renderTrade(g, trade)}`;
       else if (exp && ext.panel) body = exp.view.panel(g, ext);
       else if (ext.signori === 'investimenti' && signori.length) body = signoriPage(signori, 'Torna ai dispendimenti');
       else if (ext.menu === 'guerra' && war.length) {
         body = `<h2>Guerra</h2>${exp?.view.alert?.(g, 'guerra') ?? ''}${renderExtCards(war, '')}
           <div class="btns"><button data-act="warMenu" data-close="1">Torna ai dispendimenti</button><button data-act="next" class="primary">Proximus: fine dell'anno</button></div>`;
-      } else body = `<h2>Dispendimenti</h2>${exp?.view.alert?.(g, 'dispendimenti') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'investimenti')) : ''}${renderCantiere(g, cantiere, `${renderGuerraBuildCard(war)}${renderSignoriBuildCard(signori)}${renderExtBuildCards(rest)}${st.dinastia?.persone ? dinastiaCard(g) : ''}`)}`;
+      } else body = `<h2>Dispendimenti</h2>${exp?.view.alert?.(g, 'dispendimenti') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'investimenti')) : ''}${renderCantiere(g, cantiere, `${renderGuerraBuildCard(war)}${renderSignoriBuildCard(signori)}${renderExtBuildCards(rest)}${st.dinastia?.persone ? dinastiaCard(g) : ''}`, felloniCard(g))}`;
       break;
     }
   }
@@ -1856,7 +1857,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
     // le schermate larghe (rendite, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna.
     // Gli imprevisti e i fatti del reame no: la città li recita (src/ui/citta/scene.ts), e la loro vignetta sta nella colonna accanto
     casataOpen || deveScegliere(g) || deveAccogliere(g) || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
-      || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (isPagina(trade.mode) || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
+      || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (isPagina(trade.mode) || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || trade.mode === 'felloni' || !!cantiere.opera)),
     casataOpen);
   // la classica: solo il gioco base, senza espansioni né Dinastia (haClassica)
   return `

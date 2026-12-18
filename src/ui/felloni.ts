@@ -1,9 +1,9 @@
 /**
- * I felloni (src/domain/felloni.ts): la pagina privata della Delibera, col proprio fellone e il taccuino, e le frasi della disgrazia e
+ * I felloni (src/domain/felloni.ts): la pagina privata dei dispendimenti, col proprio fellone e il taccuino, e le frasi della disgrazia e
  * delle cronache. Solo presentazione. La pagina si apre solo a mano: fuori di lì non si vede niente di segreto.
  */
 import {
-  avvistato, bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, costoTrasloco, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi,
+  avvistato, bloccoBargello, bloccoGendarmi, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi,
   luoghiDi, NOME_FELLONE, nomeLuogo, posti, speseLegali, type Avviso, type EsitoAccusa, type EsitoColpo, type Esclusione, type FelloneId, type Luogo, type NotiziaFellone, type Risposta,
 } from '../domain/felloni';
 import { FEUDI } from '../domain/rank';
@@ -11,6 +11,7 @@ import type { Game } from '../domain/turn';
 import { scenaFigure } from './investiture';
 import type { Notice } from './notice';
 import { inCella, strisciaBusto } from './personaggi';
+import { menuBuildCard } from './trade';
 
 const n = (v: number) => Math.abs(Math.floor(v)).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -80,16 +81,22 @@ export function felloneNotizia(f: NotiziaFellone, citta: string, padrone: string
   }
 }
 
-// ---------------------------------------------------------------- la Delibera
+// ---------------------------------------------------------------- i dispendimenti
 
 /** Dal primo anno in cui i felloni possono arrivare. */
 export const felloniInGiro = (g: Game) => !!g.state.felloni && g.state.q >= FELLONI.dal;
 
-/** La carta nel menu: uguale per tutti. Con più persone allo schermo non dice nemmeno se ci sono novità. */
+const ARTE = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true"><path d="M2 45 h60" stroke="#6b4a2c" stroke-width="2"/>
+  <path d="M14 45 C14 30 20 25 24 22 C20 8 30 3 34 3 C40 4 46 12 41 22 C46 26 50 31 50 45z" fill="#3a3346" stroke="#1f1a29" stroke-width="2"/>
+  <path d="M26 20 C25 11 30 8 33 8 C37 9 40 13 39 20 C35 25 30 25 26 20z" fill="#15111c"/><g fill="#e3bb4f"><ellipse cx="30" cy="17" rx="2" ry="1.3"/><ellipse cx="36" cy="17" rx="2" ry="1.3"/></g>
+  <path d="M44 34 l13 -13 3 -1 -1 3 -13 13z" fill="#cfd3d8" stroke="#6c7178"/><path d="M42 32 l6 6" stroke="#8a5a1c" stroke-width="3"/></svg>`;
+
+/** La carta in fondo ai dispendimenti: uguale per tutti. Con più persone allo schermo non dice nemmeno se ci sono novità. */
 export function felloniCard(g: Game): string {
   if (!felloniInGiro(g)) return '';
   const solo = g.state.players.filter(p => !p.bot && p.caduto === undefined).length < 2;
-  return `<button class="action-card larga" data-act="felloniApri"><span class="card-title">I felloni</span><span class="card-sub">${!solo ? 'il vostro taccuino è segreto: apritelo lontano da occhi indiscreti' : g.state.scalars.avvisiFelloni?.length ? '<b>ci sono novità nel vostro taccuino</b>' : 'il vostro taccuino, il Bargello e i gendarmi'}</span></button>`;
+  const nuove = solo && !!g.state.scalars.avvisiFelloni?.length;
+  return menuBuildCard(ARTE, 'I felloni', nuove ? '' : solo ? 'Il vostro taccuino, il Bargello e i gendarmi.' : 'Il vostro taccuino è segreto: apritelo lontano da occhi indiscreti.', 'data-act="felloniApri"', 'Apri', 'felloni-card', nuove ? '<b>ci sono novità nel vostro taccuino</b>' : '');
 }
 
 /** A inizio turno la carta del fellone appena arrivato viene prima di tutto (Game.accogliFellone). */
@@ -106,7 +113,7 @@ export function renderArrivo(g: Game, aperta: boolean): string {
   const t = TESTI[id], tana = g.state.felloni!.felloni[id].tana!;
   return `<div class="scelta-personaggio fellone-arrivo"><h2>${NOME_FELLONE[id]} è al vostro servizio!</h2>
     <div class="personaggi-scelte"><button class="action-card personaggio-card" data-act="felloneAccogli">${bustoFellone(id)}<span class="card-title">${NOME_FELLONE[id]}</span><span class="personaggio-mestiere">${t.mestiere}</span>
-      <span class="personaggio-battuta">«${t.battuta}»</span><span class="personaggio-effetto">Mandatelo in un'altra città, dalla carta «I felloni» della Delibera: l'anno dopo subirà ${t.danno}. La sua tana è a <b>${nomeLuogo(tana)}</b>. Nessuno deve saperlo.</span><span class="personaggio-prendi">Accoglietelo</span></button></div></div>`;
+      <span class="personaggio-battuta">«${t.battuta}»</span><span class="personaggio-effetto">Mandatelo in un'altra città, dalla carta «I felloni» dei dispendimenti: l'anno dopo subirà ${t.danno}. La sua tana è a <b>${nomeLuogo(tana)}</b>. Nessuno deve saperlo.</span><span class="personaggio-prendi">Accoglietelo</span></button></div></div>`;
 }
 
 export interface FelloniUi {
@@ -128,7 +135,7 @@ function avvisoTesto(g: Game, a: Avviso): string {
   const chi = `<b>${NOME_FELLONE[a.id]}</b>`;
   switch (a.k) {
     case 'arrivo': return `${chi} bussa alla vostra porta: ${TESTI[a.id].mestiere}, e da oggi lavora per voi. Nessun altro lo sa.`;
-    case 'rinuncia': return `${chi} rinuncia a ${FEUDI[a.citta]}: «Troppa gente in giro». Può ripartire subito.`;
+    case 'rinuncia': return `${FEUDI[a.citta]} non ha più un signore: ${chi} non ci va.`;
     case 'domande': return `<b>Qualcuno fa domande su ${NOME_FELLONE[a.id]}</b>, vicino alla sua tana.`;
     case 'preso': return `I gendarmi di ${esc(g.state.players[a.da]?.name ?? '')} hanno preso ${chi}. Tutti sanno che era vostro.`;
     case 'venduto': return `Il re ha preso ${chi}, e vi manda <b>${n(a.scudi)} scudi</b>.`;
@@ -150,22 +157,30 @@ function voci(g: Game): string {
   return righe.length ? `<div class="felloni-voci"><b>Si dice in giro</b><ul>${righe.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '';
 }
 
+/** Quello che il fellone deve ancora riuscire a fare, prima del nome della città. */
+const IMPRESA: Record<FelloneId, string> = {
+  tizzone: 'dare fuoco a', baldaccio: 'spacciare le mie monete a', chiusa: "rompere l'argine di", sgraffigna: 'mettere le mani sul tesoro di', sabotto: 'rompere il mulino di', arringo: 'sollevare il popolo di',
+};
+/** Il fellone ha un ordine: tocca a lui a fine anno, se il sorteggio lo aiuta. */
+const ordineDi = (id: FelloneId, citta: string, rimandato?: boolean) => (rimandato
+  ? `«Signore, non è ancora il momento di ${IMPRESA[id]} <b>${citta}</b>. Aspetto l'occasione quest'anno.»`
+  : `Andrà a <b>${citta}</b> appena c'è l'occasione. Cliccate di nuovo per annullare.`);
+
 function ilMio(g: Game): string {
   const st = g.state, i = st.current, id = felloneDi(st, i);
   if (!id) return '';
-  const x = st.felloni!.felloni[id], fermo = bloccoOrdine(st, i), vendita = bloccoVendita(st, i), costo = costoTrasloco(x);
+  const x = st.felloni!.felloni[id], vendita = bloccoVendita(st, i);
   const chi = NOME_FELLONE[id];
   const patto = (j: number) => { const a = g.accordo(i, j), k = a && rischioAccordo(st, i, j, a.dal); return a ? `<small class="patto">${a.alleanza ? 'alleato' : 'in pace'}: ${k === 1 ? 'si romperà' : `${Math.round(k! * 100)}% di rottura`}</small>` : ''; };
   const bersagli = st.players.map((p, j) => ({ p, j })).filter(y => y.j !== i && y.p.caduto === undefined).map(({ p, j }) => {
     const no = bloccoVittima(st, i, j), scelto = x.ordine === j;
-    return `<button data-act="felloneOrdine" data-v="${scelto ? '' : j}" class="${scelto ? 'primary' : ''}" aria-pressed="${scelto}" ${spento(no)}>${FEUDI[p.feudo]}<small>${no ?? (id === 'baldaccio' ? `${n(p.mercato - 1)} mercat${p.mercato === 2 ? 'o' : 'i'}, gabella ${p.rateCommerzio}%` : esc(p.name))}</small>${patto(j)}</button>`;
+    return `<button data-act="felloneOrdine" data-v="${scelto ? '' : j}" class="${scelto ? 'primary' : ''}" aria-pressed="${scelto}" ${spento(scelto ? null : no)}>${FEUDI[p.feudo]}<small>${no ?? (id === 'baldaccio' ? `${n(p.mercato - 1)} mercat${p.mercato === 2 ? 'o' : 'i'}, gabella ${p.rateCommerzio}%` : esc(p.name))}</small>${patto(j)}</button>`;
   }).join('');
   return `<section class="fellone-mio">${bustoFellone(id)}<div><h3>Al vostro servizio: ${chi}</h3>
     <p>${maiusc(TESTI[id].mestiere)}. Tana: <b>${nomeLuogo(x.tana!)}</b>${x.tana!.posto ? ` (${FEUDI[x.tana!.citta]})` : ''}. Taglia: <b>${n(x.taglia)} scudi</b>.</p>
     ${x.vendita !== undefined ? `<p>Lo avete venduto: il re lo manda a prendere alla fine del ${anno(x.vendita + 1)}. Se prima lo trova qualcun altro, non avrete niente.</p>`
-      : `${fermo ? `<p>${maiusc(fermo)}.</p>` : `<p>${x.ordine !== undefined ? `Partirà a fine anno per <b>${FEUDI[st.players[x.ordine].feudo]}</b>. Cliccate di nuovo per richiamarlo.` : 'Chi colpisce quest\'anno?'}${id === 'baldaccio' ? ' Più è alta la gabella sui mercati, più scudi vi porta.' : ''}</p><div class="fellone-bersagli">${bersagli}</div>`}
-        <div class="fellone-altro">${posti(st).length > 1 ? `<span>Spostate la tana (${n(costo)} scudi, e salta un anno):</span>${luoghiDi(st, x.tana!.citta).filter(l => l.posto !== x.tana!.posto).map(l => `<button data-act="felloneTana" data-posto="${l.posto}" ${spento(g.player.scudi < costo ? `servono ${costo} scudi` : null)}>${nomeLuogo(l)}</button>`).join('')}` : ''}
-        <button data-act="felloneVendi" ${spento(vendita)}>Vendetelo al re (${n(x.taglia * FELLONI.vendita.quota)} scudi)</button></div>`}
+      : `<p>${x.ordine !== undefined ? ordineDi(id, FEUDI[st.players[x.ordine].feudo], x.rimandato) : 'Chi colpisce quest\'anno?'}${x.ordine === undefined && id === 'baldaccio' ? ' Più è alta la gabella sui mercati, più scudi vi porta.' : ''}</p><div class="fellone-bersagli">${bersagli}</div>
+        <div class="fellone-altro"><button data-act="felloneVendi" ${spento(vendita)}>Vendetelo al re (${n(x.taglia * FELLONI.vendita.quota)} scudi)</button></div>`}
   </div></section>`;
 }
 
@@ -184,8 +199,7 @@ function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
   const cella = (l: Luogo) => {
     const no = escluso(st, i, id, l), indicato = indicati.has(chiave(l)), classe = `luogo ${no ? 'escluso' : indicato ? 'indicato' : ''}`;
     const testo = `<i>${no ? '✗' : indicato ? '?' : ''}</i>${nomeLuogo(l)}`;
-    // coi gendarmi pronti si può riprovare dove non lo hanno trovato: può aver cambiato tana
-    return `<td>${armati && (!no || no === 'gendarmi') ? `<button class="${classe}" data-act="felloneGendarmi" data-citta="${l.citta}" data-posto="${l.posto}" title="Mandate qui i gendarmi">${testo}</button>` : `<span class="${classe}"${no ? ` title="${PERCHE[no]}"` : ''}>${testo}</span>`}</td>`;
+    return `<td>${armati && !no ? `<button class="${classe}" data-act="felloneGendarmi" data-citta="${l.citta}" data-posto="${l.posto}" title="Mandate qui i gendarmi">${testo}</button>` : `<span class="${classe}"${no ? ` title="${PERCHE[no]}"` : ''}>${testo}</span>`}</td>`;
   };
   const righe = f.luoghi.map(c => {
     const via = cittaEsclusa(st, i, id, c);
@@ -199,7 +213,7 @@ function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
     <div class="btns"><button data-act="felloneArma" ${spento(noG)} class="${armati ? 'ghost' : 'primary'}">${armati ? 'Fermate i gendarmi' : 'Mandate i gendarmi…'}</button></div>`;
 }
 
-/** La pagina dei felloni, nella Delibera. */
+/** La pagina dei felloni, nei dispendimenti. */
 export function renderFelloni(g: Game, ui: FelloniUi = {}, detto = ''): string {
   const st = g.state, f = st.felloni;
   if (!f) return '';

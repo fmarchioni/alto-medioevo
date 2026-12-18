@@ -20,7 +20,7 @@ import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
 import { bottinoLadri, favore, ha, misureDiFavore, prigioniero, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
-import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, trasloca, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
+import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
 import type { ExpansionRules, MacinaRule } from './expansion';
 import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
@@ -1336,17 +1336,12 @@ export class Game {
 
   private faseFelloni(): { ok: false; reason: string } | null {
     if (!this.state.felloni) return { ok: false, reason: 'non ci sono felloni in giro' };
-    return this.state.phase.kind === 'commercio' ? null : { ok: false, reason: 'si decide nella Delibera, prima di nutrire il popolo' };
+    return this.state.phase.kind === 'investimenti' ? null : { ok: false, reason: 'si decide nei dispendimenti' };
   }
 
   /** Il padrone manda il suo fellone contro il signore `v` (null: lo tiene a casa). Segreto: non si annota da nessuna parte. */
   mandaFellone(v: number | null): ActionResult {
     return this.faseFelloni() ?? ordina(this.state, this.state.current, v);
-  }
-
-  /** Il fellone cambia tana nella stessa città: costa scudi e un anno di colpi. */
-  spostaTana(posto: number): ActionResult {
-    return this.faseFelloni() ?? trasloca(this.state, this.state.current, posto);
   }
 
   /** Il padrone vende il fellone al re, che lo fa prendere alla fine dell'anno prossimo. Si sa che qualcuno tratta, non chi. */

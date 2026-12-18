@@ -16,7 +16,7 @@ import { granoUtile, SAZIETA } from '../domain/sazieta';
 import { pesteCitta } from '../domain/borghi';
 import { avvisoPeste, borghiCard, renderBorghi } from './borghi';
 import { favore } from '../domain/personaggi';
-import { felloniCard, renderFelloni, type FelloniUi } from './felloni';
+import { renderFelloni, type FelloniUi } from './felloni';
 import { furtoCard, prigioneCard, renderFurto } from './personaggi';
 import { notizieCampi, renderSemina, seminaCard } from './semina';
 
@@ -207,7 +207,7 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         ${card('sell', 'Vendere grano', chiuse ? 'porte chiuse per la peste' : sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
         ${seminaCard(g)}${furtoCard(g)}
         ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
-        ${borghiCard(g)}${felloniCard(g)}
+        ${borghiCard(g)}
       </div>${ext}`;
   }
   if (t.mode === 'borghi') return renderBorghi(g, t.advisor);

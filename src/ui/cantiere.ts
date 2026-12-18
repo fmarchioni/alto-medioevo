@@ -273,7 +273,7 @@ const fineAnnoArt = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true
 </svg>`;
 
 /** extra: altre carte grandi dopo le costruzioni (Guerra, Fra signori, Dinastia...); in fondo, sempre, la carta "Fine anno" */
-export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
+export function renderCantiere(g: Game, ui: CantiereUi, extra = '', fondo = ''): string {
   const p = g.player, sc = g.state.scalars;
   const ka = wealthIndex(p);
   const goal = nextGoal(p, victoryRule(g.state.options));
@@ -302,7 +302,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = ''): string {
       <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
       ${titoloInAttesa(p, ka)}
     </div>
-    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p, g.cerchieOpera())}${cards}${extra}${uominiCard(g)}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
+    <div class="build-cards">${lazzarettoCard(g)}${operaCard(p, g.cerchieOpera())}${cards}${extra}${uominiCard(g)}${fondo}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
     <p>Tesoro: <b>${n(p.scudi)}</b> scudi · credito degli usurai fino a <b>${n(-p.credito)}</b></p>
     ${cittaLine(g)}${usury}${g.state.options.pignoramenti ? foreclosureWarning(p, sc) : ''}
     <div class="btns"><button data-act="karta">Karta: guarda lo reame</button></div>`;

@@ -39,8 +39,7 @@ export const FELLONI = {
   monete: 1,
   /** la parte del danno che resta anche a chi clicca tutti i bersagli nella città */
   resta: 0.2,
-  /** anni di riposo del fellone dopo un colpo, e di pace della città colpita */
-  riposo: 3,
+  /** anni di pace della città colpita */
   protezione: 2,
   /** il popolo ascolta Arringo solo se l'umore è sotto questo */
   scontento: 50,
@@ -52,9 +51,7 @@ export const FELLONI = {
    * volte, nella città giusta, il padrone lo viene a sapere
    */
   bargello: { anni: 3, costo: 0.067, minimo: 20, voce: 0.5 },
-  /** cambiare tana: una quota della taglia, e mai sotto `minimo` scudi */
-  trasloco: { costo: 0.067, minimo: 20 },
-  /** l'accusa sbagliata costa questa quota della taglia (come Bargello e trasloco, abbassata quando la taglia è salita di metà: gli scudi sono quelli di prima) */
+  /** l'accusa sbagliata costa questa quota della taglia (come il Bargello, abbassata quando la taglia è salita di metà: gli scudi sono quelli di prima) */
   spese: 0.167,
   /** la vendita al re: dal colpo numero `colpi`, per questa quota della taglia */
   vendita: { colpi: 2, quota: 0.5 },
@@ -76,10 +73,10 @@ export interface Fellone {
   /** i colpi per questo padrone: pubblici. `citta`: il feudo colpito */
   colpi: { q: number; citta: number; danno: number }[];
   taglia: number;
-  /** può ricevere ordini da quest'anno */
-  riposo: number;
-  /** il signore da colpire, deciso quest'anno */
+  /** il signore da colpire: vale finché non tocca a lui, o il padrone non cambia idea. Intanto il fellone resta nella tana */
   ordine?: number;
+  /** a fine anno il sorteggio del colpo è andato a un altro: aspetta ancora l'occasione */
+  rimandato?: true;
   /** anno in cui il padrone lo ha venduto al re, che lo fa prendere alla fine dell'anno dopo */
   vendita?: number;
   /** anno in cui evade di prigione */
@@ -97,6 +94,7 @@ export interface Taccuino { missione?: number; spedizione?: number; pagine: Part
 /** Le notizie private per un signore, lette all'inizio del suo turno. */
 export type Avviso =
   | { k: 'arrivo'; id: FelloneId }
+  /** la città non ha più un signore da colpire */
   | { k: 'rinuncia'; id: FelloneId; citta: number }
   | { k: 'domande'; id: FelloneId }
   | { k: 'preso'; id: FelloneId; da: number }
@@ -156,7 +154,7 @@ export function creaFelloni(st: GameState): FelloniState {
   for (const v of [...st.rngState, st.players.length, 0xfe110]) h = Math.imul(h ^ v, 16777619) >>> 0;
   const f: FelloniState = {
     rng: h, luoghi: [], attesi: [], protetti: {}, taccuini: {}, avvisi: {}, nuovi: [],
-    felloni: Object.fromEntries(FELLONI_ID.map(id => [id, { colpi: [], taglia: 0, riposo: 0 }])) as unknown as Record<FelloneId, Fellone>,
+    felloni: Object.fromEntries(FELLONI_ID.map(id => [id, { colpi: [], taglia: 0 }])) as unknown as Record<FelloneId, Fellone>,
   };
   f.luoghi = [...new Set(vivi(st).map(i => st.players[i].feudo))];
   const altre = FEUDI.map((_, i) => i).filter(i => !f.luoghi.includes(i));
@@ -186,7 +184,6 @@ const paginaDi = (t: Taccuino, id: FelloneId): Pagina => (t.pagine[id] ??= { ris
 const avvisa = (f: FelloniState, i: number, a: Avviso) => void (f.avvisi[i] ??= []).push(a);
 
 export const costoBargello = (x: Fellone) => Math.max(FELLONI.bargello.minimo, Math.floor(x.taglia * FELLONI.bargello.costo));
-export const costoTrasloco = (x: Fellone) => Math.max(FELLONI.trasloco.minimo, Math.floor(x.taglia * FELLONI.trasloco.costo));
 export const speseLegali = (x: Fellone) => Math.floor(x.taglia * FELLONI.spese);
 
 export type Esclusione = 'colpita' | 'casa' | 'bargello' | 'gendarmi';
@@ -196,7 +193,7 @@ export function cittaEsclusa(st: GameState, i: number, id: FelloneId, citta: num
   // nessuno colpisce casa propria
   if (x.colpi.some(c => c.citta === citta)) return 'colpita';
   if (st.players[i].feudo === citta && x.padrone !== i && !f.nuovi.includes(i)) return 'casa';
-  // trovata la città, tutte le altre sono escluse: la tana non cambia mai città
+  // trovata la città, tutte le altre sono escluse: la tana non cambia mai
   return f.taccuini[i]?.pagine[id]?.risposte.some(r => (r.coppia ? r.coppia.every(l => l.citta !== citta) : r.citta === citta)) ? 'bargello' : null;
 }
 /** Come cittaEsclusa, per un luogo: conta anche dove i gendarmi non lo hanno trovato. */
@@ -205,7 +202,7 @@ export const escluso = (st: GameState, i: number, id: FelloneId, l: Luogo): Escl
 
 /**
  * I luoghi ancora possibili, col ragionamento completo: le città non escluse, e se il Bargello ha parlato solo i luoghi che ha nominato
- * ogni volta. Se i gendarmi li hanno già provati tutti il fellone ha cambiato tana: resta la città.
+ * ogni volta. Nelle partite cominciate quando la tana si poteva spostare può non restarne nessuno: allora vale tutta la città.
  */
 export function sospetti(st: GameState, i: number, id: FelloneId): Luogo[] {
   const f = st.felloni!, coppie = (f.taccuini[i]?.pagine[id]?.risposte ?? []).flatMap(r => (r.coppia ? [r.coppia] : []));
@@ -223,8 +220,7 @@ const mioDi = (st: GameState, i: number): Fellone | undefined => { const id = fe
 export function bloccoOrdine(st: GameState, i: number): string | null {
   const x = mioDi(st, i);
   if (!x) return 'non avete nessun fellone';
-  if (x.vendita !== undefined) return 'lo avete venduto al re';
-  return st.q < x.riposo ? `si tiene nascosto fino al ${900 + x.riposo}` : null;
+  return x.vendita !== undefined ? 'lo avete venduto al re' : null;
 }
 
 /** Perché il fellone del signore `i` non può colpire il signore `v` (null: può). */
@@ -238,27 +234,14 @@ export function bloccoVittima(st: GameState, i: number, v: number): string | nul
   return null;
 }
 
+const senzaOrdine = (x: Fellone) => { delete x.ordine; delete x.rimandato; };
+
 export function ordina(st: GameState, i: number, v: number | null): ActionResult {
   const b = bloccoOrdine(st, i) ?? (v === null ? null : bloccoVittima(st, i, v));
   if (b) return no(b);
   const x = mioDi(st, i)!;
-  if (v === null) delete x.ordine;
-  else x.ordine = v;
-  return { ok: true };
-}
-
-export function trasloca(st: GameState, i: number, posto: number): ActionResult {
-  const x = mioDi(st, i), p = st.players[i];
-  if (!x) return no('non avete nessun fellone');
-  if (x.vendita !== undefined) return no('lo avete venduto al re');
-  if (!posti(st).includes(posto) || posto === x.tana!.posto) return no('è già lì');
-  const costo = costoTrasloco(x);
-  if (p.scudi < costo) return no(`servono ${costo} scudi`);
-  p.scudi -= costo;
-  x.tana = { ...x.tana!, posto };
-  // un anno di colpi è perduto
-  x.riposo = Math.max(x.riposo, st.q) + 1;
-  delete x.ordine;
+  if (v !== x.ordine) senzaOrdine(x);
+  if (v !== null) x.ordine = v;
   return { ok: true };
 }
 
@@ -274,7 +257,7 @@ export function vendi(st: GameState, i: number): ActionResult {
   if (b) return no(b);
   const x = mioDi(st, i)!;
   x.vendita = st.q;
-  delete x.ordine;
+  senzaOrdine(x);
   return { ok: true };
 }
 
@@ -401,7 +384,7 @@ const bianche = (f: FelloniState, id: FelloneId) => { for (const t of Object.val
 
 function inPrigione(st: GameState, id: FelloneId): void {
   const f = st.felloni!;
-  f.felloni[id] = { colpi: [], taglia: 0, riposo: 0, evade: st.q + FELLONI.pena };
+  f.felloni[id] = { colpi: [], taglia: 0, evade: st.q + FELLONI.pena };
   f.attesi = f.attesi.filter(a => a.id !== id);
   bianche(f, id);
 }
@@ -411,10 +394,17 @@ function arriva(st: GameState, id: FelloneId, i: number, q: number): void {
   const f = st.felloni!, vuote = f.luoghi.filter(c => !st.players.some(p => p.caduto === undefined && p.feudo === c));
   // ogni città ha la stessa probabilità di ospitare la tana, anche quelle senza signore
   const citta = vuote.length && sorte(f) < vuote.length / f.luoghi.length ? aCaso(f, vuote) : st.players[i].feudo;
-  f.felloni[id] = { padrone: i, tana: { citta, posto: aCaso(f, posti(st)) }, colpi: [], taglia: FELLONI.taglia, riposo: q };
+  f.felloni[id] = { padrone: i, tana: { citta, posto: aCaso(f, posti(st)) }, colpi: [], taglia: FELLONI.taglia };
   bianche(f, id);
   f.arrivo = q;
   avvisa(f, i, { k: 'arrivo', id });
+}
+
+/** Il sorteggio del colpo dell'anno: chi ne ha fatti meno pesa 1, con un colpo in più 1/2, con due 1/3… */
+function chiColpisce(f: FelloniState, ids: readonly FelloneId[]): FelloneId {
+  const fatti = ids.map(id => f.felloni[id].colpi.length), min = Math.min(...fatti), pesi = fatti.map(k => 1 / (1 + k - min));
+  let r = sorte(f) * pesi.reduce((a, b) => a + b, 0);
+  return ids.find((_, k) => (r -= pesi[k]) < 0) ?? ids[ids.length - 1];
 }
 
 /**
@@ -435,7 +425,7 @@ export function annoFelloni(st: GameState): { player: number; fact: NotiziaFello
     const x = f.felloni[id];
     if (x.padrone !== undefined && st.players[x.padrone].caduto !== undefined) {
       // il padrone è uscito dalla partita: il fellone resta senza casa
-      f.felloni[id] = { colpi: [], taglia: 0, riposo: 0 };
+      f.felloni[id] = { colpi: [], taglia: 0 };
       f.attesi = f.attesi.filter(a => a.id !== id);
       bianche(f, id);
     } else if (x.vendita !== undefined && x.vendita < st.q) {
@@ -447,20 +437,24 @@ export function annoFelloni(st: GameState): { player: number; fact: NotiziaFello
     }
   }
   f.attesi = f.attesi.filter(a => st.players[a.vittima].caduto === undefined);
-  // gli ordini: in ogni città colpisce uno solo, a sorte; gli altri tornano a casa e possono ripartire subito
+  // gli ordini: in tutto il reame un colpo solo, più facilmente di chi ne ha fatti meno. Parte solo lui, la notte del colpo: gli altri non
+  // lasciano la tana (se no i gendarmi non ce li troverebbero), e l'ordine vale anche per l'anno dopo
   const ordini = FELLONI_ID.filter(id => f.felloni[id].ordine !== undefined);
-  for (const v of new Set(ordini.map(id => f.felloni[id].ordine!))) {
-    const tutti = ordini.filter(id => f.felloni[id].ordine === v), chi = st.players[v].caduto === undefined ? aCaso(f, tutti) : undefined;
-    for (const id of tutti) {
-      const x = f.felloni[id];
-      delete x.ordine;
-      if (id !== chi) avvisa(f, x.padrone!, { k: 'rinuncia', id, citta: st.players[v].feudo });
-      else {
-        f.attesi.push({ id, vittima: v });
-        x.riposo = q + FELLONI.riposo;
-        f.protetti[v] = q + FELLONI.protezione;
-      }
-    }
+  for (const id of ordini) {
+    const x = f.felloni[id], v = x.ordine!;
+    if (st.players[v].caduto === undefined) continue;
+    avvisa(f, x.padrone!, { k: 'rinuncia', id, citta: st.players[v].feudo });
+    senzaOrdine(x);
+  }
+  const pronti = ordini.filter(id => f.felloni[id].ordine !== undefined && bloccoVittima(st, f.felloni[id].padrone!, f.felloni[id].ordine!) === null);
+  const chi = pronti.length ? chiColpisce(f, pronti) : undefined;
+  for (const id of ordini) {
+    const x = f.felloni[id];
+    if (x.ordine === undefined) continue;
+    if (id !== chi) { x.rimandato = true; continue; }
+    f.attesi.push({ id, vittima: x.ordine });
+    f.protetti[x.ordine] = q + FELLONI.protezione;
+    senzaOrdine(x);
   }
   const senza = () => inVita.filter(i => felloneDi(st, i) === undefined);
   for (const id of FELLONI_ID) {
