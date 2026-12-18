@@ -20,7 +20,7 @@ import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
 import { bottinoLadri, favore, ha, misureDiFavore, prigioniero, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
-import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, inGioco, NOME_FELLONE, nuovoSignore, ordina, segna, trasloca, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
+import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, trasloca, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
 import type { ExpansionRules, MacinaRule } from './expansion';
 import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
@@ -1313,12 +1313,22 @@ export class Game {
     } else this.chiudiColpo(id, bene ? 0 : 1);
   }
 
+  /** La pace o l'alleanza in vigore fra due signori (solo con un'espansione di guerra). */
+  accordo(i: number, j: number): { alleanza: boolean; dal: number } | null {
+    return this.rules?.accordo?.(this, i, j) ?? null;
+  }
+
   private chiudiColpo(id: FelloneId, fattore: number, clic: { spenti?: number; presi?: number; riusciti?: number; preso?: boolean } = {}): void {
     const st = this.state, d = DISGRAZIA[id], sc = st.scalars;
-    const colpo = colpisci(st, st.current, id, fattore, sc.prezzoBase ?? sc.prezzo), { scudi, servi, grano } = colpo;
+    const colpo = colpisci(st, st.current, id, fattore, sc.prezzoBase ?? sc.prezzo), { scudi, servi, grano } = colpo, da = st.felloni!.felloni[id].padrone;
     if (sc.scorta !== undefined) sc.scorta = Math.min(sc.scorta, this.player.grano);
     this.log(`${NOME_FELLONE[id]} colpisce la città`);
     this.record({ t: 'fellone', id, k: 'colpo', scudi: colpo.valore, taglia: colpo.taglia });
+    const a = da === undefined ? null : this.accordo(da, st.current);
+    if (a && siScopre(st, da!, st.current, a.dal)) {
+      colpo.rotto = { da: da!, alleanza: a.alleanza };
+      this.rules?.rompeAccordo?.(this, da!, st.current);
+    }
     const esito = { colpo, scudi, servi, grano, ...clic };
     st.phase = 'fatto' in d ? { kind: 'fatto', id: d.fatto, fellone: id, awaitingChoice: false, outcome: { id: d.fatto, ...esito } } : { kind: 'evento', eventId: d.evento, fellone: id, awaitingChoice: false, outcome: esito };
     this.sync();
@@ -1360,13 +1370,8 @@ export class Game {
     const { taglia } = this.state.felloni!.felloni[id], r = accusa(this.state, this.state.current, id, l), e = r.esito;
     if (!r.ok || !e) return r;
     this.log(`i suoi gendarmi ${e.preso ? 'prendono' : 'mancano'} ${NOME_FELLONE[id]}`);
-    this.record({ t: 'fellone', id, k: e.preso ? 'preso' : 'mancato', scudi: e.scudi, taglia, ...(e.preso ? { padrone: e.padrone } : {}) });
+    this.record({ t: 'fellone', id, k: e.preso ? 'preso' : 'mancato', scudi: e.scudi, taglia, ...(e.preso ? { padrone: e.padrone, tana: { ...l } } : {}) });
     return r;
-  }
-
-  /** Un segno a mano nel proprio taccuino. */
-  segnaTaccuino(id: FelloneId, l: Luogo): ActionResult {
-    return this.faseFelloni() ?? segna(this.state, this.state.current, id, l);
   }
 
   /** Riforma delle gabelle: domanda gonfiata dall'abitudine e ricarico dei mercanti sfiduciati. */
@@ -1652,7 +1657,7 @@ export class Game {
     // ricorrenza: un imprevisto non militare non torna dallo stesso signore prima di RICORRENZA_ANNI anni
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
     // finché il suo fellone è in giro, la disgrazia non capita per caso (la rivolta sì: è figlia delle gabelle)
-    const daFellone = (e: RandomEvent) => (e.id === ALLUVIONE && inGioco(this.state, 'chiusa')) || (e.id === CIAMBELLANO && inGioco(this.state, 'sgraffigna'));
+    const daFellone = (e: RandomEvent) => (e.id === ALLUVIONE && disgraziaSua(this.state, 'chiusa')) || (e.id === CIAMBELLANO && disgraziaSua(this.state, 'sgraffigna'));
     const pausa = (e: RandomEvent) => daFellone(e) || (ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q));
     let ev = this.state.options.mazzo
       ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), decime: libero ? pesoDecime(p) : 0, senzaPeste: !!this.state.scalars.borghi, extra: this.rules?.deck?.(this), ...(ricorrenza || this.state.felloni ? { inPausa: pausa } : {}) })

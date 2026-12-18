@@ -191,6 +191,8 @@ export const rules: ExpansionRules = {
   },
   onCovo: (g, nome, soldati, finito) => con(g.state, SPADE_ID, () => spade.onCovo?.(g, nome, soldati, finito)),
   furtoScoperto: (g, ladro, vittima) => con(g.state, SPADE_ID, () => spade.furtoScoperto?.(g, ladro, vittima) ?? 0),
+  accordo: (g, i, j) => con(g.state, SPADE_ID, () => spade.accordo?.(g, i, j) ?? null),
+  rompeAccordo: (g, mandante, vittima) => con(g.state, SPADE_ID, () => spade.rompeAccordo?.(g, mandante, vittima)),
   arruolati: g => con(g.state, SPADE_ID, () => spade.arruolati?.(g) ?? 0),
   perdeSoldati: (g, n) => con(g.state, SPADE_ID, () => spade.perdeSoldati?.(g, n)),
   factionDefense: g => con(g.state, SPADE_ID, () => spade.factionDefense?.(g) ?? { soldati: 0, mura: 1 }),

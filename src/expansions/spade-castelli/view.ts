@@ -402,6 +402,7 @@ function dispatchItem(d: Dispatch, st: GameState): ScrollItem {
       ? { title: 'Nessuna risposta', from: "dall'ambasceria", body: `${P} non ha risposto alla vostra proposta d'alleanza, che decade.` }
       : { title: 'Alleanza respinta', from: "dall'ambasceria", body: `${P} ha respinto la vostra proposta d'alleanza.` };
   }
+  if (d.k === 'pattoTradito') return { title: d.alleanza ? "L'alleanza è rotta" : 'La pace è rotta', from: "dall'ambasceria", body: `${who(st.players[d.by])} ha scoperto che il fellone lo avete mandato voi: ${d.alleanza ? "l'alleanza è rotta" : 'la pace è rotta'}, e fra voi la guerra è di nuovo possibile.${d.tornano ? ` ${plural(d.tornano, 'soldato in viaggio torna', 'soldati in viaggio tornano')} indietro.` : ''}` };
   if (d.k === 'allianceEnd') return { title: "L'alleanza è rotta", from: "dall'ambasceria", body: `${who(st.players[d.by])} ha rotto la vostra alleanza: si torna come prima, e fra voi la guerra è di nuovo possibile.${d.tornano ? ` ${plural(d.tornano, 'soldato in viaggio torna', 'soldati in viaggio tornano')} indietro.` : ''}` };
   if (d.k === 'aidAnswer') {
     const P = who(st.players[d.by]);
@@ -782,7 +783,7 @@ export const view: ExpansionView = {
         case 'brigandsIn': return 'scongiuro';
         case 'peaceAnswer': case 'treatyAnswer': case 'allianceAnswer': return d.ok ? 'festa' : null;
         case 'aidAnswer': return d.ok ? 'festa' : null;
-        case 'allianceEnd': return 'scongiuro';
+        case 'allianceEnd': case 'pattoTradito': return 'scongiuro';
         case 'protRisposta': return d.esito === 'si' ? 'festa' : null;
         case 'protCarta': return 'festa';
         case 'protFine': return d.motivo === 'scaduta' || d.motivo === 'vocazione' ? null : 'scongiuro';
@@ -1362,6 +1363,7 @@ export const view: ExpansionView = {
       case 'alliance': return `Strinse alleanza con ${P(d.other)}.`;
       case 'allianceRefused': return `Propose l'alleanza a ${P(d.target)}, che la respinse.`;
       case 'allianceEnd': return d.mercante ? `L'alleanza con ${P(d.other)} si sciolse: i mercanti non stringono alleanze.` : d.broke ? `Ruppe l'alleanza con ${P(d.other)}.` : `${P(d.other)} ruppe l'alleanza con lui.`;
+      case 'pattoRotto': return `${d.alleanza ? "L'alleanza" : 'La pace'} con ${P(d.other)} si ruppe all'improvviso, fra accuse e sospetti.`;
       case 'aidSent': return d.scudi ? `Mandò ${n(d.scudi)} scudi al suo alleato ${P(d.other)} per la difesa.` : `Mandò soldati in difesa del suo alleato ${P(d.other)}.`;
       case 'aidGot': return d.scudi ? `Ricevette ${n(d.scudi)} scudi dal suo alleato ${P(d.other)}.` : `Il suo alleato ${P(d.other)} gli mandò soldati in difesa.`;
       case 'treaty': return d.gave

@@ -1111,7 +1111,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'felloneArma':
         ui.trade = { ...ui.trade, felloni: { id: paginaAperta(g!, ui.trade.felloni), gendarmi: !ui.trade.felloni?.gendarmi }, advisor: '' };
         return render();
-      case 'felloneOrdine': case 'felloneTana': case 'felloneVendi': case 'felloneSegno': case 'felloneBargello': case 'felloneGendarmi': {
+      case 'felloneOrdine': case 'felloneTana': case 'felloneVendi': case 'felloneBargello': case 'felloneGendarmi': {
         const d = btn.dataset, id = paginaAperta(g!, ui.trade.felloni), luogo = { citta: Number(d.citta), posto: Number(d.posto) };
         let detto = '';
         if (a === 'felloneGendarmi' && id) {
@@ -1120,9 +1120,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           else if (!r.ok) detto = r.reason;
         } else if (a === 'felloneBargello' && id) {
           const r = g!.mandaBargello(id, luogo.citta);
-          detto = r.risposta ? rispostaTesto(id, r.risposta) : r.ok ? '' : r.reason;
+          detto = r.risposta ? rispostaTesto(r.risposta) : r.ok ? '' : r.reason;
         } else {
-          const r = a === 'felloneOrdine' ? g!.mandaFellone(d.v === '' ? null : Number(d.v)) : a === 'felloneTana' ? g!.spostaTana(luogo.posto) : a === 'felloneVendi' ? g!.vendiFellone() : id ? g!.segnaTaccuino(id, luogo) : { ok: true as const };
+          const r = a === 'felloneOrdine' ? g!.mandaFellone(d.v === '' ? null : Number(d.v)) : a === 'felloneTana' ? g!.spostaTana(luogo.posto) : a === 'felloneVendi' ? g!.vendiFellone() : { ok: true as const };
           if (!r.ok) detto = r.reason;
         }
         ui.trade = { ...ui.trade, felloni: { id }, advisor: detto };
@@ -1689,7 +1689,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       // il ciambellano preso nella città: il denaro è tornato, resta da decidere di lui
       const preso = ph.preso && ph.awaitingChoice ? { sound: 'PRESO!', text: "Le guardie lo hanno preso prima delle mura e il denaro è tornato al tesoro. Ora decidete di lui: è un ladro, ma è il più bravo nei conti che abbiate mai avuto." } : undefined;
       body = ph.awaitingChoice ? `${fattoScene(ph.id, ph.da, preso)}${cards}`
-        : inComic(fattoScene(ph.id, ph.da, ph.fellone === 'sabotto' ? VOCE_SABOTTO : undefined, arte), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', ph.outcome!.colpo ? colpoCaption(ph.outcome!.colpo, ph.outcome!) : fattoCaption(ph.outcome!, p));
+        : inComic(fattoScene(ph.id, ph.da, ph.fellone === 'sabotto' ? VOCE_SABOTTO : undefined, arte), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', ph.outcome!.colpo ? colpoCaption(ph.outcome!.colpo, ph.outcome!, i => g.state.players[i].name) : fattoCaption(ph.outcome!, p));
       break;
     }
     case 'commercio': {
@@ -1756,7 +1756,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         body = docked(renderEventComic(ev.id, ev.title, t, undefined, ph.fellone && ARTE_COLPO[ph.fellone]), moderna ? '' : '<p class="big">Senza la città non lo si può fermare.</p>',
           moderna ? '' : '<div class="btns"><button data-act="lasciaAbilita" class="ghost">Prosegui</button></div>');
       } else if (out?.colpo) {
-        body = docked(renderEventComic(ev.id, ev.title, { ...comic.event!, sound: 'AHIMÈ!', caption: colpoCaption(out.colpo, out) }, undefined, ARTE_COLPO[out.colpo.fellone]), effectBadges(out), proceed);
+        body = docked(renderEventComic(ev.id, ev.title, { ...comic.event!, sound: 'AHIMÈ!', caption: colpoCaption(out.colpo, out, i => g.state.players[i].name) }, undefined, ARTE_COLPO[out.colpo.fellone]), effectBadges(out), proceed);
       } else if (out?.riusciti !== undefined && abilitaDi(ev.id)) {
         // l'esito: quanti bersagli si sono presi, e quanta parte del danno resta
         const k = abilitaDi(ev.id)!, { n } = ABILITA[k], r = out.riusciti, resta = Math.round(dannoAbilita(k, r) * 100);

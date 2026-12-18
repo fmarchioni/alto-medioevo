@@ -3,7 +3,7 @@
  * delle cronache. Solo presentazione. La pagina si apre solo a mano: fuori di lì non si vede niente di segreto.
  */
 import {
-  avvistato, bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, costoTrasloco, escluso, FELLONI, FELLONI_ID, felloneDi,
+  avvistato, bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, costoTrasloco, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi,
   luoghiDi, NOME_FELLONE, nomeLuogo, posti, speseLegali, type Avviso, type EsitoAccusa, type EsitoColpo, type Esclusione, type FelloneId, type Luogo, type NotiziaFellone, type Risposta,
 } from '../domain/felloni';
 import { FEUDI } from '../domain/rank';
@@ -45,17 +45,18 @@ export const ARTE_COLPO: Record<FelloneId, string> = {
 export const vistoDa = (id: FelloneId) => `C'è chi giura di aver visto <b>${NOME_FELLONE[id]}</b> ${TESTI[id].visto}…`;
 
 /** La didascalia dell'esito: i danni, quanto si è salvato nella città, e la taglia. */
-export function colpoCaption(c: EsitoColpo, clic: { spenti?: number; presi?: number; riusciti?: number; preso?: boolean }): string {
+export function colpoCaption(c: EsitoColpo, clic: { spenti?: number; presi?: number; riusciti?: number; preso?: boolean }, nome: (i: number) => string = () => 'un signore'): string {
+  const rotto = c.rotto ? ` <b>E avete scoperto chi lo mandava: ${esc(nome(c.rotto.da))}. ${c.rotto.alleanza ? "L'alleanza" : 'La pace'} è rotta.</b>` : '';
   const perdite = [c.scudi ? `${n(c.scudi)} scudi` : '', c.grano ? `${n(c.grano)} misure di grano` : '', c.servi ? `${n(c.servi)} villici` : ''].filter(Boolean);
   const danni = perdite.length > 1 ? `${perdite.slice(0, -1).join(', ')} e ${perdite[perdite.length - 1]}` : perdite[0] ?? 'solo lo spavento';
   if (c.fellone === 'baldaccio') {
-    return `${bustoFellone(c.fellone)}${c.scudi ? `Con la gabella al <b>${c.gabella}%</b>, i mercanti hanno preso le sue monete senza guardarle troppo. Dalla rendita dei mercati mancano <b>${n(c.scudi)} scudi</b>, e sono finiti in tasca a qualcuno.` : 'Con una gabella così bassa i mercanti hanno guardato bene ogni moneta: non manca niente.'} ${vistoDa(c.fellone)} La sua taglia è ora di <b>${n(c.taglia)} scudi</b>.`;
+    return `${bustoFellone(c.fellone)}${c.scudi ? `Con la gabella al <b>${c.gabella}%</b>, i mercanti hanno preso le sue monete senza guardarle troppo. Dalla rendita dei mercati mancano <b>${n(c.scudi)} scudi</b>, e sono finiti in tasca a qualcuno.` : 'Con una gabella così bassa i mercanti hanno guardato bene ogni moneta: non manca niente.'} ${vistoDa(c.fellone)} La sua taglia è ora di <b>${n(c.taglia)} scudi</b>.${rotto}`;
   }
   const k = clic.spenti ?? clic.presi ?? clic.riusciti, salvo = clic.preso || (k ?? 0) > 0;
   return `${bustoFellone(c.fellone)}${salvo ? 'Per fortuna la vostra gente è accorsa in tempo. ' : ''}${({
     tizzone: 'Ricostruire costa', chiusa: "L'acqua si è portata via", sgraffigna: clic.preso ? 'Il ciambellano è preso, ma mancano' : 'Il ciambellano è fuggito con',
     sabotto: 'Rifare la ruota del mulino costa', arringo: 'La rivolta costa',
-  } satisfies Record<Exclude<FelloneId, 'baldaccio'>, string>)[c.fellone]} <b>${danni}</b>. ${vistoDa(c.fellone)} La sua taglia è ora di <b>${n(c.taglia)} scudi</b>.`;
+  } satisfies Record<Exclude<FelloneId, 'baldaccio'>, string>)[c.fellone]} <b>${danni}</b>. ${vistoDa(c.fellone)} La sua taglia è ora di <b>${n(c.taglia)} scudi</b>.${rotto}`;
 }
 
 /** Al mulino non c'è niente da cliccare: il testo della vignetta. */
@@ -71,7 +72,7 @@ export function felloneNotizia(f: NotiziaFellone, citta: string, padrone: string
       testo: `${{ tizzone: 'Un incendio divampò nella notte', baldaccio: 'Al mercato girarono monete false, e quelle buone presero il volo', chiusa: "Il fiume ruppe l'argine", sgraffigna: 'Il ciambellano tradì il suo signore', sabotto: 'La ruota del mulino si spezzò', arringo: 'Il popolo corse ai granai' }[f.id]}, con un danno di ${n(f.scudi)} scudi; e ci fu chi giurò di aver visto ${chi}. La taglia salì a ${n(f.taglia)} scudi.`,
       art: ARTE_COLPO[f.id],
     };
-    case 'preso': return { titolo: `${chi} in catene`, tono: 'fortuna', art: 'impresa-arresto', testo: `I suoi gendarmi presero ${chi} nella tana, e la taglia di ${n(f.scudi)} scudi fu sua. Si seppe così chi lo mandava: ${padrone}.` };
+    case 'preso': return { titolo: `${chi} in catene`, tono: 'fortuna', art: 'impresa-arresto', testo: `I suoi gendarmi presero ${chi} ${f.tana ? `a ${nomeLuogo(f.tana)}` : 'nella tana'}, e la taglia di ${n(f.scudi)} scudi fu sua. Si seppe così chi lo mandava: ${padrone}.` };
     case 'mancato': return { titolo: `${chi} la fa franca`, tono: 'mistero', testo: `I suoi gendarmi cercarono ${chi} nel posto sbagliato, e dovette pagare ${n(f.scudi)} scudi per il disturbo.` };
     case 'trattativa': return { titolo: 'Voci alla corte del re', tono: 'mistero', testo: `Si mormorò che qualcuno trattasse col re per la testa di ${chi}.` };
     case 'venduto': return { titolo: `Il re ha ${chi}`, tono: 'fortuna', art: 'impresa-arresto', testo: `Gli uomini del re presero ${chi}, venduto dal suo stesso padrone per ${n(f.scudi)} scudi. Il nome del venditore non si seppe mai.` };
@@ -127,12 +128,12 @@ function avvisoTesto(g: Game, a: Avviso): string {
   const chi = `<b>${NOME_FELLONE[a.id]}</b>`;
   switch (a.k) {
     case 'arrivo': return `${chi} bussa alla vostra porta: ${TESTI[a.id].mestiere}, e da oggi lavora per voi. Nessun altro lo sa.`;
-    case 'rinuncia': return `${chi} è tornato a mani vuote da ${FEUDI[a.citta]}: «C'era troppa gente in giro, ho dovuto rinunciare». Può ripartire subito.`;
-    case 'domande': return `Vi dicono che <b>qualcuno fa domande su ${NOME_FELLONE[a.id]}</b>, proprio dalle parti della sua tana.`;
-    case 'preso': return `I gendarmi di ${esc(g.state.players[a.da]?.name ?? '')} hanno preso ${chi}. Ora tutti sanno che lavorava per voi.`;
-    case 'venduto': return `Il re ha ritirato ${chi}, e vi manda <b>${n(a.scudi)} scudi</b>. Nessuno saprà da voi il perché.`;
-    case 'monete': return `${chi} è tornato da ${FEUDI[a.citta]} ${a.scudi > 0 ? `con <b>${n(a.scudi)} scudi</b> buoni, e là hanno le sue monete false. Sono già nel vostro tesoro.` : 'a mani vuote: con una gabella così bassa, i mercanti guardano bene ogni moneta.'}`;
-    case 'perquisito': return `I gendarmi di ${esc(g.state.players[a.da]?.name ?? '')} cercavano ${chi} a ${nomeLuogo(a.luogo)} e non hanno trovato nessuno: vi hanno pagato <b>${n(a.scudi)} scudi</b> per il disturbo.`;
+    case 'rinuncia': return `${chi} rinuncia a ${FEUDI[a.citta]}: «Troppa gente in giro». Può ripartire subito.`;
+    case 'domande': return `<b>Qualcuno fa domande su ${NOME_FELLONE[a.id]}</b>, vicino alla sua tana.`;
+    case 'preso': return `I gendarmi di ${esc(g.state.players[a.da]?.name ?? '')} hanno preso ${chi}. Tutti sanno che era vostro.`;
+    case 'venduto': return `Il re ha preso ${chi}, e vi manda <b>${n(a.scudi)} scudi</b>.`;
+    case 'monete': return `${chi} torna da ${FEUDI[a.citta]} ${a.scudi > 0 ? `con <b>${n(a.scudi)} scudi</b>.` : 'a mani vuote: la gabella è troppo bassa.'}`;
+    case 'perquisito': return `Gendarmi di ${esc(g.state.players[a.da]?.name ?? '')} a ${nomeLuogo(a.luogo)}, in cerca di ${chi}: <b>${n(a.scudi)} scudi</b> per il disturbo.`;
   }
 }
 
@@ -141,7 +142,7 @@ function voci(g: Game): string {
   const righe = (g.state.chronicle ?? []).filter(e => e.fact.t === 'fellone' && e.year >= g.year - 1).map(e => {
     const f = e.fact as NotiziaFellone, p = g.state.players[e.player], citta = FEUDI[p.feudo], chi = NOME_FELLONE[f.id];
     return ({
-      colpo: `<b>${chi}</b> ha colpito ${citta}.`, preso: `I gendarmi di ${esc(p.name)} hanno preso <b>${chi}</b>: lo mandava ${esc(g.state.players[f.padrone ?? -1]?.name ?? 'qualcuno')}.`,
+      colpo: `<b>${chi}</b> ha colpito ${citta}.`, preso: `I gendarmi di ${esc(p.name)} hanno preso <b>${chi}</b>${f.tana ? ` a ${nomeLuogo(f.tana)}` : ''}: lo mandava ${esc(g.state.players[f.padrone ?? -1]?.name ?? 'qualcuno')}.`,
       mancato: `I gendarmi di ${esc(p.name)} hanno mancato <b>${chi}</b>.`, trattativa: `Qualcuno tratta col re per la testa di <b>${chi}</b>.`,
       venduto: `Il re ha preso <b>${chi}</b>: lo ha venduto il suo padrone.`, evaso: `<b>${chi}</b> è evaso, e ha un nuovo padrone.`,
     } satisfies Record<NotiziaFellone['k'], string>)[f.k];
@@ -154,9 +155,10 @@ function ilMio(g: Game): string {
   if (!id) return '';
   const x = st.felloni!.felloni[id], fermo = bloccoOrdine(st, i), vendita = bloccoVendita(st, i), costo = costoTrasloco(x);
   const chi = NOME_FELLONE[id];
+  const patto = (j: number) => { const a = g.accordo(i, j), k = a && rischioAccordo(st, i, j, a.dal); return a ? `<small class="patto">${a.alleanza ? 'alleato' : 'in pace'}: ${k === 1 ? 'si romperà' : `${Math.round(k! * 100)}% di rottura`}</small>` : ''; };
   const bersagli = st.players.map((p, j) => ({ p, j })).filter(y => y.j !== i && y.p.caduto === undefined).map(({ p, j }) => {
     const no = bloccoVittima(st, i, j), scelto = x.ordine === j;
-    return `<button data-act="felloneOrdine" data-v="${scelto ? '' : j}" class="${scelto ? 'primary' : ''}" aria-pressed="${scelto}" ${spento(no)}>${FEUDI[p.feudo]}<small>${no ?? (id === 'baldaccio' ? `${n(p.mercato - 1)} mercat${p.mercato === 2 ? 'o' : 'i'}, gabella al ${p.rateCommerzio}%` : esc(p.name))}</small></button>`;
+    return `<button data-act="felloneOrdine" data-v="${scelto ? '' : j}" class="${scelto ? 'primary' : ''}" aria-pressed="${scelto}" ${spento(no)}>${FEUDI[p.feudo]}<small>${no ?? (id === 'baldaccio' ? `${n(p.mercato - 1)} mercat${p.mercato === 2 ? 'o' : 'i'}, gabella ${p.rateCommerzio}%` : esc(p.name))}</small>${patto(j)}</button>`;
   }).join('');
   return `<section class="fellone-mio">${bustoFellone(id)}<div><h3>Al vostro servizio: ${chi}</h3>
     <p>${maiusc(TESTI[id].mestiere)}. Tana: <b>${nomeLuogo(x.tana!)}</b>${x.tana!.posto ? ` (${FEUDI[x.tana!.citta]})` : ''}. Taglia: <b>${n(x.taglia)} scudi</b>.</p>
@@ -167,32 +169,33 @@ function ilMio(g: Game): string {
   </div></section>`;
 }
 
-const PERCHE: Record<Esclusione, string> = { colpita: 'Colpita da lui: non è casa sua', casa: 'È casa vostra', bargello: 'Il Bargello: non è qui', gendarmi: 'I gendarmi non lo hanno trovato' };
+const PERCHE: Record<Esclusione, string> = { colpita: 'Vittima sua', casa: 'Casa vostra', bargello: 'Non è qui.', gendarmi: 'Non era qui.' };
 
 const coppia = (r: Risposta) => r.coppia!.map(nomeLuogo).join('</b>, o a <b>');
 /** La risposta del Bargello, a voce. */
-export const rispostaTesto = (id: FelloneId, r: Risposta) => (r.coppia
-  ? `Il Bargello è tornato da ${FEUDI[r.citta]}: «${NOME_FELLONE[id]}? Potrebbe essere a <b>${coppia(r)}</b>.»`
-  : `Il Bargello è tornato da ${FEUDI[r.citta]}: «<b>Non è qui</b>. Mai visto né sentito, né in città né nei borghi.»`);
+export const rispostaTesto = (r: Risposta) => (r.coppia
+  ? `Il Bargello, da ${FEUDI[r.citta]}: «Potrebbe essere a <b>${coppia(r)}</b>.»`
+  : `Il Bargello, da ${FEUDI[r.citta]}: «<b>Non è qui.</b>»`);
 
 function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
   const st = g.state, i = st.current, f = st.felloni!, x = f.felloni[id], p = f.taccuini[i]?.pagine[id];
   const noB = bloccoBargello(st, i, id), noG = bloccoGendarmi(st, i, id), armati = gendarmi && !noG;
   const indicati = new Set((p?.risposte ?? []).flatMap(r => (r.coppia ?? []).map(chiave)));
   const cella = (l: Luogo) => {
-    const no = escluso(st, i, id, l), k = chiave(l), segnato = !!p?.segni.includes(k), indicato = indicati.has(k);
-    const testo = no ? '✗' : segnato ? '✗' : indicato ? '?' : '';
-    return `<td><button class="luogo ${no ? 'escluso' : segnato ? 'segnato' : indicato ? 'indicato' : ''}" data-act="${armati ? 'felloneGendarmi' : 'felloneSegno'}" data-citta="${l.citta}" data-posto="${l.posto}" ${no && !(armati && no === 'gendarmi') ? `disabled title="${PERCHE[no]}"` : armati ? 'title="Mandate qui i gendarmi"' : 'title="Un vostro segno: si mette e si toglie"'}><i>${testo}</i>${nomeLuogo(l)}</button></td>`;
+    const no = escluso(st, i, id, l), indicato = indicati.has(chiave(l)), classe = `luogo ${no ? 'escluso' : indicato ? 'indicato' : ''}`;
+    const testo = `<i>${no ? '✗' : indicato ? '?' : ''}</i>${nomeLuogo(l)}`;
+    // coi gendarmi pronti si può riprovare dove non lo hanno trovato: può aver cambiato tana
+    return `<td>${armati && (!no || no === 'gendarmi') ? `<button class="${classe}" data-act="felloneGendarmi" data-citta="${l.citta}" data-posto="${l.posto}" title="Mandate qui i gendarmi">${testo}</button>` : `<span class="${classe}"${no ? ` title="${PERCHE[no]}"` : ''}>${testo}</span>`}</td>`;
   };
   const righe = f.luoghi.map(c => {
     const via = cittaEsclusa(st, i, id, c);
-    return `<tr>${luoghiDi(st, c).map(cella).join('')}<td>${via ? `<small>${PERCHE[via]}</small>` : `<button data-act="felloneBargello" data-citta="${c}" ${spento(noB)}>Cercate qui</button>`}</td></tr>`;
+    return `<tr>${luoghiDi(st, c).map(cella).join('')}<td>${via ? `<small>${PERCHE[via]}</small>` : `<button data-act="felloneBargello" data-citta="${c}" ${spento(noB)}>Cercate</button>`}</td></tr>`;
   }).join('');
-  const detto = (p?.risposte ?? []).filter(r => r.coppia).map(r => `<li>${anno(r.q)}, da ${FEUDI[r.citta]}: potrebbe essere a <b>${coppia(r)}</b>.</li>`).join('');
+  const detto = (p?.risposte ?? []).filter(r => r.coppia).map(r => `<li>${anno(r.q)}, da ${FEUDI[r.citta]}: forse a <b>${coppia(r)}</b>.</li>`).join('');
   return `<div class="fellone-testa">${bustoFellone(id)}<p>${maiusc(TESTI[id].mestiere)}. Ha colpito ${x.colpi.map(c => `${FEUDI[c.citta]} (${anno(c.q)})`).join(', ')}. Taglia: <b>${n(x.taglia)} scudi</b>.${x.vendita !== undefined ? ' <b class="warn">Qualcuno tratta col re per la sua testa.</b>' : ''}</p></div>
     ${detto ? `<ul class="felloni-detto">${detto}</ul>` : ''}
     <table class="ext-table taccuino"><thead><tr><th>Città</th>${posti(st).length > 1 ? '<th colspan="3">I suoi borghi</th>' : ''}<th>Bargello: ${n(costoBargello(x))} scudi</th></tr></thead><tbody>${righe}</tbody></table>
-    ${armati ? `<p class="big warn">Cliccate il luogo da perquisire. Se è lì, la taglia è vostra; se no pagate ${n(speseLegali(x))} scudi.</p>` : `<p class="hint">${noB ? `${maiusc(noB)}. ` : ''}Cliccate un luogo per metterci un vostro segno.</p>`}
+    ${armati ? `<p class="big warn">Cliccate il luogo da perquisire. Se è lì, la taglia è vostra; se no pagate ${n(speseLegali(x))} scudi.</p>` : noB ? `<p class="hint">${maiusc(noB)}.</p>` : ''}
     <div class="btns"><button data-act="felloneArma" ${spento(noG)} class="${armati ? 'ghost' : 'primary'}">${armati ? 'Fermate i gendarmi' : 'Mandate i gendarmi…'}</button></div>`;
 }
 
@@ -207,7 +210,7 @@ export function renderFelloni(g: Game, ui: FelloniUi = {}, detto = ''): string {
     ${detto ? `<p class="felloni-risposta">${detto}</p>` : ''}${ilMio(g)}
     <section><h3>Il taccuino</h3>${id ? `${visti.length > 1 ? `<div class="chips">${visti.map(k => `<button class="chip ${k === id ? 'on' : ''}" data-act="fellonePagina" data-id="${k}" aria-pressed="${k === id}">${NOME_FELLONE[k]}<small>${n(f.felloni[k].taglia)} scudi</small></button>`).join('')}</div>` : `<p class="big">${NOME_FELLONE[id]}</p>`}${pagina(g, id, !!ui.gendarmi)}`
       : '<p>Le pagine sono ancora bianche: di un fellone si comincia a parlare dopo il suo primo colpo.</p>'}</section>
-    ${voci(g)}<div class="btns"><button data-act="tradeBack" class="ghost">Chiudete il taccuino</button></div></div>`;
+    ${voci(g)}<div class="btns"><button data-act="tradeBack" class="ghost">Chiudi</button></div></div>`;
 }
 
 /** Com'è andata la spedizione dei gendarmi. */

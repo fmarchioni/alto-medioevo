@@ -1424,13 +1424,14 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .comic-caption .in-cella { float: left; width: 96px; margin: 0 12px 6px 0; }
 .comic-caption > .busto { float: left; width: 84px; margin: 0 12px 4px 0; }
 .fellone-bersagli, .fellone-altro { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.fellone-bersagli button small { display: block; font-size: 11px; max-width: 190px; white-space: normal; }
+.fellone-bersagli button small { display: block; font-size: 11px; max-width: 260px; white-space: normal; }
+.fellone-bersagli button .patto { color: var(--red); font-weight: bold; }
 .fellone-altro button { font-size: 12px; padding: 6px 8px; }
 .ext-table.taccuino td { padding: 3px; }
-.taccuino .luogo { display: flex; gap: 6px; align-items: center; width: 100%; min-height: 34px; padding: 4px 6px; font-size: 12px; text-align: left; line-height: 1.2; background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+.taccuino .luogo { display: flex; gap: 6px; align-items: center; width: 100%; min-height: 34px; padding: 4px 6px; font-size: 12px; text-align: left; line-height: 1.2; box-sizing: border-box; border-radius: 4px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
 .taccuino .luogo i { flex: none; width: 14px; font-style: normal; font-weight: bold; }
 .taccuino .luogo.escluso { opacity: .55; text-decoration: line-through; }
-.taccuino .luogo.escluso i, .taccuino .luogo.segnato i { color: var(--red); }
+.taccuino .luogo.escluso i { color: var(--red); }
 .taccuino .luogo.indicato { border: 2px solid var(--gold); font-weight: bold; }
 .taccuino td:last-child { width: 120px; white-space: normal; }
 .taccuino td:last-child button { font-size: 12px; padding: 6px 8px; }

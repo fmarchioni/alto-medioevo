@@ -14,7 +14,7 @@
  * sequenza RND del motore non cambia.
  */
 import { PRICE_BAND } from './annate';
-import { inGioco } from './felloni';
+import { disgraziaSua } from './felloni';
 import { pesoProfughi, pesteCitta } from './borghi';
 import { INT } from './economy';
 import { sorteMite } from './mite';
@@ -188,7 +188,7 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   const escluso = (id: FattoId) => id === 'ciambellano' || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'))
     || (sorteMite(st.options, st.q) && FATTI_AVVERSI.includes(id))
     // finché il suo fellone è in giro, la disgrazia non capita per caso
-    || (id === 'incendio' && inGioco(st, 'tizzone')) || (id === 'mulinoGuasto' && inGioco(st, 'sabotto'));
+    || (id === 'incendio' && disgraziaSua(st, 'tizzone')) || (id === 'mulinoGuasto' && disgraziaSua(st, 'sabotto'));
   // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
   const borghi = who === st.current ? st.scalars.borghi : undefined;
   const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(ps[who], borghi, st.q) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));

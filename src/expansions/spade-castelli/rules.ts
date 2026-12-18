@@ -295,6 +295,8 @@ export type Dispatch =
   | { k: 'allianceAnswer'; by: number; ok: boolean; scaduta?: boolean }
   /** l'alleato `by` ha rotto l'alleanza; tornano indietro i soldati in viaggio */
   | { k: 'allianceEnd'; by: number; tornano: number }
+  /** a chi ha mandato un fellone: `by` lo ha scoperto, e la pace o l'alleanza è rotta */
+  | { k: 'pattoTradito'; by: number; alleanza: boolean; tornano: number }
   /** a chi ha chiesto aiuto: mandato (soldati, o scudi da un mercante), negato, o decaduto */
   | { k: 'aidAnswer'; by: number; ok: boolean; n: number; scudi: number; arrive?: number; scaduta?: boolean }
   /** all'alleato: `to` ha chiesto aiuto e gli sono partiti `n` volontari (o `scudi`, da un mercante) */
@@ -1957,6 +1959,14 @@ export function breakAlliance(g: Game): ActionResult & { tornano?: number } {
   return { ok: true, tornano };
 }
 
+/** Un fellone scoperto: pace e alleanza fra `mandante` e `vittima` sono rotte. Le cronache non dicono il perché. */
+function rompeAccordo(g: Game, mandante: number, vittima: number): void {
+  const st = ss(g), alleanza = alleati(st, mandante, vittima), tornano = alleanza ? chiudiAlleanza(g, mandante, vittima) : 0;
+  st.trattati = (st.trattati ?? []).filter(t => !isPair(t.a, t.b, mandante, vittima));
+  send(st, mandante, { k: 'pattoTradito', by: vittima, alleanza, tornano });
+  note(g, vittima, 'pattoRotto', { other: mandante, alleanza: alleanza ? 1 : 0 });
+}
+
 /** Scioglie l'alleanza fra `a` e `b`; i soldati in viaggio per l'alleanza tornano indietro. */
 function chiudiAlleanza(g: Game, a: number, b: number): number {
   const st = ss(g), q = g.state.q;
@@ -3163,6 +3173,14 @@ export const rules: ExpansionRules = {
     // il protetto paga la quota dell'anno al protettore
     pagaProtezione(protCtx(g));
   },
+
+  accordo(g, i, j) {
+    const a = allianceOf(ss(g), i);
+    if (a && alleati(ss(g), i, j)) return { alleanza: true, dal: a.dal };
+    const t = treatyOf(g, i, j);
+    return t ? { alleanza: false, dal: t.dal } : null;
+  },
+  rompeAccordo,
 
   // tutte le battaglie dell'anno si combattono quando tutti hanno giocato; poi le mura nuove sono pronte
   onYearClose(g) {

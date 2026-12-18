@@ -66,6 +66,10 @@ export interface ExpansionRules {
   onCovo?(g: Game, nome: string, soldati: number, finito: boolean): void;
   /** i ladri del signore `ladro` scoperti in un borgo di `vittima` (Gennarone Manolesta): gli uomini che `vittima` mette subito in marcia (0: non può o non vuole) */
   furtoScoperto?(g: Game, ladro: number, vittima: number): number;
+  /** la pace o l'alleanza in vigore fra i signori i e j, e l'anno in cui è nata (null: nessuna) */
+  accordo?(g: Game, i: number, j: number): { alleanza: boolean; dal: number } | null;
+  /** la vittima ha scoperto il fellone mandato da chi era in pace con lei: pace e alleanza fra i due sono rotte */
+  rompeAccordo?(g: Game, mandante: number, vittima: number): void;
   /** servi arruolati quest'anno dal signore di turno: gli uomini per i borghi si mandano prima del reclutamento */
   arruolati?(g: Game): number;
   /** soldati del fortino del signore di turno che muoiono (curando gli appestati) */

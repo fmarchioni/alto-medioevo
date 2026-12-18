@@ -219,7 +219,7 @@ function botFelloni(g: Game, level: BotLevel): void {
       if (altri.length) g.spostaTana(altri[Math.floor(rnd() * altri.length)]);
     }
     if (!bloccoOrdine(st, i) && (level !== 'facile' || rnd() < 0.5)) {
-      const vv = st.players.map((_, j) => j).filter(j => !bloccoVittima(st, i, j)), estranei = vv.filter(j => !g.parenti(i, j)), tra = estranei.length ? estranei : vv;
+      const vv = st.players.map((_, j) => j).filter(j => !bloccoVittima(st, i, j) && (level === 'facile' || !g.accordo(i, j))), estranei = vv.filter(j => !g.parenti(i, j)), tra = estranei.length ? estranei : vv;
       // Baldaccio va dove ci sono più mercati e più gabella (si sanno tutti e due); gli altri dal più ricco
       const preda = (j: number) => (mio === 'baldaccio' ? (st.players[j].mercato - 1) * st.players[j].rateCommerzio ** 2 : wealthIndex(st.players[j]));
       if (tra.length) g.mandaFellone(level === 'difficile' ? tra.reduce((a, b) => (preda(b) > preda(a) ? b : a)) : tra[Math.floor(rnd() * tra.length)]);

@@ -44,19 +44,22 @@ export const FELLONI = {
   protezione: 2,
   /** il popolo ascolta Arringo solo se l'umore è sotto questo */
   scontento: 50,
-  /** la taglia parte da qui, e cresce del danno di ogni colpo */
-  taglia: 100,
+  /** la taglia parte da qui, e a ogni colpo cresce di tante volte il danno */
+  taglia: 150,
+  crescita: 1.5,
   /**
-   * il Bargello: una missione ogni tanti `anni`; costa una quota della taglia, e mai sotto `minimo` scudi. `dubbio`: quante volte nella
-   * città sbagliata risponde lo stesso «potrebbe essere»; `voce`: quante volte, nella città giusta, il padrone lo viene a sapere
+   * il Bargello: una missione ogni tanti `anni`; costa una quota della taglia, e mai sotto `minimo` scudi. `voce`: quante
+   * volte, nella città giusta, il padrone lo viene a sapere
    */
-  bargello: { anni: 3, costo: 0.1, minimo: 20, dubbio: 0.25, voce: 0.5 },
+  bargello: { anni: 3, costo: 0.067, minimo: 20, voce: 0.5 },
   /** cambiare tana: una quota della taglia, e mai sotto `minimo` scudi */
-  trasloco: { costo: 0.1, minimo: 20 },
-  /** l'accusa sbagliata costa questa quota della taglia */
-  spese: 0.25,
+  trasloco: { costo: 0.067, minimo: 20 },
+  /** l'accusa sbagliata costa questa quota della taglia (come Bargello e trasloco, abbassata quando la taglia è salita di metà: gli scudi sono quelli di prima) */
+  spese: 0.167,
   /** la vendita al re: dal colpo numero `colpi`, per questa quota della taglia */
   vendita: { colpi: 2, quota: 0.5 },
+  /** colpire chi è in pace con voi, o vostro alleato: quante volte si scopre al primo colpo, e l'accordo si rompe. Al secondo sempre */
+  scoperto: 0.5,
   /** anni di prigione */
   pena: 5,
 };
@@ -83,13 +86,11 @@ export interface Fellone {
   evade?: number;
 }
 
-export interface Risposta { q: number; citta: number; /** due luoghi di due città: in uno c'è; assente: «non è qui» */ coppia?: [Luogo, Luogo] }
+export interface Risposta { q: number; citta: number; /** due luoghi della città (di due città, nelle partite cominciate prima): in uno c'è; assente: «non è qui» */ coppia?: [Luogo, Luogo] }
 export interface Pagina {
   risposte: Risposta[];
   /** dove i gendarmi non lo hanno trovato */
   mancati: { luogo: Luogo; q: number }[];
-  /** i segni messi a mano dal signore */
-  segni: string[];
 }
 export interface Taccuino { missione?: number; spedizione?: number; pagine: Partial<Record<FelloneId, Pagina>> }
 
@@ -118,6 +119,8 @@ export interface FelloniState {
   arrivo?: number;
   /** il bottino di Baldaccio, che il suo padrone incassa alla fine dell'anno. Segreto */
   bottini?: { padrone: number; id: FelloneId; citta: number; scudi: number }[];
+  /** gli accordi di pace o d'alleanza già traditi una volta: «mandante.vittima» e l'anno in cui l'accordo è nato */
+  sgarri?: Record<string, number>;
   /** signori insediati a partita in corso: di casa loro non sanno ancora niente */
   nuovi: number[];
 }
@@ -129,8 +132,9 @@ export interface NotiziaFellone {
   k: 'colpo' | 'preso' | 'mancato' | 'trattativa' | 'venduto' | 'evaso';
   scudi: number;
   taglia: number;
-  /** preso: chi era il padrone */
+  /** preso: chi era il padrone, e dov'era la tana */
   padrone?: number;
+  tana?: Luogo;
 }
 
 // ---------------------------------------------------------------- sorte e luoghi
@@ -172,12 +176,13 @@ export function nuovoSignore(st: GameState, i: number): void {
 
 // ---------------------------------------------------------------- domande
 
-export const inGioco = (st: GameState, id: FelloneId) => st.felloni?.felloni[id].padrone !== undefined;
+/** La sua disgrazia non capita più per caso: il fellone ha un padrone, o è in prigione. */
+export const disgraziaSua = (st: GameState, id: FelloneId) => { const x = st.felloni?.felloni[id]; return x?.padrone !== undefined || x?.evade !== undefined; };
 /** Avvistato: ha già colpito, e se ne può cercare la tana. */
 export const avvistato = (f: FelloniState, id: FelloneId) => f.felloni[id].padrone !== undefined && f.felloni[id].colpi.length > 0;
 export const felloneDi = (st: GameState, i: number): FelloneId | undefined => FELLONI_ID.find(id => st.felloni?.felloni[id].padrone === i);
 const taccuinoDi = (f: FelloniState, i: number): Taccuino => (f.taccuini[i] ??= { pagine: {} });
-const paginaDi = (t: Taccuino, id: FelloneId): Pagina => (t.pagine[id] ??= { risposte: [], mancati: [], segni: [] });
+const paginaDi = (t: Taccuino, id: FelloneId): Pagina => (t.pagine[id] ??= { risposte: [], mancati: [] });
 const avvisa = (f: FelloniState, i: number, a: Avviso) => void (f.avvisi[i] ??= []).push(a);
 
 export const costoBargello = (x: Fellone) => Math.max(FELLONI.bargello.minimo, Math.floor(x.taglia * FELLONI.bargello.costo));
@@ -191,7 +196,8 @@ export function cittaEsclusa(st: GameState, i: number, id: FelloneId, citta: num
   // nessuno colpisce casa propria
   if (x.colpi.some(c => c.citta === citta)) return 'colpita';
   if (st.players[i].feudo === citta && x.padrone !== i && !f.nuovi.includes(i)) return 'casa';
-  return f.taccuini[i]?.pagine[id]?.risposte.some(r => !r.coppia && r.citta === citta) ? 'bargello' : null;
+  // trovata la città, tutte le altre sono escluse: la tana non cambia mai città
+  return f.taccuini[i]?.pagine[id]?.risposte.some(r => (r.coppia ? r.coppia.every(l => l.citta !== citta) : r.citta === citta)) ? 'bargello' : null;
 }
 /** Come cittaEsclusa, per un luogo: conta anche dove i gendarmi non lo hanno trovato. */
 export const escluso = (st: GameState, i: number, id: FelloneId, l: Luogo): Esclusione | null =>
@@ -199,7 +205,7 @@ export const escluso = (st: GameState, i: number, id: FelloneId, l: Luogo): Escl
 
 /**
  * I luoghi ancora possibili, col ragionamento completo: le città non escluse, e se il Bargello ha parlato solo i luoghi che ha nominato
- * ogni volta. Se i gendarmi li hanno già provati tutti il fellone ha cambiato tana: resta una delle due città.
+ * ogni volta. Se i gendarmi li hanno già provati tutti il fellone ha cambiato tana: resta la città.
  */
 export function sospetti(st: GameState, i: number, id: FelloneId): Luogo[] {
   const f = st.felloni!, coppie = (f.taccuini[i]?.pagine[id]?.risposte ?? []).flatMap(r => (r.coppia ? [r.coppia] : []));
@@ -225,10 +231,10 @@ export function bloccoOrdine(st: GameState, i: number): string | null {
 export function bloccoVittima(st: GameState, i: number, v: number): string | null {
   const id = felloneDi(st, i), f = st.felloni, y = st.players[v];
   if (!id || !f || v === i || !y || y.caduto !== undefined) return 'non si può';
-  if (f.felloni[id].tana!.citta === y.feudo) return 'lì ha la tana';
-  if (st.q < (f.protetti[v] ?? 0)) return `colpita da poco: ben guardata fino al ${900 + f.protetti[v]}`;
-  if (id === 'baldaccio' && y.mercato <= 1) return 'non ha mercati dove spacciare monete';
-  if (id === 'arringo' && y.umore !== undefined && y.umore >= FELLONI.scontento) return 'il popolo è contento, e non lo ascolterebbe';
+  if (f.felloni[id].tana!.citta === y.feudo) return 'la sua tana è lì';
+  if (st.q < (f.protetti[v] ?? 0)) return `ben guardata fino al ${900 + f.protetti[v]}`;
+  if (id === 'baldaccio' && y.mercato <= 1) return 'non ha mercati';
+  if (id === 'arringo' && y.umore !== undefined && y.umore >= FELLONI.scontento) return 'il popolo è contento';
   return null;
 }
 
@@ -288,7 +294,7 @@ export function bloccoBargello(st: GameState, i: number, id: FelloneId): string 
   return st.players[i].scudi < costo ? `servono ${costo} scudi` : null;
 }
 
-/** Il Bargello cerca nella città e nei suoi borghi. Non dice mai «è qui», e non mente mai. */
+/** Il Bargello cerca nella città e nei suoi borghi: «non è qui», o due luoghi della stessa città, e in uno c'è. Non mente mai. */
 export function indaga(st: GameState, i: number, id: FelloneId, citta: number): ActionResult & { risposta?: Risposta } {
   const b = bloccoBargello(st, i, id);
   if (b) return no(b);
@@ -297,10 +303,10 @@ export function indaga(st: GameState, i: number, id: FelloneId, citta: number): 
   st.players[i].scudi -= costoBargello(x);
   t.missione = st.q;
   const giusta = tana.citta === citta, r: Risposta = { q: st.q, citta };
-  if (giusta || sorte(f) < B.dubbio) {
-    // il luogo falso: nella città visitata se è quella sbagliata, altrimenti in un'altra; fra quelli non ancora esclusi, finché ce ne sono
-    const altrove = (giusta ? f.luoghi.filter(c => c !== citta) : [citta]).flatMap(c => luoghiDi(st, c));
-    const buoni = altrove.filter(l => !escluso(st, i, id, l)), falso = aCaso(f, buoni.length ? buoni : altrove);
+  if (giusta) {
+    // il luogo falso è nella stessa città, fra quelli non ancora esclusi finché ce ne sono (senza borghi, in un'altra città)
+    const qui = luoghiDi(st, citta).filter(l => l.posto !== tana.posto), altri = qui.length ? qui : f.luoghi.filter(c => c !== citta).flatMap(c => luoghiDi(st, c));
+    const buoni = altri.filter(l => !escluso(st, i, id, l)), falso = aCaso(f, buoni.length ? buoni : altri);
     r.coppia = sorte(f) < 0.5 ? [{ ...tana }, { ...falso }] : [{ ...falso }, { ...tana }];
   }
   paginaDi(t, id).risposte.push(r);
@@ -342,15 +348,6 @@ export function accusa(st: GameState, i: number, id: FelloneId, l: Luogo): Actio
   return { ok: true, esito: { preso: false, scudi, ...(a >= 0 ? { a } : {}) } };
 }
 
-/** Un segno a mano nel taccuino: si mette e si toglie. */
-export function segna(st: GameState, i: number, id: FelloneId, l: Luogo): ActionResult {
-  const b = bloccoCaccia(st, i, id);
-  if (b) return no(b);
-  const p = paginaDi(taccuinoDi(st.felloni!, i), id), k = chiave(l);
-  p.segni = p.segni.includes(k) ? p.segni.filter(y => y !== k) : [...p.segni, k];
-  return { ok: true };
-}
-
 // ---------------------------------------------------------------- il colpo
 
 /** Il colpo che aspetta il signore `i`, del tipo dei fatti d'inizio turno o degli imprevisti. */
@@ -363,7 +360,7 @@ export const dannoPieno = (p: Player) => Math.floor(Math.max(FELLONI.minimo, p.c
 /** Quello che Baldaccio porta via: più è alta la gabella sui mercati, più i mercanti chiudono un occhio sulle sue monete. */
 export const bottinoMonete = (p: Player, sc: GameState['scalars']) => Math.floor(renditaMercati(p, sc) * (sc.rendita ?? 1) * Math.min(1, (p.rateCommerzio / 100) * FELLONI.monete));
 
-export interface EsitoColpo { fellone: FelloneId; /** Baldaccio: la gabella sui mercati che gli ha aperto la strada */ gabella?: number; scudi: number; servi: number; grano: number; /** il danno in scudi, che si aggiunge alla taglia */ valore: number; taglia: number }
+export interface EsitoColpo { fellone: FelloneId; /** Baldaccio: la gabella sui mercati che gli ha aperto la strada */ gabella?: number; /** la vittima ha scoperto il mandante `da`, e la pace o l'alleanza con lui è rotta */ rotto?: { da: number; alleanza: boolean }; scudi: number; servi: number; grano: number; /** il danno in scudi, che si aggiunge alla taglia */ valore: number; taglia: number }
 
 /**
  * La vittima subisce il colpo. Il danno è una quota della sua rendita, uguale per chi comincia e per chi è avviato; `fattore`: la parte
@@ -385,9 +382,18 @@ export function colpisci(st: GameState, i: number, id: FelloneId, fattore: numbe
     (f.bottini ??= []).push({ padrone: x.padrone, id, citta: p.feudo, scudi });
   }
   x.colpi.push({ q: st.q, citta: p.feudo, danno });
-  x.taglia += danno;
+  x.taglia += Math.floor(danno * FELLONI.crescita);
   return { fellone: id, scudi: -scudi, servi: -servi, grano: -grano, valore: danno, taglia: x.taglia, ...(id === 'baldaccio' ? { gabella: p.rateCommerzio } : {}) };
 }
+
+/** Il colpo contro chi è in pace o alleato dall'anno `dal`: si scopre chi lo ha mandato? Al primo a sorte, al secondo sempre. */
+export function siScopre(st: GameState, mandante: number, vittima: number, dal: number): boolean {
+  const f = st.felloni!, k = `${mandante}.${vittima}`, gia = f.sgarri?.[k] === dal, si = gia || sorte(f) < FELLONI.scoperto;
+  (f.sgarri ??= {})[k] = dal;
+  return si;
+}
+/** Quante volte su uno si scoprirebbe il prossimo colpo. */
+export const rischioAccordo = (st: GameState, mandante: number, vittima: number, dal: number) => (st.felloni?.sgarri?.[`${mandante}.${vittima}`] === dal ? 1 : FELLONI.scoperto);
 
 // ---------------------------------------------------------------- la fine dell'anno
 
