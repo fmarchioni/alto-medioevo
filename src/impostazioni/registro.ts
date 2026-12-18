@@ -17,6 +17,7 @@
 import DISCO from './impostazioni.json';
 import { BORGHI } from '../domain/borghi';
 import { PERSONAGGI } from '../domain/personaggi';
+import { FELLONI } from '../domain/felloni';
 import { SEMINA } from '../domain/semina';
 import { RENDITA } from '../domain/economy';
 import { ABILITA, EVENTS, REGOLABILI as EVENTI } from '../domain/events';
@@ -106,11 +107,18 @@ tabella(gruppo('semina', 'La semina', 'Quanta semente va nei campi, quanto rende
   base: 'misure di semente fisse, qualunque siano gli acri', perAcro: 'misure di semente in più per acro', alPiu: 'al più tante misure di semente per acro (conta solo nei feudi piccolissimi)', presagio: 'quante volte il presagio è giusto (0.6 = 60%)',
   'terra.0': 'resa della terra fresca', 'terra.1': 'resa della terra stanca (seminata un anno di fila)', 'terra.2': 'resa della terra sfinita (due anni o più)',
 });
+tabella(gruppo('felloni', 'I felloni', 'I sabotatori al servizio segreto dei signori, il Bargello e i gendarmi. 0.1 = 10%.'), 'FELLONI', FELLONI, {
+  dal: 'anno in cui arrivano, uno a ogni signore (4 = 904)', citta: 'città da controllare, almeno', danno: 'danno di un colpo, in quote della rendita della vittima', minimo: 'danno minimo, in scudi', resta: 'parte del danno che resta anche prendendo tutti i bersagli',
+  riposo: 'anni di riposo dopo un colpo', protezione: 'anni di pace della città colpita', scontento: 'Arringo: umore del popolo sotto cui lo ascoltano', taglia: 'taglia di partenza, in scudi',
+  'bargello.anni': 'una missione del Bargello ogni tanti anni', 'bargello.costo': 'costo del Bargello, in quote della taglia', 'bargello.minimo': 'costo minimo del Bargello', 'bargello.dubbio': 'quante volte, nella città sbagliata, risponde lo stesso "potrebbe essere"', 'bargello.voce': 'quante volte, nella città giusta, il padrone lo viene a sapere',
+  'trasloco.costo': 'costo per spostare la tana, in quote della taglia', 'trasloco.minimo': 'costo minimo per spostare la tana', spese: 'accusa sbagliata: quota della taglia da pagare', 'vendita.colpi': 'colpi dopo i quali il re lo compra', 'vendita.quota': 'quota della taglia che paga il re', pena: 'anni di prigione',
+});
 tabella(gruppo('personaggi', 'I personaggi', 'Quanto vale ogni personaggio: 0.1 = 10%. I primi nove sono quelli delle città, gli altri si sorteggiano.'), 'PERSONAGGI', PERSONAGGI, {
   'bertoldo.raccolto': 'Bertoldo: raccolto della semina in più', 'ambrogio.vendita': 'Ambrogio: prezzo in più vendendo grano', 'ambrogio.perAcro': 'Ambrogio: misure per acro l\'anno a quel prezzo',
   'macinone.macina': 'Macinone: macina in più', 'zappaterra.riposo': 'Zappaterra: quota di resa che la terra stanca non perde', 'abbondanzio.quota': 'Abbondanzio: quota del grano chiesto dai borghi che manda il papa',
   'malocchia.giusto': 'Malocchia: quante volte il presagio è giusto', 'malocchia.scongiuro': 'Malocchia: ogni quanti anni scaccia un imprevisto',
-  'gennarone.testa': 'Gennarone: misure rubate per abitante del borgo', 'gennarone.perAcro': 'Gennarone: al più tante misure per acro del ladro', 'gennarone.scoperto': 'Gennarone: quante volte è scoperto', 'gennarone.multa': 'Gennarone: la multa, in volte il valore del maltolto',
+  'gennarone.testa': 'Gennarone: misure rubate per abitante del borgo', 'gennarone.perAcro': 'Gennarone: al più tante misure per acro del ladro', 'gennarone.scoperto': 'Gennarone: quante volte lo prendono dove non ha mai rubato', 'gennarone.vicino': 'Gennarone: quante volte se ha già rubato in un borgo vicino', 'gennarone.stesso': 'Gennarone: quante volte se ha già rubato nello stesso borgo',
+  'gennarone.multa': 'Gennarone: la multa per un convoglio, in volte il valore del maltolto', 'gennarone.pena': 'Gennarone: anni di prigione', 'gennarone.evasione': 'Gennarone: quante volte l\'anno evade di prigione', 'gennarone.cauzione': 'Gennarone: scudi della cauzione',
   'centovele.sconto': 'Centovele: sconto comprando grano', 'centovele.perAcro': 'Centovele: misure per acro l\'anno a quel prezzo', 'zampillo.media': 'Zampillo: quanto la carestia si avvicina all\'annata media (0 - 1)',
   'orlando.difesa': 'Orlando: forza in più in difesa', 'lusinga.sconto': 'Lusinga: sconto su consiglieri e sensali',
   'nessuno.arresto': 'Ser Nessuno: rischio d\'arresto nelle imprese temerarie', 'nessuno.complice': 'Ser Nessuno: rischio l\'anno che un complice parli', 'nessuno.doppio': 'Ser Nessuno: rischio che il traditore faccia il doppio gioco', 'nessuno.traffici': 'Ser Nessuno: scudi l\'anno per servo, dai suoi traffici',

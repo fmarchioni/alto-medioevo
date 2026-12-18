@@ -10,7 +10,7 @@ import {
 } from '../domain/fatti';
 import type { Player } from '../domain/types';
 import { honorific } from './advisor';
-import { fattoIllustration } from './citta/assets';
+import { fattoIllustration, illustrationUrl } from './citta/assets';
 import { ground, house, illustrated, person, sky } from './comics';
 import { isPainted } from './speaker';
 import { stemmaBorgo } from './stemmi-borghi';
@@ -97,6 +97,11 @@ const INFO: Record<FattoId, Info> = {
     icon: `<path d="M24 76 V40 L60 18 L96 40 V76z" fill="#b08a5a" stroke="#5a3d26" stroke-width="2"/>${[[40, 56], [58, 48], [76, 60], [50, 68], [70, 40]].map(([x, y]) =>
       `<circle cx="${x}" cy="${y}" r="5" fill="#6b8a4a" opacity=".85"/>`).join('')}`,
   },
+  moneteFalse: {
+    title: 'Monete false al mercato', good: false,
+    text: 'Al mercato girano monete nuove di zecca, lucidissime. Un bambino ne butta una nella fontana: galleggia.',
+    icon: `<path d="M20 40 L60 16 L100 40z" fill="#8b2a1e" stroke="#3e2617" stroke-width="2"/><path d="M26 40 V76 M94 40 V76" stroke="#6b4a2c" stroke-width="4"/><rect x="22" y="56" width="76" height="8" fill="#8a5a2a"/>${[36, 48, 60, 72, 84].map(x => coin(x, 51)).join('')}`,
+  },
   decima: {
     title: 'La decima del vescovo', good: false,
     text: 'Il vescovo reclama per la Chiesa una decima straordinaria sulle rendite dell\'anno.',
@@ -107,11 +112,11 @@ const INFO: Record<FattoId, Info> = {
 
 export const fattoTitle = (id: FattoId) => INFO[id].title;
 
-/** La vignetta del bando: l'araldo in piazza e il cartiglio illustrato; `da`: il borgo da cui vengono i profughi. */
-export function fattoScene(id: FattoId, da?: string, voce?: { sound: string; text: string }): string {
+/** La vignetta del bando: l'araldo in piazza e il cartiglio illustrato; `da`: il borgo da cui vengono i profughi; `arte`: un dipinto al posto del suo (il colpo di un fellone). */
+export function fattoScene(id: FattoId, da?: string, voce?: { sound: string; text: string }, arte?: string): string {
   const i = voce ? { ...INFO[id], text: voce.text } : da ? { ...INFO[id], title: `Profughi da ${da}`, text: `${stemmaBorgo(da)}Profughi da <b>${da}</b>: nel borgo c'è carestia, e le famiglie affamate chiedono di stabilirsi nel vostro feudo.` } : INFO[id];
   // vista moderna: l'illustrazione dipinta al posto dell'araldo col cartiglio
-  const art = isPainted() ? fattoIllustration(id) : undefined;
+  const art = isPainted() ? (arte ? illustrationUrl(arte) : fattoIllustration(id)) : undefined;
   if (art) return illustrated(art, { caption: i.text, sound: voce?.sound ?? (i.good ? 'UDITE! UDITE!' : 'AHIMÈ!'), line: '' }, i.title);
   return `<figure class="comic fatto-${i.good ? 'good' : 'bad'}">
     <figcaption class="comic-caption">${i.text}</figcaption>
@@ -179,6 +184,7 @@ export function fattoCaption(o: FattoOutcome, p: Player): string {
     case 'reliquia': return `Per ${RELIQUIA_YEARS} anni i pellegrini lasceranno offerte (1 scudo ogni 10 servi)${o.umore ? ', e il popolo festeggia' : ''}.`;
     case 'visitaRe': return o.option === 'sontuosa' ? `Banchetti, tornei e cantori: ${n(o.scudi)} scudi spesi, e il prestigio del casato cresce di ${n(o.prestigio ?? 0)}.` : `Il re riparte con la bocca storta, ${h}: per ${SDEGNO_YEARS} anni le rendite caleranno.`;
     case 'mulinoGuasto': return 'Per quest\'anno la gabella della macina renderà la metà.';
+    case 'moneteFalse': return 'Al mercato girano monete false.';
     case 'muffa': return `Si buttano ${n(o.grano)} misure di grano ammuffito (il ${pct(MUFFA)} dei granai).`;
     case 'decima': return `All'incasso delle rendite il vescovo prenderà il ${pct(DECIMA)}.`;
   }
@@ -226,6 +232,7 @@ export function fattoSentence(o: FattoOutcome): string {
     case 'reliquia': return 'Nella pieve si trovarono le spoglie di un santo, e i pellegrini presero a giungere da ogni dove.';
     case 'visitaRe': return o.option === 'sontuosa' ? `Il re visitò il feudo, accolto con feste che costarono ${n(o.scudi)} scudi e diedero gran lustro al casato.` : 'Il re visitò il feudo e ne ripartì offeso per la povera accoglienza.';
     case 'mulinoGuasto': return 'La ruota del mulino si spezzò, e per un anno si macinò a mano.';
+    case 'moneteFalse': return 'Al mercato girarono monete false.';
     case 'muffa': return `L'umidità guastò ${n(o.grano)} misure di grano nei granai.`;
     case 'decima': return 'Il vescovo reclamò una decima straordinaria.';
   }

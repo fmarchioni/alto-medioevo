@@ -16,12 +16,13 @@ import { granoUtile, SAZIETA } from '../domain/sazieta';
 import { pesteCitta } from '../domain/borghi';
 import { avvisoPeste, borghiCard, renderBorghi } from './borghi';
 import { favore } from '../domain/personaggi';
-import { furtoCard, renderFurto } from './personaggi';
+import { felloniCard, renderFelloni, type FelloniUi } from './felloni';
+import { furtoCard, prigioneCard, renderFurto } from './personaggi';
 import { notizieCampi, renderSemina, seminaCard } from './semina';
 
 /** Le pagine della Delibera che non sono una compravendita. */
-export type PaginaDelibera = 'borghi' | 'semina' | 'furto';
-export const isPagina = (m: TradeUi['mode']): m is PaginaDelibera => m === 'borghi' || m === 'semina' || m === 'furto';
+export type PaginaDelibera = 'borghi' | 'semina' | 'furto' | 'felloni';
+export const isPagina = (m: TradeUi['mode']): m is PaginaDelibera => m === 'borghi' || m === 'semina' || m === 'furto' || m === 'felloni';
 
 export interface TradeUi {
   /** giocatore+anno a cui si riferisce lo stato, per azzerarlo al cambio turno */
@@ -36,6 +37,10 @@ export interface TradeUi {
   compra?: { i: number; qty: number };
   /** si è aperta la semina da "Nutrire il popolo": dopo la scelta si prosegue di lì */
   poiNutrire?: boolean;
+  /** la pagina dei felloni (src/ui/felloni.ts) */
+  felloni?: FelloniUi;
+  /** il turno in cui si è aperta la carta chiusa del fellone in arrivo */
+  porta?: string;
 }
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -196,18 +201,19 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         ${cardArt[mode]}<span class="card-title">${title}</span><span class="card-sub">${sub}</span></button>`;
     };
     const ext = renderExtCards(extras?.cards ?? []);
-    return `${extras?.dispatches ?? ''}${notizieCampi(g)}${avvisoPeste(g)}${advisorBox(t.advisor)}
+    return `${extras?.dispatches ?? ''}${notizieCampi(g)}${avvisoPeste(g)}${prigioneCard(g)}${advisorBox(t.advisor)}
       <div class="action-cards trade-menu">
         ${card('buy', 'Comprare grano', `${sc.prezzo} scudi ogni mille`)}
         ${card('sell', 'Vendere grano', chiuse ? 'porte chiuse per la peste' : sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
         ${seminaCard(g)}${furtoCard(g)}
         ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
-        ${borghiCard(g)}
+        ${borghiCard(g)}${felloniCard(g)}
       </div>${ext}`;
   }
   if (t.mode === 'borghi') return renderBorghi(g, t.advisor);
   if (t.mode === 'semina') return renderSemina(g, advisorBox(t.advisor));
   if (t.mode === 'furto') return renderFurto(g);
+  if (t.mode === 'felloni') return renderFelloni(g, t.felloni, t.advisor);
   const mode = t.mode;
   const max = maxQty(mode, p, sc);
   const qty = Math.min(t.qty, max);

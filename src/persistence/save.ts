@@ -22,7 +22,8 @@ export interface SaveSlot {
 
 function readAll(): SaveSlot[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    // Zi' Locusta, prima di Baldaccio (2026-12-18)
+    const raw = localStorage.getItem(KEY)?.replaceAll('"locusta"', '"baldaccio"');
     const slots = raw ? (JSON.parse(raw) as SaveSlot[]) : [];
     // il vecchio salvataggio unico diventa uno slot
     const old = localStorage.getItem(OLD_KEY);

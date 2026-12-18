@@ -204,9 +204,12 @@ const NOMI = [
 
 export const mix = (...xs: number[]) => xs.reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261);
 
+/** Il nome del borgo i della città `feudo`. */
+export const nomeBorgo = (feudo: number, i: number) => NOMI[(feudo * 3 + i) % NOMI.length];
+
 /** I tre borghi di un signore (il nome dipende dal feudo). */
 export function creaBorghi(p: Player, salt: number): Borgo[] {
-  return BORGHI.abitanti.map((_, i) => ({ nome: NOMI[(p.feudo * 3 + i) % NOMI.length], seme: mix(salt, p.feudo, i, 0xb0261), grazie: 0, rifiuti: [] }));
+  return BORGHI.abitanti.map((_, i) => ({ nome: nomeBorgo(p.feudo, i), seme: mix(salt, p.feudo, i, 0xb0261), grazie: 0, rifiuti: [] }));
 }
 
 /** Annata del borgo nell'anno q: a volte quella del feudo (la carestia del reame), altrimenti la sua. */
@@ -339,8 +342,8 @@ export function richiesteBorghi(p: Player, q: number, delFeudo: AnnataKind): Ric
     const annata = annataBorgo(b, q, delFeudo), abitanti = abitantiDi(b, i, q);
     const band = PRICE_BAND[annata], r = new Mulberry32(mix(b.seme, q, 0x9e37)).next();
     const fermo = chiuse || borgoMalato(p, i, q), dopoPeste = daPoco(b.peste, q);
-    // derubato: non ha più niente da vendere, e chiede indietro quel che ha perso
-    const eccedenza = fermo || dopoPeste || b.derubato || b.covo !== undefined ? 0 : Math.round(abitanti * BORGHI.eccedenza[annata]);
+    // derubato: non ha più niente da vendere, e chiede indietro quel che ha perso (se il ladro è stato preso, il grano è tornato)
+    const eccedenza = fermo || dopoPeste || b.derubato?.qty || b.covo !== undefined ? 0 : Math.round(abitanti * BORGHI.eccedenza[annata]);
     const misure = fermo || eccedenza > 0 ? 0 : Math.round(abitanti * (BORGHI.chiesta[annata] + (dopoPeste ? BORGHI.peste.misure : 0)) + (b.derubato?.qty ?? 0));
     return { annata, abitanti, misure, prezzo: Math.round(band.min + r * (band.max - band.min)), dato: 0, ...(eccedenza > 0 ? { eccedenza } : {}) };
   });

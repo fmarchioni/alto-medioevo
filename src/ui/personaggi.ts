@@ -2,7 +2,7 @@
  * I personaggi (src/domain/personaggi.ts): la pagina della scelta, coi due busti animati, il riquadro nella colonna di lato, il
  * furto di Gennarone e le frasi del giornale. Solo presentazione.
  */
-import { NOME_PERSONAGGIO, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, type PersonaggioId } from '../domain/personaggi';
+import { NOME_PERSONAGGIO, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, prigioniero, type PersonaggioId } from '../domain/personaggi';
 import { FEUDI } from '../domain/rank';
 import { SEMINA } from '../domain/semina';
 import type { EsitoFurto, Game } from '../domain/turn';
@@ -56,7 +56,7 @@ const TESTI: Record<PersonaggioId, Testo> = {
   },
   gennarone: {
     wh: [243, 208], mestiere: 'ladro galantuomo', battuta: 'Rubare? Io sposto il grano dove sta meglio.',
-    effetto: () => `Una volta l'anno, se volete, <b>ruba il grano</b> a un borgo di un altro signore. ${pct(C.gennarone.scoperto)} delle volte lo scoprono: è guerra, o una multa di ${C.gennarone.multa === 2 ? 'due' : C.gennarone.multa} volte il maltolto.`,
+    effetto: () => `Una volta l'anno, se volete, <b>ruba il grano</b> a un borgo di un altro signore. Lo prendono ${pct(C.gennarone.scoperto)} delle volte, ${pct(C.gennarone.vicino)} se ha già rubato in un borgo vicino, ${pct(C.gennarone.stesso)} se ha già rubato proprio lì: non se lo dimenticano mai. Preso, il grano torna al borgo e lui si fa ${C.gennarone.pena} anni di prigione. Può uscirne prima se evade, o con ${C.gennarone.cauzione} scudi di cauzione.`,
   },
   centovele: {
     wh: [226, 215], torna: true, mestiere: 'capitano delle navi del grano', battuta: 'Novantanove vele le ho perse in tempesta. Con questa arriviamo comunque primi.',
@@ -122,7 +122,11 @@ export const effettoDi = (g: Game, id: PersonaggioId) => TESTI[id].effetto(g.pla
 /** Il busto: una striscia di 30 fotogrammi, mossa dal CSS. `fermo`: si anima solo quando ci si passa sopra. */
 export function busto(id: PersonaggioId, fermo = false): string {
   const t = TESTI[id];
-  return `<span class="busto${fermo ? ' fermo' : ''}${t.torna ? ' torna' : ''}" role="img" aria-label="${esc(NOME_PERSONAGGIO[id])}" style="aspect-ratio:${t.wh[0]}/${t.wh[1]};background-image:url('${import.meta.env.BASE_URL}sprites/personaggi/${id}.webp')"></span>`;
+  return strisciaBusto(id, NOME_PERSONAGGIO[id], [...t.wh, t.torna], fermo);
+}
+/** La striscia di chiunque abbia un busto in public/sprites/personaggi (anche i felloni). */
+export function strisciaBusto(id: string, nome: string, [w, h, torna]: [number, number, torna?: boolean], fermo = false): string {
+  return `<span class="busto${fermo ? ' fermo' : ''}${torna ? ' torna' : ''}" role="img" aria-label="${esc(nome)}" style="aspect-ratio:${w}/${h};background-image:url('${import.meta.env.BASE_URL}sprites/personaggi/${id}.webp')"></span>`;
 }
 
 /** Il signore umano deve ancora scegliere il personaggio: la pagina viene prima di tutto, anche del fatto del reame (Game.primaDellaDelibera). */
@@ -145,6 +149,10 @@ export function personaggioAside(g: Game): string {
   const id = g.player.personaggio;
   if (!id || deveScegliere(g)) return '';
   let altro = '';
+  if (id === 'gennarone' && prigioniero(g.state, g.player)) {
+    const c = prigioniero(g.state, g.player)!;
+    return `<section class="imprese personaggio-aside"><div class="personaggio-testa">${inCella(busto(id, true))}<b>${NOME_PERSONAGGIO[id]}</b></div><p>È in carcere a <b>${citta(g, c.signore)}</b>, fino al ${uscita(c)}. Potete pagare la cauzione, o sperare che evada prima.</p><button data-act="cauzioneGennarone" ${chiusa(g) || 'class="primary"'}>${paga()}</button></section>`;
+  }
   if (id === 'gennarone') {
     const no = g.bloccoFurto();
     altro = `<button data-act="furtoApri" ${no ? `disabled title="${esc(maiusc(no))}"` : 'class="primary"'}>${g.player.furto === g.state.q ? 'Ha già rubato, quest\'anno' : 'Mandate Gennarone a rubare'}</button>`;
@@ -156,25 +164,60 @@ export function personaggioAside(g: Game): string {
 }
 
 const signore = (g: Game, i: number) => esc(g.state.players[i].name);
+const citta = (g: Game, i: number) => FEUDI[g.state.players[i].feudo] ?? '';
+
+/** Il busto dietro le sbarre (le sbarre le disegna il CSS). */
+export const inCella = (b: string) => `<span class="in-cella">${b}</span>`;
+
+/** L'anno in cui Gennarone ha scontato la pena (gli anni del gioco partono dal 900). */
+const uscita = (c: { q: number }) => 900 + c.q + C.gennarone.pena;
+
+const paga = () => `Pagate la cauzione (${C.gennarone.cauzione} scudi)`;
+/** Gli attributi del pulsante spento, col perché ('' se si può). */
+const chiusa = (g: Game) => { const no = g.bloccoCauzione(); return no ? `disabled title="${esc(maiusc(no))}"` : ''; };
+
+/** Nel menu della Delibera di chi lo tiene in prigione: Gennarone dietro le sbarre, nella città dove ha rubato. */
+export function prigioneCard(g: Game): string {
+  const st = g.state;
+  return st.players.flatMap((x, j) => {
+    const c = j === st.current ? null : prigioniero(st, x);
+    return c?.signore === st.current ? [`<div class="prigione">${inCella(busto('gennarone'))}<p><b>Nelle vostre prigioni: ${NOME_PERSONAGGIO.gennarone}</b>, l'uomo di ${esc(x.name)}. Le guardie lo hanno preso a ${esc(c.borgo)} con il grano in spalla: resta dentro fino al ${uscita(c)}. «Io? Passavo di là.»</p></div>`] : [];
+  }).join('');
+}
 
 /** La carta nel menu della Delibera, quando Gennarone può rubare. */
-export const furtoCard = (g: Game): string => (g.bloccoFurto() ? ''
-  : '<button class="action-card larga" data-act="furtoApri"><span class="card-title">Mandate Gennarone</span><span class="card-sub">a rubare grano: una volta l\'anno, se volete</span></button>');
+export const furtoCard = (g: Game): string => {
+  const c = prigioniero(g.state, g.player);
+  if (c) {
+    return `<button class="action-card larga" data-act="cauzioneGennarone" ${chiusa(g)}><span class="card-title">${paga()}</span><span class="card-sub">Gennarone è in carcere a ${citta(g, c.signore)} fino al ${uscita(c)}${g.bloccoCauzione() ? `: ${g.bloccoCauzione()}` : ', se non evade prima. Con la cauzione torna a rubare l\'anno prossimo'}</span></button>`;
+  }
+  return g.bloccoFurto() ? ''
+    : '<button class="action-card larga" data-act="furtoApri"><span class="card-title">Mandate Gennarone</span><span class="card-sub">a rubare grano: una volta l\'anno, se volete</span></button>';
+};
 
 /** La pagina del furto, nella Delibera. */
 export function renderFurto(g: Game): string {
   const tt = [...g.bersagliLadri()].sort((a, b) => b.qty - a.qty), indietro = '<button data-act="tradeBack" class="ghost">Meglio di no</button>';
-  return `<div class="carta-pagina"><p class="big">${effettoDi(g, 'gennarone')}</p>${tt.length
-    ? `<p>Quale granaio svuota?</p><table class="ext-table"><thead><tr><th>Borgo</th><th>Signore</th><th>Bottino</th><th></th></tr></thead><tbody>${tt.map(x => `<tr><td><b>${x.nome}</b></td><td>${signore(g, x.signore)}</td><td>${n(x.qty)} misure</td><td><button data-act="furto" data-signore="${x.signore}" data-borgo="${x.borgo}">Mandate Gennarone</button></td></tr>`).join('')}</tbody></table><div class="btns">${indietro}</div>`
+  return `<div class="carta-pagina">${tt.length
+    ? `<p class="big">Quale granaio svuota? Se lo prendono, il grano torna al borgo e lui va in prigione per ${C.gennarone.pena} anni.</p><table class="ext-table"><thead><tr><th>Borgo</th><th>Signore</th><th>Bottino</th><th>Rischio</th><th></th></tr></thead><tbody>${tt.map(x => `<tr><td><b>${x.nome}</b></td><td>${signore(g, x.signore)}</td><td>${n(x.qty)} misure</td><td${x.noto ? ` class="warn" title="${x.noto === 'stesso' ? 'Ci è già stato: lo conoscono' : 'Ha già rubato in un borgo vicino: la voce è corsa'}"` : ''}>${pct(x.rischio)}${x.noto === 'stesso' ? ' · lo conoscono' : x.noto ? ' · voce sparsa' : ''}</td><td><button data-act="furto" data-signore="${x.signore}" data-borgo="${x.borgo}">Mandate Gennarone</button></td></tr>`).join('')}</tbody></table><div class="btns">${indietro}</div>`
     : `<p>Non ci sono borghi di altri signori da derubare: Gennarone assalirà un convoglio di passaggio.</p><div class="btns">${indietro}<button data-act="furto" class="primary">Mandate Gennarone</button></div>`}</div>`;
 }
 
 export function furtoNotice(g: Game, e: EsitoFurto): Notice {
   const q = n(e.qty), dove = e.borgo ? `${e.borgo}, il borgo di ${signore(g, e.vittima!)}` : 'un convoglio di passaggio';
   const testo = !e.scoperto ? `In una notte Gennarone ha svuotato ${dove}: ${q} misure sono nei vostri granai, e nessuno sa chi sia stato.`
-    : `Gennarone ha portato ${q} misure da ${dove}. Ma lo hanno riconosciuto, e tutti sanno chi serve. ${e.guerra ? `<b class="warn">${signore(g, e.vittima!)} vi muove guerra: ${n(e.guerra)} soldati sono già in marcia.</b>` : `<b class="warn">Per chiudere la faccenda avete pagato ${n(e.scudi ?? 0)} scudi.</b>`}`;
-  return { title: e.scoperto ? 'Gennarone è stato visto' : 'Una notte senza luna', body: scenaFigure({ art: 'contrabbando', caption: NOME_PERSONAGGIO.gennarone }, testo), html: true, musica: e.scoperto ? 'scongiuro' : 'intrigo' };
+    : e.preso ? `Gennarone aveva già in spalla ${q} misure di ${dove} quando le guardie lo hanno preso: il grano è tornato al borgo, e tutti sanno chi serve. Il giudice di ${citta(g, e.vittima!)} non ha avuto dubbi: <b class="warn">${C.gennarone.pena} anni di prigione per furto!</b> Dall'anno prossimo potrete pagare la cauzione di ${C.gennarone.cauzione} scudi, o sperare che evada prima.${e.guerra ? ` <b class="warn">E ${signore(g, e.vittima!)} vi muove guerra: ${n(e.guerra)} soldati sono già in marcia.</b>` : ''}`
+    : `Gennarone ha portato ${q} misure da ${dove}. Ma lo hanno riconosciuto, e tutti sanno chi serve. <b class="warn">Per chiudere la faccenda avete pagato ${n(e.scudi ?? 0)} scudi.</b>`;
+  const art = !e.scoperto ? 'gennarone-fuga' : e.preso ? 'gennarone-arrestato' : 'contrabbando';
+  return { title: e.preso ? 'Gennarone è in catene' : e.scoperto ? 'Gennarone è stato visto' : 'Una notte senza luna', body: scenaFigure({ art, caption: NOME_PERSONAGGIO.gennarone }, testo), html: true, musica: e.scoperto ? 'scongiuro' : 'intrigo' };
 }
+
+/** Pagata la cauzione. */
+export const cauzioneNotice = (g: Game, j: number): Notice => ({
+  title: 'Gennarone è libero',
+  body: scenaFigure({ art: 'gennarone-fuga', caption: NOME_PERSONAGGIO.gennarone }, `Avete pagato ${C.gennarone.cauzione} scudi, e le prigioni di ${citta(g, j)} si sono aperte. Per un anno lo terranno d'occhio: <b>ruberà di nuovo l'anno prossimo</b>.`),
+  html: true, musica: 'intrigo',
+});
 
 /** Le notizie del personaggio a inizio anno, sopra il menu della Delibera. */
 export function notiziePersonaggio(g: Game): string[] {
@@ -182,6 +225,7 @@ export function notiziePersonaggio(g: Game): string[] {
   if (x?.papa) r.push(`<b>${NOME_PERSONAGGIO.abbondanzio}</b> ha portato ai vostri borghi <b>${n(x.papa)}</b> misure di grano del papa${x.gente ? `: ${n(x.gente)} persone vengono a servirvi` : ''}.`);
   if (x?.traffici) r.push(`<b>${NOME_PERSONAGGIO.nessuno}</b> ha lasciato sul tavolo <b>${n(x.traffici)}</b> scudi. Meglio non chiedere.`);
   if (x?.usura?.length) r.push(`<b>${NOME_PERSONAGGIO.usuraio}</b> ha riscosso <b>${n(x.usura.reduce((a, u) => a + u.scudi, 0))}</b> scudi di usura: ${x.usura.map(u => `${n(u.scudi)} da ${signore(g, u.da)}`).join(', ')}.`);
+  if (typeof x?.evaso === 'number') r.push(`<b>${NOME_PERSONAGGIO.gennarone}</b> è evaso dal carcere di ${citta(g, x.evaso)}: è di nuovo al vostro servizio.`);
   if (x?.scacciato) r.push(`<b>${NOME_PERSONAGGIO.malocchia}</b> ha scacciato un imprevisto: <b>${esc(x.scacciato)}</b>.`);
   return r;
 }
@@ -189,7 +233,15 @@ export function notiziePersonaggio(g: Game): string[] {
 /** Le righe per il giornale; `nome`: il nome di un signore. Il furto non scoperto resta un mistero (''). */
 export function furtoSentence(f: Extract<ChronicleFact, { t: 'furto' }>, nome: (i: number) => string): string {
   if (!f.scoperto) return '';
+  if (f.preso) return `Mandò Gennarone Manolesta a rubare il grano di ${f.borgo}, il borgo di ${nome(f.vittima!)}, ma le guardie lo presero col sacco in spalla e lo chiusero in prigione${f.guerra ? ': fu guerra.' : f.scudi ? `; e dovette pagare ${n(f.scudi)} scudi.` : '.'}`;
   return `Mandò Gennarone Manolesta a rubare ${n(f.qty)} misure di grano ${f.borgo ? `a ${f.borgo}, il borgo di ${nome(f.vittima!)},` : 'a un convoglio,'} ma lo riconobbero${f.guerra ? ': fu guerra.' : `, e dovette pagare ${n(f.scudi ?? 0)} scudi.`}`;
 }
-export const personaggioSentence = (f: Extract<ChronicleFact, { t: 'personaggio' }>) => (f.k === 'scelto'
-  ? `Prese al suo servizio ${NOME_PERSONAGGIO[f.id]}, ${TESTI[f.id].mestiere}.` : `${NOME_PERSONAGGIO[f.id]} gli risparmiò un guaio: ${(f.evento ?? 'un imprevisto').toLowerCase()}.`);
+export const personaggioSentence = (f: Extract<ChronicleFact, { t: 'personaggio' }>, nome: (i: number) => string = () => 'un signore') =>
+  f.k === 'scelto' ? `Prese al suo servizio ${NOME_PERSONAGGIO[f.id]}, ${TESTI[f.id].mestiere}.`
+  : f.k === 'liberato' ? `Pagò ${n(f.scudi ?? 0)} scudi per far uscire Gennarone Manolesta dalle prigioni di ${nome(f.signore ?? 0)}.`
+  : f.k === 'evaso' ? `Gennarone Manolesta evase dalle prigioni di ${nome(f.signore ?? 0)}.`
+  : f.k === 'evasioneFallita' ? `Spese ${n(f.scudi ?? 0)} scudi per liberare Gennarone Manolesta dalle prigioni di ${nome(f.signore ?? 0)}, ma le sbarre tennero.`
+  : `${NOME_PERSONAGGIO[f.id]} gli risparmiò un guaio: ${(f.evento ?? 'un imprevisto').toLowerCase()}.`;
+/** Il titolo della notizia del personaggio nel giornale. */
+export const personaggioTitolo = (f: Extract<ChronicleFact, { t: 'personaggio' }>) =>
+  f.k === 'scelto' ? NOME_PERSONAGGIO[f.id] : f.k === 'liberato' ? 'La cauzione di Gennarone' : f.k === 'evaso' ? 'La fuga di Gennarone' : f.k === 'evasioneFallita' ? 'Gennarone resta in catene' : 'Lo scongiuro di Zia Malocchia';

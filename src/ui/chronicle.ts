@@ -3,8 +3,7 @@
  * i fatti salienti in prima pagina, le notizie del regno e il trafiletto della vita dei feudi.
  * I fatti vengono dalle annotazioni strutturate del motore (GameState.chronicle).
  */
-import { NOME_PERSONAGGIO } from '../domain/personaggi';
-import { furtoSentence, personaggioSentence } from './personaggi';
+import { furtoSentence, personaggioSentence, personaggioTitolo } from './personaggi';
 import { EVENTS } from '../domain/events';
 import { FEUDI, titleName } from '../domain/rank';
 import type { ChronicleEntry, ChronicleFact, GameState, Player } from '../domain/types';
@@ -23,6 +22,7 @@ import { OPERE } from '../domain/ere';
 import { dinastiaSentences } from './dinastia';
 import { attacco, chiuse, luoghi, type Tono } from './cronista';
 import type { FattoOutcome } from '../domain/fatti';
+import { felloneNotizia } from './felloni';
 
 const n = (v: number) => Math.abs(Math.floor(v)).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -167,6 +167,7 @@ const TITOLI_FATTO: Partial<Record<FattoOutcome['id'], (l: string) => string>> =
   cavallette: l => `Cavallette su ${l}`,
   ciambellano: l => `Il ciambellano infedele di ${l}`,
   mulinoGuasto: l => `Si guasta il mulino di ${l}`,
+  moneteFalse: l => `Monete false a ${l}`,
   muffa: l => `Muffa nei granai di ${l}`,
   decima: l => `La decima del vescovo a ${l}`,
 };
@@ -240,12 +241,19 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
       add(2, h.title, impresaSentence(f.id, f.esito, f.amount), f.esito === 'riuscita' ? 'fortuna' : f.esito === 'arresto' ? 'rovina' : f.esito === 'scaduta' ? 'mistero' : 'sciagura', { art: h.art, titolo: l => `${h.title} a ${l}` });
     }
     // i personaggi: chi arriva a corte, gli scongiuri; il furto non scoperto resta un mistero
-    for (const f of py.of('personaggio')) add(2, f.k === 'scelto' ? NOME_PERSONAGGIO[f.id] : 'Lo scongiuro di Zia Malocchia', personaggioSentence(f), f.k === 'scelto' ? 'fortuna' : 'mistero');
+    for (const f of py.of('personaggio')) {
+      const fuori = f.k === 'liberato' || f.k === 'evaso', evasione = fuori || f.k === 'evasioneFallita';
+      add(2, personaggioTitolo(f), personaggioSentence(f, i => (players[i] ? FEUDI[players[i].feudo] ?? esc(players[i].name) : 'un signore')), f.k === 'scelto' || fuori ? 'fortuna' : evasione ? 'sciagura' : 'mistero', evasione ? { art: fuori ? 'gennarone-fuga' : 'gennarone-arrestato' } : undefined);
+    }
     for (const f of py.of('furto')) {
       const testo = furtoSentence(f, i => (players[i] ? esc(players[i].name) : 'un signore'));
-      if (testo) add(2, 'Ladri nella notte', testo, 'sciagura', { art: 'contrabbando' });
+      if (testo) add(2, f.preso ? 'Il ladro in catene' : 'Ladri nella notte', testo, 'sciagura', { art: f.preso ? 'gennarone-arrestato' : 'contrabbando' });
     }
     for (const f of py.of('derubato')) if (f.da === undefined) add(2, `I ladri di ${f.nome}`, `Una notte sparirono ${n(f.qty)} misure di grano dai granai di ${f.nome}: nessuno seppe mai chi avesse mandato i ladri.`, 'mistero', { art: 'contrabbando' });
+    for (const f of py.of('fellone')) {
+      const x = felloneNotizia(f, feudo, esc(players[f.padrone ?? -1]?.name ?? 'qualcuno'));
+      add(2, x.titolo, x.testo, x.tono, x.art ? { art: x.art } : undefined);
+    }
     for (const f of py.of('bancarotta')) add(2, `La rovina di ${feudo}`, `Chiuse l'anno con ${n(-f.scudi)} scudi di debiti: gli usurai lo fecero arrestare, e uscì dalla storia del regno.`, 'rovina');
 
     // le opere delle ere

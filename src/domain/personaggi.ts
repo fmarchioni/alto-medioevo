@@ -38,8 +38,14 @@ export const PERSONAGGI = {
   abbondanzio: { quota: 0.1 },
   /** Beneventum: quante volte il presagio è giusto, e ogni quanti anni scaccia un imprevisto cattivo */
   malocchia: { giusto: 0.8, scongiuro: 5 },
-  /** Neapolis: un furto l'anno. Misure per abitante del borgo, al più per acro del ladro; probabilità d'essere scoperti; multa in volte il maltolto */
-  gennarone: { testa: 1, perAcro: 3, scoperto: 0.05, multa: 2 },
+  /**
+   * Neapolis: un furto l'anno. Misure per abitante del borgo, al più per acro del ladro. Quante volte lo prendono: `scoperto` dove non
+   * ha mai rubato, `vicino` se ha già rubato in un altro borgo della stessa città, `stesso` se ha già rubato lì; non si dimentica
+   * mai. Preso in un borgo, il grano torna indietro e lui finisce nelle prigioni della città per `pena` anni; dall'anno dopo l'arresto
+   * può evadere (`evasione`, una prova l'anno, da sé) o uscire pagando la `cauzione`, in scudi. `multa`, in volte il maltolto: solo per un
+   * convoglio, dove non c'è una prigione
+   */
+  gennarone: { testa: 1.5, perAcro: 4.5, scoperto: 0.1, vicino: 0.2, stesso: 0.4, multa: 2, pena: 5, evasione: 1 / 6, cauzione: 25 },
   /** Barium: il grano si compra a tanto in meno, per al più tante misure per acro l'anno */
   centovele: { sconto: 0.12, perAcro: 20 },
   /** Panormus: in carestia i campi rendono a questa quota della strada fra la carestia e l'annata media */
@@ -115,4 +121,16 @@ export const interessiUsuraio = (rendita: number, usura: number) => Math.floor((
 export const bottinoLadri = (abitanti: number, acri: number) => Math.floor(Math.min(abitanti * PERSONAGGI.gennarone.testa, acri * PERSONAGGI.gennarone.perAcro));
 
 /** Un borgo derubato: chi è stato (assente: non si sa) e quanto. */
-export interface Derubato { qty: number; q: number; da?: number }
+export interface Derubato { qty: number; q: number; da?: number; /** il ladro è stato preso ed è nelle prigioni del signore del borgo */ preso?: true }
+
+/** Gennarone in prigione: nella città del signore `signore`, preso a `borgo` nell'anno `q`. */
+export interface Cella { signore: number; borgo: string; q: number }
+
+/**
+ * Dove Gennarone è in prigione (null: libero). Scontata la pena (`pena` anni dall'arresto) esce da solo; se il signore che lo teneva è
+ * caduto, le prigioni si aprono.
+ */
+export function prigioniero(st: { players: readonly Player[]; q: number }, p: Player): Cella | null {
+  const c = ha(p, 'gennarone') ? p.cella : undefined;
+  return c && st.q < c.q + PERSONAGGI.gennarone.pena && st.players[c.signore] && st.players[c.signore].caduto === undefined ? c : null;
+}

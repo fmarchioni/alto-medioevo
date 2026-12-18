@@ -96,6 +96,8 @@ export function avviaOmbra(g: Game, key: string): Ombra | null {
   try {
     const copia = new Game(structuredClone(st), generatore(st), g.rules);
     copia.state.players[i].bot = 'difficile';
+    // la caccia ai felloni resta fuori dal conto: il consigliere non conosce i segreti
+    delete copia.state.felloni;
     copia.state.players[i].strategia ??= g.player.vocazione === 'mercante' ? 'mercante' : 'macina';
     playBotTurn(copia);
     const facts = (copia.state.chronicle ?? []).slice(base.len0);

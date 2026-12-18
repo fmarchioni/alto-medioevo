@@ -189,46 +189,10 @@ function miniMap(g: Game, opts: { highlight?: number[] } = {}): string {
 }
 
 /**
- * Dipinto dell'esito di una guerra (vista moderna): il feudo saccheggiato se l'assalto riesce; se è
+ * Dipinto dell'esito di una guerra: il feudo saccheggiato se l'assalto riesce; se è
  * respinto, i difensori in festa sulle mura, o le mura che reggono all'assedio.
  */
 export const battleArt = (w: Pick<WarResult, 'win' | 'round'>): string => (w.win ? 'esito-sconfitta' : (w.round ?? 1) > 1 ? 'esito-mura' : 'esito-vittoria');
-
-/** Scena di battaglia per l'esito di una guerra. */
-export function battleScene(w: WarResult, ps: Player[]): string {
-  const BLUE = '#2e5fa3', RED = '#8b2a1e';
-  const soldier = (x: number, y: number, c: string, extra = '') => person(x, y, c, helmet + spear + extra);
-  /** soldato caduto, steso a terra, con la lancia accanto */
-  const fallen = (x: number, y: number, c: string, dir: 1 | -1) =>
-    `<path d="M${x - 18} ${y + 9} l36 -4" stroke="#6b4a2c" stroke-width="2.5"/><g transform="translate(${x} ${y}) rotate(${dir * 84})">${person(0, 0, c, helmet)}</g>`;
-  // respinti: alcuni attaccanti restano sul campo, gli altri ripiegano; vittoria: le schiere sono sotto le mura
-  const attackers = w.win
-    ? [0, 1, 2, 3].map(k => soldier(100 + k * 28, 152 - (k % 2) * 6, BLUE, k === 1 ? shield('#e3bb4f') : '')).join('')
-    : [0, 1, 2].map(k => soldier(40 + k * 34, 150 - (k % 2) * 10, BLUE, k === 1 ? shield('#e3bb4f') : '')).join('')
-      + ([[132, 160, 1], [214, 168, -1], [256, 158, 1]] as const).map(([x, y, d]) => fallen(x, y, BLUE, d)).join('');
-  // i difensori: sui merli se hanno tenuto, caduti ai piedi delle mura se hanno perso
-  const defenders = w.win
-    ? ([[262, 164, -1], [314, 170, 1], [374, 160, 1]] as const).map(([x, y, d]) => fallen(x, y, RED, d)).join('')
-    : [290, 312, 348, 372].map(x => `<g transform="translate(${x} 68) scale(.55)">${soldier(0, -12, RED)}</g>`).join('');
-  const flag = w.win ? BLUE : RED;
-  // le mura espugnate restano crepate
-  const cracks = w.win
-    ? ['M292 72 l6 12 -5 9 7 14 -3 10', 'M362 72 l-4 10 6 8 -5 12', 'M384 150 l-6 -14 5 -8 -7 -11', 'M300 150 l4 -10 -5 -7'].map(d => `<path d="${d}" stroke="#4a443c" stroke-width="2" fill="none" stroke-linejoin="bevel"/>`).join('')
-    : '';
-  return `<svg viewBox="0 0 420 180" class="battle-scene" role="img" aria-label="battaglia fra ${esc(ps[w.attacker].name)} e ${esc(ps[w.defender].name)}">
-    <rect width="420" height="180" fill="#c9dbe6"/><path d="M0 140 Q120 120 240 136 T420 130 V180 H0z" fill="#7d9b5a"/>
-    <rect x="270" y="70" width="130" height="80" fill="#a39a88" stroke="#5f584c"/>
-    ${w.win ? '' : defenders}
-    ${[270, 284, 298, 312, 326, 340, 354, 368, 382].map(x => `<rect x="${x}" y="62" width="9" height="9" fill="#a39a88" stroke="#5f584c"/>`).join('')}
-    <path d="M325 150 v-26 a10 10 0 0 1 20 0 v26z" fill="#4a3424"/>${cracks}
-    <path d="M390 62 v-34" stroke="#3e2617" stroke-width="2"/><path d="M390 28 l22 7 -22 7z" fill="${flag}"/>
-    ${w.win ? defenders : ''}${attackers}
-    <g transform="translate(232 92)"><path d="M-22 22 L22 -22 M-22 -22 L22 22" stroke="#5f584c" stroke-width="6" stroke-linecap="round"/>
-      <path d="M-26 18 l8 8 M26 18 l-8 8" stroke="#6b4a2c" stroke-width="7" stroke-linecap="round"/></g>
-    <rect x="70" y="16" width="160" height="34" rx="4" fill="#f6ead0" stroke="#2b2118" stroke-width="2"/>
-    <text x="150" y="40" font-size="20" fill="${w.win ? '#2e5fa3' : '#8b2a1e'}" text-anchor="middle">${w.win ? 'VITTORIA!' : 'RESPINTI!'}</text>
-  </svg>`;
-}
 
 /** Quante vittorie fanno cadere un feudo assediato (siegeNeed), a parole. */
 const needRule = `da 1 a ${SIEGE_FALL_WINS} vittorie: una, più una per cerchia di mura in piedi (fino a due), una o due se il feudo ha più di ${n(SIEGE_SERVI_STEPS[0])} o ${n(SIEGE_SERVI_STEPS[1])} servi, una se ha almeno ${SIEGE_SOLDATI_STEP} soldati; una in meno per ogni sconfitta subita negli ultimi ${SIEGE_MORALE_YEARS} anni nelle guerre per le risorse (fino a ${SIEGE_MORALE_MAX}), perché il morale è a terra. Mura abbattute e servi uccisi avvicinano la caduta`;
@@ -350,7 +314,7 @@ export function sceneBattaglia(w: WarResult, ps: Player[]): YearScene {
   const title = `${titleName(chi.title)} ${esc(chi.name)} ha ${vinto ? 'vinto' : 'perso'} a ${place}`;
   const round = w.round ?? 1;
   const sotto = [round > 1 ? `Assedio di ${place}, ${round}° assalto` : `Battaglia di ${place}`, w.fell ? 'il feudo è caduto' : ''].filter(Boolean).join(' · ');
-  // la vignetta dipinta anche nella vista classica: la battaglia è il momento forte dell'anno (battleScene resta il disegno C64)
+  // la vignetta dipinta: la battaglia è il momento forte dell'anno
   const figura = `<figure class="comic illustrata battaglia"><img class="comic-art" src="${illustrationUrl(battleArt(w))}" alt="${esc(title)}" width="1000" height="667"></figure>`;
   const lato = (p: Player, ruolo: string, forze: string, vince: boolean) => `<div class="bt-lato ${vince ? 'vince' : 'perde'}">
       ${stemma(p.feudo, FEUDI[p.feudo])}${iconaVocazione(p.vocazione)}

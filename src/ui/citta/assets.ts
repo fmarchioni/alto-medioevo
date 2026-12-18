@@ -98,7 +98,7 @@ export const eventIllustration = (eventId: number): string | undefined => (ILLUS
 /** Illustrazioni dei fatti del reame (le "Notizie dal reame"), per fatto; il ciambellano è lo stesso dell'imprevisto. */
 const ILLUSTRAZIONI_FATTI: Record<string, string> = {
   piogge: 'piogge', mulino: 'mulino', immigrati: 'immigrati', eredita: 'eredita', reliquia: 'reliquia', visitaRe: 'visita-re',
-  incendio: 'incendio', cavallette: 'cavallette', ciambellano: 'ciambellano', mulinoGuasto: 'mulino-guasto', muffa: 'muffa', decima: 'decima',
+  incendio: 'incendio', cavallette: 'cavallette', ciambellano: 'ciambellano', mulinoGuasto: 'mulino-guasto', muffa: 'muffa', decima: 'decima', moneteFalse: 'fellone-baldaccio',
 };
 export const fattoIllustration = (id: string): string | undefined => (ILLUSTRAZIONI_FATTI[id] ? illustrationUrl(ILLUSTRAZIONI_FATTI[id]) : undefined);
 /** Nome del dipinto di un imprevisto o di un fatto (lo stesso della sua miniatura nel giornale). */

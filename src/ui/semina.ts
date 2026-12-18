@@ -7,6 +7,7 @@ import { ANNATE_TUTTE, quotaTerra, resaSemina, SEMINA, semeNecessario, terraDi, 
 import type { Game } from '../domain/turn';
 import type { AnnataKind } from '../domain/types';
 import { notiziePersonaggio } from './personaggi';
+import { PERSONAGGI } from '../domain/personaggi';
 import { pick } from './speaker';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -88,7 +89,11 @@ export function notizieCampi(g: Game): string {
     righe.push(`La semina di ${s.tipo}: da <b>${n(s.seme)}</b> misure ne sono tornate <b${tot < s.seme ? ' class="warn"' : ''}>${n(tot)}</b>, già nel granaio${perche ? ` (${perche})` : ''}.`);
   }
   for (const d of g.state.scalars.derubati ?? []) {
-    righe.push(`<b class="warn">Ladri a ${d.nome}!</b> Nella notte hanno portato via ${n(d.qty)} misure di grano, e il borgo ve ne chiede. ${d.da === undefined ? 'Nessuno sa chi li abbia mandati: qualcuno dei vostri vicini ha i granai più pieni del solito.' : `Uno è stato preso e ha parlato: li mandava <b>${esc(g.state.players[d.da].name)}</b>.`}`);
+    if (d.preso && d.da !== undefined) {
+      righe.push(`<b class="warn">Ladri a ${d.nome}!</b> Ma le guardie lo hanno preso col sacco in spalla, e il grano è tornato al borgo. È <b>Gennarone Manolesta</b>, l'uomo di <b>${esc(g.state.players[d.da].name)}</b>: ${PERSONAGGI.gennarone.pena} anni di prigione per furto, nelle vostre segrete.`);
+      continue;
+    }
+    righe.push(`<b class="warn">Ladri a ${d.nome}!</b> Nella notte hanno portato via ${n(d.qty)} misure di grano, e il borgo ve ne chiede. ${d.da === undefined ? 'Nessuno sa chi li abbia mandati: qualcuno dei vostri vicini ha i granai più pieni del solito.' : d.preso ? `Le guardie lo hanno preso: è <b>Gennarone Manolesta</b>, l'uomo di <b>${esc(g.state.players[d.da].name)}</b>: ${PERSONAGGI.gennarone.pena} anni di prigione per furto, nelle vostre segrete.` : `Uno è stato preso e ha parlato: li mandava <b>${esc(g.state.players[d.da].name)}</b>.`}`);
   }
   return righe.length ? `<div class="dispatches campi">${righe.map(r => `<p>${r}</p>`).join('')}</div>` : '';
 }

@@ -69,7 +69,9 @@ import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderEx
 import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
-import { deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
+import { ARTE_COLPO, colpoCaption, deveAccogliere, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
+import { dannoPieno, type FelloneId } from '../domain/felloni';
+import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { seminaQuestion, seminaReaction } from './semina';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import { bottegheBar } from './botteghe-bar';
@@ -122,7 +124,7 @@ interface UiState {
   comic: ComicUi;
   cantiere: CantiereUi;
   theme: Theme;
-  /** vista classica (schede) o moderna (città isometrica): scelta separata dal tema */
+  /** vista classica (schede) o moderna (città isometrica): la scelta vale solo per il gioco base (haClassica) */
   vista: Vista;
   /** istantanea di inizio anno, per la cronaca del siparietto */
   yearSnap: YearSnapshot | null;
@@ -155,6 +157,8 @@ interface UiState {
   benvenuto: number | null;
   /** signori (indice) che hanno già visto la scheda della loro città */
   benvenutoVisti: Set<number>;
+  /** la scheda è stata riaperta dalla barra degli strumenti (entra di lato, senza la festa del primo turno) */
+  benvenutoRivista?: boolean;
   /** turno in cui si è già mostrata l'investitura (o la corona) */
   titleKey?: string;
   coronaKey?: string;
@@ -235,6 +239,12 @@ export interface MountOptions {
   /** false: niente scheda della città al primo turno (test che non la riguardano) */
   benvenuto?: boolean;
 }
+
+/**
+ * La vista classica (stile C64 o pergamena) è congelata al gioco base: con un'espansione o la Dinastia si gioca solo nella moderna,
+ * e le novità si disegnano solo lì.
+ */
+const haClassica = (g: Game): boolean => !g.state.expansion && !g.state.dinastia;
 
 /** Note accanto alle gabelle: il giudizio del sensale e quelle di un'espansione. */
 function rateBadgesFor(g: Game): RateBadges {
@@ -349,7 +359,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (g && ph?.kind === 'evento' && ph.eventId === BRIGANTI && !ph.faction && ph.awaitingChoice && g.state.options.battaglieAnimate && !g.player.bot
       && !ui.realmReview && !ui.interlude && ui.chronicleYear === null && !ui.scenes) apriBriganti(g);
     // all'inizio del turno di un giocatore, il bot esperto gioca lo stesso anno su una copia: a fine anno si confrontano le mosse
-    if (g && ph && !g.player.bot && !deveScegliere(g) && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
+    if (g && ph && !g.player.bot && !deveScegliere(g) && !deveAccogliere(g) && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
       ui.ombra = avviaOmbra(g, turnKey(g));
     }
     // alle rendite il consigliere che giudica le gabelle è già al lavoro
@@ -378,14 +388,17 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.yearSnap = snapshot(g.state);
       }
     }
-    // vista moderna: vale a partita in corso; avvio e scelta dei signori restano quelli di sempre
-    const moderna = ui.vista === 'moderna' && !!g;
+    // vista moderna: la città a partita in corso. Con un'espansione o la Dinastia
+    // c'è solo lei, qualunque sia la scelta ricordata
+    const moderna = !!g && (ui.vista === 'moderna' || !haClassica(g));
+    // la veste di legno e pergamena: la moderna, e le pagine prima della partita (benvenuto, insegnamento, scelta dei signori)
+    const vestita = moderna || !g;
     // la moderna ha una veste sola (legno e pergamena dipinti): il tema scelto vale per la classica, e lì si ritrova
-    document.documentElement.dataset.theme = moderna ? 'pergamena' : ui.theme;
+    document.documentElement.dataset.theme = vestita ? 'pergamena' : ui.theme;
     // le immagini dei pezzi dipinti servono anche fuori dalla moderna (il ritratto di Lapo nel benvenuto)
     paintedSkin();
-    document.documentElement.dataset.vista = moderna ? 'moderna' : 'classica';
-    setPainted(moderna);
+    document.documentElement.dataset.vista = vestita ? 'moderna' : 'classica';
+    setPainted(vestita);
     // il font C64 non ha le lettere accentate: si scrive come sullo schermo originale ("piu'", "e' re")
     const paginaModerna = (g: Game, over?: ModernOver) => renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'moderna', over, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
     let page: string;
@@ -397,13 +410,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? {}
         : undefined;
       page = paginaModerna(g, over);
-    } else if (ui.tutorial) page = renderTutorial(ui.tutorial.page, ui.tutorial.inGame);
-    else if (!g) page = ui.screen === 'welcome' ? `<section class="card castle setup-card">${battlements}${renderWelcome(ui.welcome)}</section>` : renderSetup(ui);
+    } else if (!g) page = `<div class="moderna avvio">${ui.tutorial ? renderTutorial(ui.tutorial.page, ui.tutorial.inGame)
+      : ui.screen === 'welcome' ? `<section class="card setup-card">${renderWelcome(ui.welcome)}</section>` : renderSetup(ui)}</div>`;
+    else if (ui.tutorial) page = renderTutorial(ui.tutorial.page, ui.tutorial.inGame);
     else if (ui.realmReview) page = renderRealmReview(ui.realmReview);
     else if (ui.chronicleYear !== null) page = renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null);
     // sotto il sipario e le scene di fine anno non si vede nulla: l'anno nuovo (e le sue notizie) comincia dopo la cronaca
     else if ((ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine') page = '';
-    else page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, ui.vista, undefined, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
+    else page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'classica', undefined, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
     // la pergamena compare solo durante i dispendimenti
     if (ui.deed && g?.state.phase.kind !== 'investimenti') ui.deed = null;
     const deed = ui.deed && !ui.tutorial && !ui.realmReview ? renderDeed(ui.deed) : '';
@@ -415,6 +429,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (onTurn && opts.benvenuto !== false && g.state.q === 0 && !ui.benvenutoVisti.has(g.state.current)) {
       ui.benvenutoVisti.add(g.state.current);
       ui.benvenuto = g.state.current;
+      ui.benvenutoRivista = false;
       ui.turnoKey = turnKey(g);
     }
     if (onTurn && ui.turnoKey !== turnKey(g)) {
@@ -489,7 +504,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         page = paginaModerna(g, { column: renderTrattato(decision!, ui.udienza.pronta) });
       }
     }
-    const modal = inColonna ? '' : !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto) : ui.notice ? renderNotice(ui.notice) : ui.trade.compra && g.state.phase.kind === 'commercio' ? renderCompraBorgo(g, ui.trade.compra) : decision ? renderDecision(decision) : '';
+    const modal = inColonna ? '' : !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto, !!ui.benvenutoRivista) : ui.notice ? renderNotice(ui.notice) : ui.trade.compra && g.state.phase.kind === 'commercio' ? renderCompraBorgo(g, ui.trade.compra) : decision ? renderDecision(decision) : '';
     // vista moderna: colonna e finestra scorrono per conto loro; il ridisegno non deve riportarle in cima finché la schermata è la stessa
     const screen = moderna && g ? [turnKey(g), g.state.phase.kind, inColonna && `${ambasceria}-${ui.udienza?.pronta}`, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
     const scrolled = ['.m-col', '.m-window'].map(sel => (screen && screen === lastScreen ? root.querySelector(sel)?.scrollTop ?? 0 : 0));
@@ -526,7 +541,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       else lasciaStacco();
       if (scena.effetto) suonaEffetto(scena.effetto, key);
     } else if (g && (onTurn || g.state.phase.kind === 'fine') && !ui.tutorial && !ui.interlude && ui.chronicleYear === null) {
-      const s = staccoDi(g, ui.benvenuto !== null ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inColonna || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
+      const s = staccoDi(g, ui.benvenuto !== null && !ui.benvenutoRivista ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inColonna || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
       if (s) suonaStacco(s.tipo, s.key);
       else lasciaStacco();
     } else if (!ui.tutorial && ui.chronicleYear === null) lasciaStacco();
@@ -774,6 +789,13 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         return render();
       case 'benvenutoClose':
         ui.benvenuto = null;
+        ui.benvenutoRivista = false;
+        return render();
+      case 'schedaCitta':
+        // la scheda della città, riaperta quando si vuole dalla barra degli strumenti
+        if (!ui.game || ui.game.player.bot) return;
+        ui.benvenuto = ui.game.state.current;
+        ui.benvenutoRivista = true;
         return render();
       case 'soloYes':
         ui.setup.soloAsk = false;
@@ -1057,6 +1079,53 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         if (!r.ok || !r.esito) return act(() => r);
         ui.notice = furtoNotice(g!, r.esito);
         ui.trade = { ...ui.trade, mode: 'menu', advisor: "Di Gennarone io non so nulla. Cos'altro comandate?" };
+        ui.message = '';
+        return render();
+      }
+      case 'cauzioneGennarone': {
+        const r = g!.pagaCauzione();
+        if (!r.ok) return act(() => r);
+        ui.notice = cauzioneNotice(g!, r.signore!);
+        ui.trade = { ...ui.trade, mode: 'menu', advisor: 'Ho scritto "spese varie" nel registro. Che cosa deliberate?' };
+        ui.message = '';
+        return render();
+      }
+      case 'felloneApri':
+        ui.trade = { ...ui.trade, porta: turnKey(g!) };
+        return render();
+      case 'felloneAccogli': {
+        const r = g!.accogliFellone();
+        if (!r.ok) return act(() => r);
+        ui.trade = { ...ui.trade, mode: 'menu' };
+        ui.message = '';
+        return render();
+      }
+      case 'felloniApri':
+        ui.ext = { ...ui.ext, panel: null };
+        ui.trade = { ...ui.trade, mode: 'felloni', felloni: {}, advisor: '' };
+        ui.message = '';
+        return render();
+      case 'fellonePagina':
+        ui.trade = { ...ui.trade, felloni: { id: btn.dataset.id as FelloneId }, advisor: '' };
+        return render();
+      case 'felloneArma':
+        ui.trade = { ...ui.trade, felloni: { id: paginaAperta(g!, ui.trade.felloni), gendarmi: !ui.trade.felloni?.gendarmi }, advisor: '' };
+        return render();
+      case 'felloneOrdine': case 'felloneTana': case 'felloneVendi': case 'felloneSegno': case 'felloneBargello': case 'felloneGendarmi': {
+        const d = btn.dataset, id = paginaAperta(g!, ui.trade.felloni), luogo = { citta: Number(d.citta), posto: Number(d.posto) };
+        let detto = '';
+        if (a === 'felloneGendarmi' && id) {
+          const r = g!.mandaGendarmi(id, luogo);
+          if (r.esito) ui.notice = gendarmiNotice(g!, id, luogo, r.esito);
+          else if (!r.ok) detto = r.reason;
+        } else if (a === 'felloneBargello' && id) {
+          const r = g!.mandaBargello(id, luogo.citta);
+          detto = r.risposta ? rispostaTesto(id, r.risposta) : r.ok ? '' : r.reason;
+        } else {
+          const r = a === 'felloneOrdine' ? g!.mandaFellone(d.v === '' ? null : Number(d.v)) : a === 'felloneTana' ? g!.spostaTana(luogo.posto) : a === 'felloneVendi' ? g!.vendiFellone() : id ? g!.segnaTaccuino(id, luogo) : { ok: true as const };
+          if (!r.ok) detto = r.reason;
+        }
+        ui.trade = { ...ui.trade, felloni: { id }, advisor: detto };
         ui.message = '';
         return render();
       }
@@ -1417,7 +1486,7 @@ function renderSetup(ui: UiState): string {
   }).join('');
   const table = `<table class="lords-table"><thead><tr><th>Feudo</th><th>Nome</th><th>Genere</th><th>Giocatore</th><th>Livello</th>${dinastia ? '<th>Vocazione</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
   return `
-  <section class="card castle setup-card">${battlements}
+  <section class="card setup-card">
     <h1>Alto Medioevo</h1>
     <p class="sub">Cronache di un feudo, anno 900 circa. Ricostruzione delle meccaniche dell'originale per Commodore 64.</p>
     ${ui.message ? `<p class="msg">${esc(ui.message)}</p>` : ''}
@@ -1586,6 +1655,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   const casataOpen = !!casata?.open && !!st.dinastia?.persone && (ph.kind === 'commercio' || ph.kind === 'investimenti');
   if (end || over) body = '';
   else if (deveScegliere(g)) body = renderScelta(g);
+  else if (deveAccogliere(g)) body = renderArrivo(g, trade.porta === turnKey(g));
   else if (casataOpen) body = renderCasata(g, casata!);
   else switch (ph.kind) {
     case 'fatto': {
@@ -1596,10 +1666,12 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
               <span class="card-title">${t.label}</span><span class="card-sub">${o.ok ? t.sub : 'non ve lo potete permettere'}</span></button>`;
           }).join('')}</div>`
         : '';
+      const arte = ph.fellone && ARTE_COLPO[ph.fellone];
+      const visto = ph.fellone ? `<p class="big">${vistoDa(ph.fellone)}</p>` : '';
       if (ph.fiamme && ph.awaitingChoice) {
         // l'incendio nella città: la vignetta dice di spegnerlo, i focolai si cliccano sulla mappa
-        body = fattoScene(ph.id, ph.da, { sound: 'AL FUOCO!', text: `Il fuoco divampa ${fireTarget(p) === 'grano' ? 'nei granai' : fireTarget(p) === 'mercato' ? 'nel mercato' : "nell'opificio"} e sulle case accanto! <b>Cliccate i ${INCENDIO_FOCOLAI} focolai nella città</b> entro ${INCENDIO_SECONDI} secondi: ognuno spento riduce il danno.` })
-          + (moderna ? '' : '<p class="big">Senza la città non lo si può spegnere.</p><div class="btns"><button data-act="lasciaBruciare" class="ghost">Prosegui</button></div>');
+        body = fattoScene(ph.id, ph.da, { sound: 'AL FUOCO!', text: `Il fuoco divampa ${fireTarget(p) === 'grano' ? 'nei granai' : fireTarget(p) === 'mercato' ? 'nel mercato' : "nell'opificio"} e sulle case accanto! <b>Cliccate i ${INCENDIO_FOCOLAI} focolai nella città</b> entro ${INCENDIO_SECONDI} secondi: ognuno spento riduce il danno.` }, arte)
+          + (moderna ? '' : '<p class="big">Senza la città non lo si può spegnere.</p><div class="btns"><button data-act="lasciaBruciare" class="ghost">Prosegui</button></div>') + visto;
         break;
       }
       if (ph.sciami && ph.awaitingChoice) {
@@ -1617,7 +1689,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       // il ciambellano preso nella città: il denaro è tornato, resta da decidere di lui
       const preso = ph.preso && ph.awaitingChoice ? { sound: 'PRESO!', text: "Le guardie lo hanno preso prima delle mura e il denaro è tornato al tesoro. Ora decidete di lui: è un ladro, ma è il più bravo nei conti che abbiate mai avuto." } : undefined;
       body = ph.awaitingChoice ? `${fattoScene(ph.id, ph.da, preso)}${cards}`
-        : inComic(fattoScene(ph.id, ph.da), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', fattoCaption(ph.outcome!, p));
+        : inComic(fattoScene(ph.id, ph.da, ph.fellone === 'sabotto' ? VOCE_SABOTTO : undefined, arte), fattoBadges(ph.outcome!), '<button data-act="afterFatto" class="primary">Alla Delibera</button>', ph.outcome!.colpo ? colpoCaption(ph.outcome!.colpo, ph.outcome!) : fattoCaption(ph.outcome!, p));
       break;
     }
     case 'commercio': {
@@ -1630,7 +1702,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
-        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
+        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : trade.mode === 'felloni' ? 'I felloni' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
       }
       break;
     }
@@ -1671,8 +1743,8 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         }
       } else if (ph.caccia && ph.awaitingChoice) {
         // il ciambellano fugge per la città: la vignetta dice di prenderlo, la città lo mostra fra la gente
-        const t = { ...comic.event!, sound: 'PRENDILO!', line: 'Fermatelo!', caption: `Il ciambellano sta scappando verso la porta nord con <b>${fmt(Math.min(950, g.luckCap()))} scudi</b> del tesoro! <b>Cliccatelo nella città</b> prima che esca dalle mura.` };
-        body = docked(renderEventComic(ev.id, ev.title, t), moderna ? '' : '<p class="big">Senza la città non lo si può inseguire.</p>',
+        const t = { ...comic.event!, sound: 'PRENDILO!', line: 'Fermatelo!', caption: `Il ciambellano sta scappando verso la porta nord con <b>${fmt(ph.fellone ? dannoPieno(p) : Math.min(950, g.luckCap()))} scudi</b> del tesoro! <b>Cliccatelo nella città</b> prima che esca dalle mura.${ph.fellone ? ` ${vistoDa(ph.fellone)}` : ''}` };
+        body = docked(renderEventComic(ev.id, ev.title, t, undefined, ph.fellone && ARTE_COLPO[ph.fellone]), moderna ? '' : '<p class="big">Senza la città non lo si può inseguire.</p>',
           moderna ? '' : '<div class="btns"><button data-act="lasciaCiambellano" class="ghost">Prosegui</button></div>');
       } else if (ph.abilita && ph.awaitingChoice) {
         // la rivolta e l'alluvione nella città: la vignetta dice che cosa cliccare, i bersagli sono sulla mappa
@@ -1680,8 +1752,11 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         const t = ph.abilita === 'rivolta'
           ? { ...comic.event!, sound: 'ALLE ARMI!', line: 'Prendete i capi!', caption: `Il popolo corre ai granai con le torce! Fra i rivoltosi ci sono <b>${n} capipopolo incappucciati</b>: <b>cliccateli nella città</b> entro ${secondi} secondi. Ognuno preso riduce il danno.` }
           : { ...comic.event!, sound: "L'ARGINE!", line: 'I sacchi, presto!', caption: `Il fiume sale e l'argine cede in <b>${n} punti</b>! <b>Cliccate le falle sulla riva</b> entro ${secondi} secondi per chiuderle coi sacchi: ognuna chiusa salva dei villici.` };
-        body = docked(renderEventComic(ev.id, ev.title, t), moderna ? '' : '<p class="big">Senza la città non lo si può fermare.</p>',
+        if (ph.fellone) t.caption += ` ${vistoDa(ph.fellone)}`;
+        body = docked(renderEventComic(ev.id, ev.title, t, undefined, ph.fellone && ARTE_COLPO[ph.fellone]), moderna ? '' : '<p class="big">Senza la città non lo si può fermare.</p>',
           moderna ? '' : '<div class="btns"><button data-act="lasciaAbilita" class="ghost">Prosegui</button></div>');
+      } else if (out?.colpo) {
+        body = docked(renderEventComic(ev.id, ev.title, { ...comic.event!, sound: 'AHIMÈ!', caption: colpoCaption(out.colpo, out) }, undefined, ARTE_COLPO[out.colpo.fellone]), effectBadges(out), proceed);
       } else if (out?.riusciti !== undefined && abilitaDi(ev.id)) {
         // l'esito: quanti bersagli si sono presi, e quanta parte del danno resta
         const k = abilitaDi(ev.id)!, { n } = ABILITA[k], r = out.riusciti, resta = Math.round(dannoAbilita(k, r) * 100);
@@ -1770,7 +1845,8 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   const others = st.players.length > 1
     ? `<ul class="others">${st.players.map((x, i) => `<li class="${i === st.current ? 'cur' : ''}">${fullName(x)} · rango ${rankOf(x)} · ${fmt(wealthIndex(x))}</li>`).join('')}</ul>` : '';
   const tools = `<button data-act="openTutorial" class="ghost">Insegnamento</button>
-    <button data-act="vista" class="ghost">Vista: ${vista}</button>
+    ${p.bot ? '' : `<button data-act="schedaCitta" class="ghost">Scheda di ${FEUDI[p.feudo] ?? 'città'}</button>`}
+    ${haClassica(g) ? `<button data-act="vista" class="ghost">Vista: ${vista}</button>` : ''}
     <button data-act="musica" class="ghost" aria-pressed="${musicaAccesa()}">Musica: ${musicaAccesa() ? 'si' : 'no'}</button>
     <label class="volume">Musica <input type="range" name="vol-musica" min="0" max="100" step="5" value="${volumeMusica()}" aria-label="volume della musica"><output>${volumeMusica()}</output></label>
     <label class="volume">Suoni <input type="range" name="vol-suoni" min="0" max="100" step="5" value="${volumeSuoni()}" aria-label="volume degli effetti sonori"><output>${volumeSuoni()}</output></label>
@@ -1779,15 +1855,16 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna.
     // Gli imprevisti e i fatti del reame no: la città li recita (src/ui/citta/scene.ts), e la loro vignetta sta nella colonna accanto
-    casataOpen || deveScegliere(g) || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
+    casataOpen || deveScegliere(g) || deveAccogliere(g) || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
       || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (isPagina(trade.mode) || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || !!cantiere.opera)),
     casataOpen);
+  // la classica: solo il gioco base, senza espansioni né Dinastia (haClassica)
   return `
   <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(p)}</span>
     ${tools}</header>
   ${resourceBar(g, exp)}${pactsStrip(g.player)}${effettiStrip(g.player)}
   <div class="layout">
-    <aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>
+    <aside class="card">${personaggioAside(g)}${resources(g)}${others}${impreseAside(g)}</aside>
     <section class="card phase castle">${battlements}${message ? `<p class="msg">${esc(message)}</p>` : ''}${body}</section>
   </div>
   <details class="card log"><summary>Cronache</summary><ol>${st.log.slice(-30).reverse().map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;

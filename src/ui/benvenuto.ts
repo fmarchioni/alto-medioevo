@@ -84,8 +84,11 @@ function veduta(feudo: number): string {
   </div>`;
 }
 
-/** La scheda del signore `i` all'inizio della partita, come HTML (una pergamena che ferma il gioco). */
-export function renderBenvenuto(st: GameState, i: number): string {
+/**
+ * La scheda del signore `i` all'inizio della partita, come HTML (una pergamena che ferma il gioco).
+ * `rivista`: riaperta dalla barra degli strumenti a partita avviata; entra di lato, già girata, e si chiude e basta.
+ */
+export function renderBenvenuto(st: GameState, i: number, rivista = false): string {
   const p = st.players[i];
   if (!p) return '';
   const f = p.feudo, citta = FEUDI[f] ?? '', donna = p.gender === 6;
@@ -123,7 +126,7 @@ export function renderBenvenuto(st: GameState, i: number): string {
   const ruoloRiga = `${titleName(p.title)} ${esc(p.name)}, sarete <b>${NOME_RUOLO[ruolo][donna ? 1 : 0]}</b> di ${citta}.`;
   const voc = ruolo !== 'signore' && st.expansion === VOCAZIONI_ID ? PUOI[ruolo] : null;
 
-  return `<div class="notice-backdrop benv-backdrop" role="dialog" aria-modal="true" aria-labelledby="benv-title">
+  return `<div class="notice-backdrop benv-backdrop${rivista ? ' benv-rivista' : ''}" role="dialog" aria-modal="true" aria-labelledby="benv-title">
     <div class="benv">
       <div class="benv-flip">
         <div class="benv-back" aria-hidden="true"><span>Alto<br>Medioevo</span></div>
@@ -131,7 +134,7 @@ export function renderBenvenuto(st: GameState, i: number): string {
           ${veduta(f)}
           <header class="benv-head">
             ${stemma(f, citta)}
-            <div class="benv-title" id="benv-title"><span>${donna ? 'Benvenuta' : 'Benvenuto'} a</span><b>${citta}</b></div>
+            <div class="benv-title" id="benv-title"><span>${rivista ? 'La città di' : donna ? 'Benvenuta a' : 'Benvenuto a'}</span><b>${citta}</b></div>
           </header>
           <p class="benv-storia">${STORIA[f] ?? ''}</p>
           <div class="benv-ruolo"><p>${ruoloRiga}</p><p class="benv-motto">${MOTTO[ruolo]}</p></div>
@@ -145,7 +148,7 @@ export function renderBenvenuto(st: GameState, i: number): string {
             <section><h3>A favore</h3>${pro.length ? `<ul class="benv-pro">${pro.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="benv-nulla">Nessun vantaggio dalla sorte: conterà il vostro governo.</p>'}</section>
             <section class="benv-minacce"><h3>Da temere</h3>${m.slice(0, 2).map(([x, w]) => `<span class="benv-faz">${crest(x, 34)}<span><b>${INFO[x].name}</b>: ${w} assalti su 100<br><small>colpiscono ${INFO[x].target}</small></span></span>`).join('')}</section>
           </div>
-          <div class="btns"><button data-act="benvenutoClose" class="primary">Prendo possesso di ${citta}</button></div>
+          <div class="btns"><button data-act="benvenutoClose" class="primary">${rivista ? 'Chiudi la scheda' : `Prendo possesso di ${citta}`}</button></div>
         </article>
       </div>
     </div>

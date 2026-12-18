@@ -35,7 +35,7 @@ export function c64ify(html: string): string {
   return html.replace(RE, ch => MAP[ch]);
 }
 
-/** Vista: la classica (schede e vedute disegnate) o la moderna (città isometrica, la predefinita). Separata dal tema. */
+/** Vista: la classica (schede e vedute disegnate) o la moderna (città isometrica, la predefinita). La classica vale solo per il gioco base. */
 export type Vista = 'classica' | 'moderna';
 const VISTA_KEY = 'alto-medioevo/vista';
 

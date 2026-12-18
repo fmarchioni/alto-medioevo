@@ -42,7 +42,7 @@ const FATTO: Record<FattoId, Stacco> = {
   piogge: 'festa', eredita: 'festa', reliquia: 'festa',
   mulino: 'sorpresa', immigrati: 'sorpresa', visitaRe: 'sorpresa', decima: 'sorpresa',
   incendio: 'scongiuro', cavallette: 'scongiuro', mulinoGuasto: 'scongiuro', muffa: 'scongiuro',
-  ciambellano: 'intrigo',
+  ciambellano: 'intrigo', moneteFalse: 'intrigo',
 };
 
 const PAGARE: readonly FactionOption[] = ['tributo', 'riscatto', 'corrompere', 'passaggio', 'sottomettersi'];

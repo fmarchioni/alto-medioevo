@@ -14,6 +14,7 @@
  * sequenza RND del motore non cambia.
  */
 import { PRICE_BAND } from './annate';
+import { inGioco } from './felloni';
 import { pesoProfughi, pesteCitta } from './borghi';
 import { INT } from './economy';
 import { sorteMite } from './mite';
@@ -28,7 +29,9 @@ export type Sorte = 'poco' | 'normale' | 'molto';
 
 export type FattoId =
   | 'piogge' | 'mulino' | 'immigrati' | 'eredita' | 'incendio' | 'cavallette'
-  | 'ciambellano' | 'reliquia' | 'visitaRe' | 'mulinoGuasto' | 'muffa' | 'decima';
+  | 'ciambellano' | 'reliquia' | 'visitaRe' | 'mulinoGuasto' | 'muffa' | 'decima'
+  // solo per mano di Baldaccio il Falsadenari (felloni.ts): non si sorteggia
+  | 'moneteFalse';
 
 export const FATTI: FattoId[] = [
   'piogge', 'mulino', 'immigrati', 'eredita', 'reliquia', 'visitaRe',
@@ -183,7 +186,9 @@ export function pickFatto(st: GameState, f: FattiState, who: number): FattoId | 
   // i pellegrini del santo e il mastro del mulino nuovo
   const chiuse = pesteCitta(ps[who], st.q);
   const escluso = (id: FattoId) => id === 'ciambellano' || (id === 'visitaRe' && st.dinastia?.re === who) || (chiuse && (id === 'visitaRe' || id === 'reliquia' || id === 'mulino'))
-    || (sorteMite(st.options, st.q) && FATTI_AVVERSI.includes(id));
+    || (sorteMite(st.options, st.q) && FATTI_AVVERSI.includes(id))
+    // finché il suo fellone è in giro, la disgrazia non capita per caso
+    || (id === 'incendio' && inGioco(st, 'tizzone')) || (id === 'mulinoGuasto' && inGioco(st, 'sabotto'));
   // i profughi vengono dai borghi in carestia (le richieste sono quelle del signore di turno)
   const borghi = who === st.current ? st.scalars.borghi : undefined;
   const w = FATTI.map((id): number => (pausa(id) || escluso(id) ? 0 : id === 'immigrati' && borghi ? pesoProfughi(ps[who], borghi, st.q) : id === 'decima' && ps.length > 1 && who === leader ? 3 : 1));
@@ -236,6 +241,8 @@ export const pilgrimIncome = (p: Player, q: number) => (hasEffetto(p, 'reliquia'
 
 export interface FattoOutcome {
   id: FattoId;
+  /** il colpo di un fellone (src/domain/felloni.ts) */
+  colpo?: import('./felloni').EsitoColpo;
   option?: string;
   /** il borgo vicino da cui vengono i profughi */
   da?: string;

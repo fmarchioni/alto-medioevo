@@ -7,8 +7,10 @@
  * Sta in un velo suo sopra la pagina, fuori dal ridisegno dell'app.
  */
 import { differenze, PARAMETRI, PUO_SALVARE, salvaSuDisco, SEZIONI, valoreDisco, type Parametro, type Valore, type Valori } from '../impostazioni/registro';
+import { c64ify } from './theme';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+/** Anche senza accenti, che il font C64 non ha (prima degli escape: le virgolette basse diventano "). */
+const esc = (s: string) => c64ify(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const mostra = (v: Valore) => (typeof v === 'boolean' ? (v ? 'sì' : 'no') : String(Number(v.toPrecision(10))));
 
 export interface ApriImpostazioni {
@@ -70,7 +72,7 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
 
   const $ = <T extends Element>(s: string) => velo.querySelector<T>(s)!;
   const esito = $<HTMLElement>('.imp-esito');
-  const dice = (t: string, errore = false) => { esito.textContent = t; esito.classList.toggle('errore', errore); };
+  const dice = (t: string, errore = false) => { esito.textContent = c64ify(t); esito.classList.toggle('errore', errore); };
 
   /** Segna le righe diverse dal disco, e sotto il valore del disco (e del codice, se diverso). */
   function segna(): void {
@@ -80,7 +82,7 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
       const d = valoreDisco(p.chiave), cambiato = valori[p.chiave] !== d;
       tr.classList.toggle('cambiato', cambiato);
       const nota = [cambiato ? `disco: ${mostra(d)}` : '', d !== p.codice ? `codice: ${mostra(p.codice)}` : ''].filter(Boolean).join(' · ');
-      tr.querySelector('.imp-disco')!.textContent = nota;
+      tr.querySelector('.imp-disco')!.textContent = c64ify(nota);
     }
     filtra();
   }
@@ -97,7 +99,7 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
   }
 
   function filtra(): void {
-    const q = $<HTMLInputElement>('.imp-cerca').value.trim().toLowerCase(), solo = $<HTMLInputElement>('.imp-cambiati').checked;
+    const q = c64ify($<HTMLInputElement>('.imp-cerca').value.trim()).toLowerCase(), solo = $<HTMLInputElement>('.imp-cambiati').checked;
     for (const tr of velo.querySelectorAll<HTMLElement>('tr[data-riga]')) tr.hidden = (!!q && !tr.dataset.cerca!.includes(q)) || (solo && !tr.classList.contains('cambiato'));
     for (const g of velo.querySelectorAll<HTMLDetailsElement>('.imp-gruppo')) {
       const n = g.querySelectorAll('tr[data-riga]:not([hidden])').length;

@@ -13,15 +13,16 @@ import { annataOf, initAnnate, setAnnata } from './annate';
 import { granaryCapacity, SETTLER_MEDIA_PRICE, settlersFor, storeGrain } from './gabelle';
 import {
   CIAMBELLANO_THEFT_CHANCE, DECIMA, expireEffetti, fattiHarvestFactor, fattiRandom, fattoOptionOk, fattoOptions, hasEffetto, initFatti, pickFatto,
-  INCENDIO_BOT, INCENDIO_FOCOLAI, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
+  INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitantiDi } from './borghi';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
-import { bottinoLadri, favore, ha, misureDiFavore, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
+import { bottinoLadri, favore, ha, misureDiFavore, prigioniero, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
+import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, inGioco, NOME_FELLONE, nuovoSignore, ordina, segna, trasloca, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { ABILITA, ABILITA_BOT, abilitaDi, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
+import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, gabboScoperto, riscattoMagro, winChance, DONI, donatore, type Combattuta, type FactionId, type Defense, type FactionOption,
@@ -117,6 +118,8 @@ export interface EsitoFurto {
   /** il signore e il borgo derubati (assenti: un convoglio di passaggio) */
   vittima?: number;
   borgo?: string;
+  /** preso dalle guardie e chiuso nelle prigioni della città del borgo */
+  preso?: true;
 }
 
 const BOT_FORZA: Record<BotLevel, number> = { facile: 0, medio: 1, difficile: 2 };
@@ -244,6 +247,7 @@ export class Game {
     // Dinastia: il signore può morire prima di cominciare l'anno; l'erede gioca il turno con quello che gli resta
     const succ = this.deathAtTurnStart();
     this.inizioPersonaggio(!!succ);
+    this.avvisiFelloni();
     if (st.options.annate) st.annate ??= initAnnate(st);
     const annata = st.annate ? annataOf(st.annate, st.current, st.q) : undefined;
     startOfTurn(this.player, st.scalars, this.rng, annata);
@@ -430,6 +434,7 @@ export class Game {
     const st = this.state, ph = st.phase as Extract<GameState['phase'], { kind: 'successione' }>;
     if (!ph.s.trasferibile?.includes(citta) || !cittaLibere(st, st.current).includes(citta)) return { ok: false, reason: 'scegliete una delle città libere vicine' };
     const t = trasferisci(st, ph.s, st.current, citta);
+    nuovoSignore(st, st.current);
     if (this.player.offerta) this.player.offerta[0] = PERSONAGGIO_DEL_FEUDO[citta];
     this.rules?.onTrasferimento?.(this, st.current, t.da);
     this.record({ t: 'famiglia', k: 'trasferimento', chi: this.player.name, citta, da: t.da });
@@ -662,6 +667,7 @@ export class Game {
     st.annate?.seq.push('');
     this.rules?.addPlayer?.(st, n);
     fondaRamo(st, d, i, n, f);
+    nuovoSignore(st, n);
     this.record({ t: 'famiglia', k: 'cadetto', chi: f.persona.nome, gender: f.persona.gender, citta, casa: n });
     this.log(`il ramo cadetto di ${f.persona.nome} si insedia a ${FEUDI[citta]}`);
     return n;
@@ -782,6 +788,8 @@ export class Game {
       this.state.scalars.dopoLaScelta = true;
       return;
     }
+    // e prima legge chi ha bussato alla porta (accogliFellone)
+    if (!this.player.bot && this.state.scalars.felloneArrivo !== undefined) return;
     if (!this.impresaAtTurnStart()) this.applyFattiToTurn();
   }
 
@@ -791,8 +799,11 @@ export class Game {
    * signore, il fatto dell'anno (prima della Delibera).
    */
   private applyFattiToTurn(): void {
-    const st = this.state, p = this.player, f = st.fatti;
-    if (!f || !p.effetti) return;
+    const st = this.state, p = this.player, f = st.fatti, colpo = colpoAtteso(st, st.current, 'fatto');
+    if (!f || !p.effetti) {
+      if (colpo) this.apriColpo(colpo);
+      return;
+    }
     expireEffetti(p, st.q);
     st.scalars.raccolto = INT(st.scalars.raccolto * fattiHarvestFactor(p));
     if (hasEffetto(p, 'ciambellano') && fattiRandom(f) < CIAMBELLANO_THEFT_CHANCE) {
@@ -803,6 +814,8 @@ export class Game {
       }
     }
     rollTargets(st, f);
+    // il colpo di un fellone prende il posto del fatto dell'anno: un guaio basta
+    if (colpo) return this.apriColpo(colpo);
     if (!f.targets.includes(st.current)) return;
     const id = pickFatto(st, f, st.current);
     if (!id) return;
@@ -909,6 +922,7 @@ export class Game {
     const ph = this.state.phase;
     if (ph.kind !== 'fatto' || !ph.fiamme || !ph.awaitingChoice) throw new Error('nessun incendio da spegnere');
     const n = Math.max(0, Math.min(INCENDIO_FOCOLAI, Math.floor(spenti)));
+    if (ph.fellone) return this.chiudiColpo(ph.fellone, dannoIncendio(n), { spenti: n });
     if (n > 0) this.incendioRidotto(n);
     else this.apriFatto('incendio');
   }
@@ -1102,6 +1116,7 @@ export class Game {
       if (ha(p, 'usuraio')) x.usura = p.usuraAltrui;
       delete p.usuraAltrui;
     }
+    if (x.evaso === undefined) this.tentaEvasione(x);
     if (ha(p, 'nessuno') && x.traffici === undefined) {
       x.traffici = INT(Math.max(0, p.servi) * PERSONAGGI.nessuno.traffici);
       p.scudi += x.traffici;
@@ -1152,17 +1167,27 @@ export class Game {
     return true;
   }
 
-  /** I borghi che Gennarone può derubare: quelli degli altri signori ancora in gioco. */
-  bersagliLadri(): { signore: number; borgo: number; nome: string; qty: number }[] {
-    const st = this.state;
-    return st.players.flatMap((x, j) => (j === st.current || x.caduto !== undefined ? [] : (x.borghi ?? []).flatMap((b, i) =>
-      (b.covo !== undefined || b.derubato || borgoMalato(x, i, st.q) ? [] : [{ signore: j, borgo: i, nome: b.nome, qty: bottinoLadri(abitantiDi(b, i, st.q), this.player.acri) }]))));
+  /**
+   * I borghi che Gennarone può derubare: quelli degli altri signori ancora in gioco. `rischio`: quante volte su uno lo prendono; sale
+   * dove ha già rubato (`noto`: in quel borgo o in un altro della stessa città), e non scende più.
+   */
+  bersagliLadri(): { signore: number; borgo: number; nome: string; qty: number; noto?: 'stesso' | 'vicino'; rischio: number }[] {
+    const st = this.state, p = this.player, c = PERSONAGGI.gennarone;
+    return st.players.flatMap((x, j) => (j === st.current || x.caduto !== undefined ? [] : (x.borghi ?? []).flatMap((b, i) => {
+      if (b.covo !== undefined || b.derubato || borgoMalato(x, i, st.q)) return [];
+      const qui = (p.furti ?? []).filter(f => f.signore === j);
+      const noto = qui.some(f => f.borgo === b.nome) ? 'stesso' : qui.length ? 'vicino' : undefined;
+      return [{ signore: j, borgo: i, nome: b.nome, qty: bottinoLadri(abitantiDi(b, i, st.q), p.acri), noto, rischio: noto ? c[noto] : c.scoperto }];
+    })));
   }
 
   /** Perché Gennarone non può rubare adesso (null: può). */
   bloccoFurto(): string | null {
     const st = this.state, p = this.player;
     if (!ha(p, 'gennarone')) return 'Gennarone non è al vostro servizio';
+    const cella = prigioniero(st, p);
+    if (cella) return `è nelle prigioni di ${FEUDI[st.players[cella.signore].feudo]}`;
+    if (p.liberato === st.q) return "è appena tornato dalla prigione: ruberà l'anno prossimo";
     if (st.phase.kind !== 'commercio') return 'si ruba nella Delibera, prima di nutrire il popolo';
     if (p.furto === st.q) return "quest'anno ha già rubato: meglio non farsi notare";
     if (pesteCitta(p, st.q)) return "c'è la peste, e le porte della città sono chiuse";
@@ -1171,7 +1196,7 @@ export class Game {
     return null;
   }
 
-  /** Gennarone ruba in un borgo di un altro signore, o un convoglio di passaggio se non ce ne sono. Chi scopre fa guerra, o vuole la multa. */
+  /** Gennarone ruba in un borgo di un altro signore, o un convoglio di passaggio se non ce ne sono. Nel borgo, preso, va in prigione (e può essere guerra); per il convoglio paga la multa. */
   ruba(x: { signore?: number; borgo?: number } = {}): ActionResult & { esito?: EsitoFurto } {
     const no = this.bloccoFurto();
     if (no) return { ok: false, reason: no };
@@ -1179,22 +1204,25 @@ export class Game {
     const t = tt.find(y => y.signore === x.signore && y.borgo === x.borgo);
     if (tt.length && !t) return { ok: false, reason: 'scegliete il borgo da derubare' };
     const r = new Mulberry32(semePresagio(p, st.q, 0x1ad21, st.rngState[0] ?? 0));
-    const e: EsitoFurto = { qty: t?.qty ?? INT((p.acri * c.perAcro) / 2), scoperto: r.next() < c.scoperto };
+    const e: EsitoFurto = { qty: t?.qty ?? INT((p.acri * c.perAcro) / 2), scoperto: r.next() < (t?.rischio ?? c.scoperto) };
     p.furto = st.q;
-    p.grano += e.qty;
-    const multa = INT((e.qty * sc.prezzo * c.multa) / 1000);
+    // preso in un borgo, il grano torna al borgo
+    if (!(t && e.scoperto)) p.grano += e.qty;
+    delete p.cella;
     if (t) {
-      const v = st.players[t.signore];
       e.vittima = t.signore;
       e.borgo = t.nome;
-      v.borghi![t.borgo].derubato = { qty: e.qty, q: st.q, ...(e.scoperto ? { da: st.current } : {}) };
-      if (e.scoperto) e.guerra = this.rules?.furtoScoperto?.(this, st.current, t.signore) ?? 0;
-      if (e.scoperto && !e.guerra) {
-        v.scudi += multa;
-        p.scudi -= multa;
-        e.scudi = -multa;
+      // il borgo, e i suoi vicini, si ricordano di lui per sempre
+      p.furti = [...(p.furti ?? []).filter(f => f.signore !== t.signore || f.borgo !== t.nome), { signore: t.signore, borgo: t.nome, q: st.q }];
+      // scoperto in un borgo, finisce nelle prigioni della città che ne è signora
+      if (e.scoperto) {
+        e.preso = true;
+        p.cella = { signore: t.signore, borgo: t.nome, q: st.q };
       }
+      st.players[t.signore].borghi![t.borgo].derubato = e.scoperto ? { qty: 0, q: st.q, da: st.current, preso: true } : { qty: e.qty, q: st.q };
+      if (e.scoperto) e.guerra = this.rules?.furtoScoperto?.(this, st.current, t.signore) ?? 0;
     } else if (e.scoperto) {
+      const multa = INT((e.qty * sc.prezzo * c.multa) / 1000);
       p.scudi -= multa;
       e.scudi = -multa;
     }
@@ -1204,6 +1232,141 @@ export class Game {
     this.record({ t: 'furto', ...fatti, ...(guerra ? { guerra: true } : {}) });
     this.sync();
     return { ok: true, esito: e };
+  }
+
+  /** Dall'anno dopo l'arresto, all'inizio di ogni anno Gennarone può evadere: torna subito al servizio del suo signore. */
+  private tentaEvasione(x: { evaso?: number | null }): void {
+    const st = this.state, p = this.player, cella = prigioniero(st, p);
+    if (!cella || st.q <= cella.q) return;
+    const r = new Mulberry32(semePresagio(p, st.q, 0x11be2a, st.rngState[0] ?? 0));
+    x.evaso = r.next() < PERSONAGGI.gennarone.evasione ? cella.signore : null;
+    if (x.evaso === null) return;
+    delete p.cella;
+    this.log(`${NOME_PERSONAGGIO.gennarone} evade dalle prigioni di ${FEUDI[st.players[cella.signore].feudo]}`);
+    this.record({ t: 'personaggio', id: 'gennarone', k: 'evaso', signore: cella.signore });
+  }
+
+  /** Perché non si può pagare adesso la cauzione di Gennarone (null: si può). Dall'anno dopo l'arresto. */
+  bloccoCauzione(): string | null {
+    const st = this.state, p = this.player, c = PERSONAGGI.gennarone, cella = prigioniero(st, p);
+    if (!cella) return 'Gennarone non è in prigione';
+    if (st.phase.kind !== 'commercio') return 'si decide nella Delibera, prima di nutrire il popolo';
+    if (st.q <= cella.q) return "lo hanno appena preso: se ne parla l'anno prossimo";
+    return p.scudi < c.cauzione ? `servono ${c.cauzione} scudi` : null;
+  }
+
+  /** La cauzione: Gennarone esce di sicuro, e torna a rubare l'anno dopo. */
+  pagaCauzione(): ActionResult & { signore?: number } {
+    const no = this.bloccoCauzione();
+    if (no) return { ok: false, reason: no };
+    const st = this.state, p = this.player, scudi = PERSONAGGI.gennarone.cauzione, { signore } = p.cella!;
+    p.scudi -= scudi;
+    p.liberato = st.q;
+    delete p.cella;
+    this.log(`${NOME_PERSONAGGIO.gennarone} esce su cauzione dalle prigioni di ${FEUDI[st.players[signore].feudo]}`);
+    this.record({ t: 'personaggio', id: 'gennarone', k: 'liberato', signore, scudi });
+    this.sync();
+    return { ok: true, signore };
+  }
+
+  // ---------- i felloni (src/domain/felloni.ts)
+
+  /** Le notizie private dell'anno passano al signore di turno. */
+  private avvisiFelloni(): void {
+    const st = this.state, f = st.felloni;
+    delete st.scalars.avvisiFelloni;
+    delete st.scalars.felloneArrivo;
+    if (f?.arrivo === st.q && !this.player.bot) {
+      const mio = f.avvisi[st.current]?.find(a => a.k === 'arrivo')?.id;
+      // con più persone allo schermo la carta chiusa compare a tutte: così non dice da chi è andato
+      if (mio || st.players.filter(p => !p.bot && p.caduto === undefined).length > 1) st.scalars.felloneArrivo = mio ?? null;
+    }
+    if (!f?.avvisi[st.current]?.length) return;
+    st.scalars.avvisiFelloni = f.avvisi[st.current];
+    delete f.avvisi[st.current];
+  }
+
+  /** La carta d'inizio turno è letta: il fellone nuovo prende servizio, e l'anno comincia. */
+  accogliFellone(): ActionResult {
+    const sc = this.state.scalars;
+    if (sc.felloneArrivo === undefined) return { ok: false, reason: 'nessuno ha bussato alla porta' };
+    delete sc.felloneArrivo;
+    sc.avvisiFelloni = sc.avvisiFelloni?.filter(a => a.k !== 'arrivo');
+    if (!sc.avvisiFelloni?.length) delete sc.avvisiFelloni;
+    if (this.state.phase.kind === 'commercio') this.primaDellaDelibera();
+    this.sync();
+    return { ok: true };
+  }
+
+  /** La disgrazia mandata da un fellone: nella città animata chi gioca la combatte con un clic, come le altre; un bot ci riesce una volta su tre. */
+  private apriColpo(id: FelloneId): void {
+    const st = this.state, d = DISGRAZIA[id], gioca = !!st.options.citta && !this.player.bot;
+    const bene = !!st.options.citta && (st.q * 7 + st.current * 13 + 3) % INCENDIO_BOT === 0;
+    if ('fatto' in d) {
+      // al mulino e al mercato non c'è niente da cliccare
+      if (d.fatto !== 'incendio') this.chiudiColpo(id, 1);
+      else if (gioca) st.phase = { kind: 'fatto', id: d.fatto, fellone: id, awaitingChoice: true, fiamme: true };
+      else this.chiudiColpo(id, bene ? 0 : 1);
+    } else if (gioca) {
+      const k = abilitaDi(d.evento);
+      st.phase = { kind: 'evento', eventId: d.evento, fellone: id, awaitingChoice: true, ...(k ? { abilita: k } : { caccia: true as const }) };
+    } else this.chiudiColpo(id, bene ? 0 : 1);
+  }
+
+  private chiudiColpo(id: FelloneId, fattore: number, clic: { spenti?: number; presi?: number; riusciti?: number; preso?: boolean } = {}): void {
+    const st = this.state, d = DISGRAZIA[id], sc = st.scalars;
+    const colpo = colpisci(st, st.current, id, fattore, sc.prezzoBase ?? sc.prezzo), { scudi, servi, grano } = colpo;
+    if (sc.scorta !== undefined) sc.scorta = Math.min(sc.scorta, this.player.grano);
+    this.log(`${NOME_FELLONE[id]} colpisce la città`);
+    this.record({ t: 'fellone', id, k: 'colpo', scudi: colpo.valore, taglia: colpo.taglia });
+    const esito = { colpo, scudi, servi, grano, ...clic };
+    st.phase = 'fatto' in d ? { kind: 'fatto', id: d.fatto, fellone: id, awaitingChoice: false, outcome: { id: d.fatto, ...esito } } : { kind: 'evento', eventId: d.evento, fellone: id, awaitingChoice: false, outcome: esito };
+    this.sync();
+  }
+
+  private faseFelloni(): { ok: false; reason: string } | null {
+    if (!this.state.felloni) return { ok: false, reason: 'non ci sono felloni in giro' };
+    return this.state.phase.kind === 'commercio' ? null : { ok: false, reason: 'si decide nella Delibera, prima di nutrire il popolo' };
+  }
+
+  /** Il padrone manda il suo fellone contro il signore `v` (null: lo tiene a casa). Segreto: non si annota da nessuna parte. */
+  mandaFellone(v: number | null): ActionResult {
+    return this.faseFelloni() ?? ordina(this.state, this.state.current, v);
+  }
+
+  /** Il fellone cambia tana nella stessa città: costa scudi e un anno di colpi. */
+  spostaTana(posto: number): ActionResult {
+    return this.faseFelloni() ?? trasloca(this.state, this.state.current, posto);
+  }
+
+  /** Il padrone vende il fellone al re, che lo fa prendere alla fine dell'anno prossimo. Si sa che qualcuno tratta, non chi. */
+  vendiFellone(): ActionResult {
+    const st = this.state, id = felloneDi(st, st.current), r = this.faseFelloni() ?? vendi(st, st.current);
+    if (!r.ok || !id) return r;
+    const { taglia } = st.felloni!.felloni[id];
+    this.note(ultimaVittima(st, id), { t: 'fellone', id, k: 'trattativa', scudi: Math.floor(taglia * FELLONI.vendita.quota), taglia });
+    return r;
+  }
+
+  /** Il Bargello cerca il fellone in una città e nei suoi borghi; la risposta va nel taccuino. */
+  mandaBargello(id: FelloneId, citta: number): ActionResult & { risposta?: Risposta } {
+    return this.faseFelloni() ?? indaga(this.state, this.state.current, id, citta);
+  }
+
+  /** I gendarmi in un luogo preciso: la taglia, o le spese. */
+  mandaGendarmi(id: FelloneId, l: Luogo): ActionResult & { esito?: EsitoAccusa } {
+    const no = this.faseFelloni();
+    if (no) return no;
+    const { taglia } = this.state.felloni!.felloni[id], r = accusa(this.state, this.state.current, id, l), e = r.esito;
+    if (!r.ok || !e) return r;
+    this.log(`i suoi gendarmi ${e.preso ? 'prendono' : 'mancano'} ${NOME_FELLONE[id]}`);
+    this.record({ t: 'fellone', id, k: e.preso ? 'preso' : 'mancato', scudi: e.scudi, taglia, ...(e.preso ? { padrone: e.padrone } : {}) });
+    return r;
+  }
+
+  /** Un segno a mano nel proprio taccuino. */
+  segnaTaccuino(id: FelloneId, l: Luogo): ActionResult {
+    return this.faseFelloni() ?? segna(this.state, this.state.current, id, l);
   }
 
   /** Riforma delle gabelle: domanda gonfiata dall'abitudine e ricarico dei mercanti sfiduciati. */
@@ -1279,8 +1442,8 @@ export class Game {
     sc.borghi = rr;
     // i borghi derubati dai ladri di un altro signore: adesso si viene a sapere
     for (const b of p.borghi) if (b.derubato) {
-      const { qty, da } = b.derubato, x = { nome: b.nome, qty, ...(da === undefined ? {} : { da }) };
-      (sc.derubati ??= []).push(x);
+      const { qty, da, preso } = b.derubato, x = { nome: b.nome, qty, ...(da === undefined ? {} : { da }) };
+      (sc.derubati ??= []).push({ ...x, ...(preso ? { preso } : {}) });
       this.record({ t: 'derubato', ...x });
       delete b.derubato;
     }
@@ -1474,6 +1637,8 @@ export class Game {
     }
     if (this.ritornoGabbati()) return;
     if (this.visitaChiamata()) return;
+    const colpo = colpoAtteso(this.state, this.state.current, 'evento');
+    if (colpo) return this.apriColpo(colpo);
     if (this.cignoNero()) return;
     this.estraiEvento();
   }
@@ -1486,9 +1651,11 @@ export class Game {
     const riot = p.umore === undefined ? 0 : Math.round(riotSlots(umoreOf(p)) * (ha(p, 'peppone') ? PERSONAGGI.peppone.rivolte : 1)), fuga = fugaSlots(p), attack = p.patti ? attackSlots(p) : -1;
     // ricorrenza: un imprevisto non militare non torna dallo stesso signore prima di RICORRENZA_ANNI anni
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
-    const pausa = (e: RandomEvent) => ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q);
+    // finché il suo fellone è in giro, la disgrazia non capita per caso (la rivolta sì: è figlia delle gabelle)
+    const daFellone = (e: RandomEvent) => (e.id === ALLUVIONE && inGioco(this.state, 'chiusa')) || (e.id === CIAMBELLANO && inGioco(this.state, 'sgraffigna'));
+    const pausa = (e: RandomEvent) => daFellone(e) || (ricorrenza && haRicorrenza(e) && inPausa(p, eventKey(e.id), q));
     let ev = this.state.options.mazzo
-      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), decime: libero ? pesoDecime(p) : 0, senzaPeste: !!this.state.scalars.borghi, extra: this.rules?.deck?.(this), ...(ricorrenza ? { inPausa: pausa } : {}) })
+      ? drawEvent(this.rng, { q, riot, fuga, attack, impresa, briganti: pesoCovi(p), decime: libero ? pesoDecime(p) : 0, senzaPeste: !!this.state.scalars.borghi, extra: this.rules?.deck?.(this), ...(ricorrenza || this.state.felloni ? { inPausa: pausa } : {}) })
       : rollEvent(this.rng, this.state.options, riot, attack, impresa, fuga);
     this.sync();
     // senza mazzo la casella resta vuota (il numero di RND non cambia)
@@ -1546,6 +1713,10 @@ export class Game {
   esitoAbilita(riusciti: number): void {
     const ph = this.state.phase;
     if (ph.kind !== 'evento' || !ph.abilita || !ph.awaitingChoice) throw new Error('nessun imprevisto da affrontare nella città');
+    if (ph.fellone) {
+      const n = Math.max(0, Math.min(ABILITA[ph.abilita].n, Math.floor(riusciti)));
+      return this.chiudiColpo(ph.fellone, dannoAbilita(ph.abilita, n), { riusciti: n });
+    }
     this.abilitaRidotta(EVENTS.find(e => e.id === ph.eventId)!, ph.abilita, riusciti);
   }
 
@@ -1563,6 +1734,7 @@ export class Game {
   inseguiCiambellano(preso: boolean, bot = false): void {
     const ph = this.state.phase, ev = EVENTS.find(e => e.id === CIAMBELLANO)!;
     if (!bot && (ph.kind !== 'evento' || !ph.caccia || !ph.awaitingChoice)) throw new Error('nessun ciambellano in fuga');
+    if (!bot && ph.kind === 'evento' && ph.fellone) return this.chiudiColpo(ph.fellone, preso ? 0 : 1, { preso });
     if (!preso) {
       this.eventoFisso(ev);
       const out = this.state.phase.kind === 'evento' ? this.state.phase.outcome : undefined;
@@ -2104,6 +2276,7 @@ export class Game {
   private chiudiAnno(): boolean {
     const st = this.state;
     this.rules?.onYearClose?.(this);
+    for (const x of annoFelloni(st)) this.note(x.player, x.fact);
     if (st.dinastia) {
       this.electKing();
       // la legittimità del re: un anno di regno in più, la stanchezza, il re troppo potente

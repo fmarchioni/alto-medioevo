@@ -415,8 +415,9 @@ export function effectBadges(o: EventOutcome): string {
   return `<div class="badges">${all || '<span class="badge">nessun effetto</span>'}</div>`;
 }
 
-export function renderEventComic(eventId: number, title: string, t: ComicText, dono?: FactionId): string {
-  const art = isPainted() ? (dono ? illustrationUrl(DONI_FAZIONE[dono].art) : eventIllustration(eventId)) : undefined;
+/** `arte`: un dipinto al posto di quello dell'imprevisto (il colpo di un fellone). */
+export function renderEventComic(eventId: number, title: string, t: ComicText, dono?: FactionId, arte?: string): string {
+  const art = isPainted() ? (arte ? illustrationUrl(arte) : dono ? illustrationUrl(DONI_FAZIONE[dono].art) : eventIllustration(eventId)) : undefined;
   if (art) return illustrated(art, t, title);
   return panel(COMICS[eventId].scene(t.line), t.sound, t.caption, title);
 }

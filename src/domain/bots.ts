@@ -27,6 +27,7 @@ import { RANK_THRESHOLDS, wealthIndex } from './rank';
 import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
+import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, costoTrasloco, FELLONI_ID, felloneDi, posti, sospetti, speseLegali } from './felloni';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
 import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
@@ -184,13 +185,58 @@ function botSemina(c: Ctx, level: BotLevel): void {
   if (fatta) log.push(fatta === 'maggese' ? 'lascia i campi a maggese' : `semina ${n(seme)} misure di ${fatta}`);
 }
 
-/** Il computer manda Gennarone a rubare: il facile ogni tanto, gli altri ogni anno, nel borgo più ricco. */
+/**
+ * Il computer manda Gennarone a rubare: il facile ogni tanto e dove capita, gli altri ogni anno, dove il bottino vale il rischio
+ * (un arresto costa il maltolto e circa due anni di furti).
+ */
 function botFurto(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
+  // in prigione: la cauzione, se le casse lo permettono (il facile una volta su due)
+  if (!g.bloccoCauzione() && g.player.scudi >= 5 * PERSONAGGI.gennarone.cauzione && (level !== 'facile' || rnd() < 0.5) && g.pagaCauzione().ok) log.push('paga la cauzione di Gennarone');
   if (g.bloccoFurto() || (level === 'facile' && rnd() > 0.5)) return;
-  const tt = g.bersagliLadri();
-  const t = !tt.length ? undefined : level === 'facile' ? tt[Math.floor(rnd() * tt.length)] : tt.reduce((a, b) => (b.qty > a.qty ? b : a));
+  const tt = g.bersagliLadri(), max = Math.max(...tt.map(x => x.qty));
+  const vale = (x: (typeof tt)[number]) => x.qty * (1 - x.rischio) - 2 * max * x.rischio;
+  const t = !tt.length ? undefined : level === 'facile' ? tt[Math.floor(rnd() * tt.length)] : tt.reduce((a, b) => (vale(b) > vale(a) ? b : a));
   if (g.ruba(t ? { signore: t.signore, borgo: t.borgo } : {}).ok) log.push('manda Gennarone a rubare del grano');
+}
+
+/**
+ * I felloni: il computer usa solo il proprio taccuino e ciò che sanno tutti. Il suo fellone lo manda contro il più ricco (il medio a
+ * sorte, il facile ogni tanto), lo sposta o lo vende quando sente odore di gendarmi; a caccia manda il Bargello finché i luoghi
+ * possibili sono più di due, poi i gendarmi. Niente di segreto va nel resoconto del turno.
+ */
+function botFelloni(g: Game, level: BotLevel): void {
+  const st = g.state, f = st.felloni, i = st.current, p = g.player;
+  if (!f) return;
+  const r = new Mulberry32((f.rng ^ Math.imul(st.q * 31 + i + 1, 0x9e3779b1)) >>> 0), rnd = () => r.next();
+  const mio = felloneDi(st, i);
+  if (mio) {
+    const x = f.felloni[mio], allarme = (st.scalars.avvisiFelloni ?? []).some(a => a.k === 'domande')
+      || (st.chronicle ?? []).slice(-200).some(e => e.year >= g.year - 1 && e.fact.t === 'fellone' && e.fact.id === mio && e.fact.k === 'mancato');
+    if (level !== 'facile' && !bloccoVendita(st, i) && rnd() < (allarme ? 0.7 : x.colpi.length >= 3 ? 0.5 : 0.1)) g.vendiFellone();
+    else if (level !== 'facile' && allarme && x.vendita === undefined && p.scudi > 5 * costoTrasloco(x) && rnd() < 0.6) {
+      const altri = posti(st).filter(k => k !== x.tana!.posto);
+      if (altri.length) g.spostaTana(altri[Math.floor(rnd() * altri.length)]);
+    }
+    if (!bloccoOrdine(st, i) && (level !== 'facile' || rnd() < 0.5)) {
+      const vv = st.players.map((_, j) => j).filter(j => !bloccoVittima(st, i, j)), estranei = vv.filter(j => !g.parenti(i, j)), tra = estranei.length ? estranei : vv;
+      // Baldaccio va dove ci sono più mercati e più gabella (si sanno tutti e due); gli altri dal più ricco
+      const preda = (j: number) => (mio === 'baldaccio' ? (st.players[j].mercato - 1) * st.players[j].rateCommerzio ** 2 : wealthIndex(st.players[j]));
+      if (tra.length) g.mandaFellone(level === 'difficile' ? tra.reduce((a, b) => (preda(b) > preda(a) ? b : a)) : tra[Math.floor(rnd() * tra.length)]);
+    }
+  }
+  if (level === 'facile' && rnd() < 0.6) return;
+  const id = FELLONI_ID.filter(k => !bloccoBargello(st, i, k) && p.scudi >= 4 * costoBargello(f.felloni[k]) && sospetti(st, i, k).length > 2)
+    .sort((a, b) => f.felloni[b].taglia - f.felloni[a].taglia)[0];
+  if (id) {
+    const citta = [...new Set(sospetti(st, i, id).map(l => l.citta))].filter(c => !cittaEsclusa(st, i, id, c));
+    if (citta.length) g.mandaBargello(id, citta[Math.floor(rnd() * citta.length)]);
+  }
+  for (const k of FELLONI_ID) {
+    if (bloccoGendarmi(st, i, k) || p.scudi < 2 * speseLegali(f.felloni[k])) continue;
+    const ss = sospetti(st, i, k);
+    if (ss.length <= 2) g.mandaGendarmi(k, ss[Math.floor(rnd() * ss.length)]);
+  }
 }
 
 /** Ambrogio e Centovele: il grano a prezzo di favore si compra e si rivende subito, finché dura. Il facile non ci pensa. */
@@ -231,6 +277,7 @@ function trade(c: Ctx, level: BotLevel): void {
   }
   g.rules?.botBeforeTrade?.(ext);
   botFurto(c, level);
+  botFelloni(g, level);
   botSemina(c, level);
   // grano oltre il quale la macina rende meno (solo con le espansioni che la limitano)
   const rule = g.macinaRule();

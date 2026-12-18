@@ -138,6 +138,12 @@ export interface Player {
   scongiuro?: number;
   /** anno (q) dell'ultimo furto di Gennarone */
   furto?: number;
+  /** i borghi dove Gennarone ha rubato (`signore`, nome del borgo, ultimo anno): lì, e nei borghi vicini, lo prendono più facilmente */
+  furti?: { signore: number; borgo: string; q: number }[];
+  /** Gennarone è nelle prigioni di un altro signore */
+  cella?: import('./personaggi').Cella;
+  /** anno (q) in cui Gennarone è uscito su cauzione: torna a rubare l'anno dopo */
+  liberato?: number;
   /** per i signori del computer: vocazione (dare grano al popolo o commerciarlo) */
   strategia?: Strategia;
 }
@@ -214,13 +220,17 @@ export interface Scalars {
   /** misure già vendute (Ambrogio) e comprate (Centovele) al prezzo di favore, quest'anno */
   favore?: { sell: number; buy: number };
   /** che cosa ha fatto il personaggio quest'anno: grano del papa ai borghi, scudi dei traffici di Ser Nessuno, l'imprevisto scacciato */
-  personaggio?: { papa?: number; gente?: number; traffici?: number; scacciato?: string; usura?: { da: number; scudi: number }[] };
+  personaggio?: { papa?: number; gente?: number; traffici?: number; scacciato?: string; /** Gennarone è evaso dalle prigioni di questo signore (null: ci ha provato) */ evaso?: number | null; usura?: { da: number; scudi: number }[] };
   /** l'usura dell'anno senza il personaggio dell'usuraio, che paga un tasso suo (assente: è quella di `usura`) */
   usuraPiena?: number;
   /** il fatto del reame aspetta che il signore scelga il suo personaggio (solo con `personaggi`) */
   dopoLaScelta?: boolean;
+  /** le notizie private dei felloni per il signore di turno */
+  avvisiFelloni?: import('./felloni').Avviso[];
+  /** la carta d'inizio turno: il fellone appena arrivato da questo signore. `null`: è arrivato da un altro, e con più persone allo schermo la carta chiusa compare a tutte */
+  felloneArrivo?: import('./felloni').FelloneId | null;
   /** borghi del signore derubati dai ladri di un altro signore; `da`: chi è stato, se si sa */
-  derubati?: { nome: string; qty: number; da?: number }[];
+  derubati?: { nome: string; qty: number; da?: number; /** il ladro è nelle prigioni del signore */ preso?: true }[];
 }
 
 export interface Options {
@@ -292,6 +302,8 @@ export interface Options {
   semina?: boolean;
   /** i personaggi: ognuno ne sceglie uno fra quello della sua città e un sorteggiato (src/domain/personaggi.ts) */
   personaggi?: boolean;
+  /** i felloni: sabotatori al servizio segreto dei signori, taccuini, Bargello e gendarmi (src/domain/felloni.ts); mai da soli */
+  felloni?: boolean;
   /** la rendita maggiorata: tutte le voci della rendita (bevere, macina, mercati, opifici) per RENDITA.moltiplicatore (src/domain/economy.ts) */
   rendita?: boolean;
 }
@@ -345,10 +357,11 @@ export const GAME_OPTIONS: Options = {
   rendita: true,
   semina: true,
   personaggi: true,
+  felloni: true,
 };
 
 export type Phase =
-  | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome; /** il borgo vicino da cui vengono i profughi */ da?: string;
+  | { kind: 'fatto'; id: FattoId; awaitingChoice: boolean; outcome?: FattoOutcome; /** la disgrazia è opera di un fellone */ fellone?: import('./felloni').FelloneId; /** il borgo vicino da cui vengono i profughi */ da?: string;
     /** l'incendio con la città: i focolai da spegnere con un clic, prima della scelta (Game.spegniIncendio) */ fiamme?: true;
     /** le cavallette con la città: gli sciami da scacciare con un clic (Game.scacciaCavallette) */ sciami?: true;
     /** il ciambellano con la città: in fuga col furto, da prendere con un clic (Game.inseguiCiambellanoFatto) */ caccia?: true;
@@ -364,7 +377,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; /** la disgrazia è opera di un fellone */ fellone?: import('./felloni').FelloneId; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
     /** un imprevisto di abilità con la città (events.ts ABILITA): si aspettano i clic sui bersagli (Game.esitoAbilita) */ abilita?: import('./events').Abilita }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
@@ -438,6 +451,8 @@ export interface RenditePreview {
 }
 
 export interface EventOutcome {
+  /** il colpo di un fellone (src/domain/felloni.ts) */
+  colpo?: import('./felloni').EsitoColpo;
   scudi: number;
   servi: number;
   /** grano perso (rivolta, fazioni) */
@@ -498,6 +513,8 @@ export interface GameState {
   contenders?: number[];
   /** sorte dei fatti del reame (solo con `options.fatti`) */
   fatti?: FattiState;
+  /** i felloni, le tane e i taccuini (solo con `options.felloni`) */
+  felloni?: import('./felloni').FelloniState;
   /** anni (q) in cui cominciano le epidemie di peste, decisi in anticipo (solo con `borghi`) */
   epidemie?: number[];
   /** sequenze delle annate (solo con `options.annate`) */
@@ -529,9 +546,11 @@ export type ChronicleFact =
   /** il raccolto della semina dell'anno prima */
   | { t: 'raccolto'; tipo: import('./semina').TipoSemina; seme: number; qty: number }
   /** il personaggio scelto; l'imprevisto scacciato da Zia Malocchia; i nati in più di Fra' Cerotto */
-  | { t: 'personaggio'; id: import('./personaggi').PersonaggioId; k: 'scelto' | 'scacciato'; evento?: string }
+  | { t: 'personaggio'; id: import('./personaggi').PersonaggioId; k: 'scelto' | 'scacciato' | /** Gennarone: su cauzione, o evaso */ 'liberato' | 'evaso' | /** solo nelle partite salvate prima del 2026-12-18 */ 'evasioneFallita'; evento?: string; /** Gennarone fuori di prigione: il signore che lo teneva in prigione */ signore?: number; scudi?: number }
+  /** i felloni: solo ciò che sanno tutti (il padrone si scopre all'arresto) */
+  | import('./felloni').NotiziaFellone
   /** Gennarone ha rubato il grano di un borgo (`vittima`, `borgo`) o di un convoglio */
-  | { t: 'furto'; qty: number; scudi?: number; scoperto?: boolean; guerra?: boolean; vittima?: number; borgo?: string }
+  | { t: 'furto'; qty: number; scudi?: number; scoperto?: boolean; guerra?: boolean; vittima?: number; borgo?: string; /** preso e chiuso nelle prigioni della vittima */ preso?: true }
   /** un borgo del signore derubato (`da`: il ladro, se scoperto) */
   | { t: 'derubato'; nome: string; qty: number; da?: number }
   /** servi mandati a lavorare un anno in un borgo, e il loro ritorno (`scudi` assente) con i morti di peste */
