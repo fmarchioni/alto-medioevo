@@ -104,7 +104,7 @@ export const rules: ExpansionRules = {
   signori: SUBS.some(s => REGOLE[s].signori),
 
   init(state) {
-    // chi non ha scelto: secondo il feudo, o "a sorte" per avere metà mercanti e metà guerrieri. La sorte viene dai feudi
+    // chi non ha scelto riceve la vocazione che porta a metà mercanti e metà guerrieri. La sorte viene dai feudi
     // assegnati (e dai nomi): ricaricando la stessa partita non cambia
     let h = 2166136261;
     for (const p of state.players) for (const c of `${p.feudo}|${p.name}|`) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
@@ -196,6 +196,10 @@ export const rules: ExpansionRules = {
   arruolati: g => con(g.state, SPADE_ID, () => spade.arruolati?.(g) ?? 0),
   perdeSoldati: (g, n) => con(g.state, SPADE_ID, () => spade.perdeSoldati?.(g, n)),
   factionDefense: g => con(g.state, SPADE_ID, () => spade.factionDefense?.(g) ?? { soldati: 0, mura: 1 }),
+  offerteFiera: (g, i) => con(g.state, VIE_ID, () => vie.offerteFiera!(g, i)),
+  offertePreviste: (g, i) => con(g.state, VIE_ID, () => vie.offertePreviste!(g, i)),
+  promettiOfferta: (g, i, o) => con(g.state, VIE_ID, () => vie.promettiOfferta!(g, i, o)),
+  guarnigione: (g, i) => con(g.state, SPADE_ID, () => spade.guarnigione!(g, i)),
   cerchieOpera: (g, i) => con(g.state, SPADE_ID, () => spade.cerchieOpera?.(g, i) ?? 0),
   visitaChiamata: g => con(g.state, SPADE_ID, () => spade.visitaChiamata?.(g) ?? null),
   // alla successione l'erede può cambiare vocazione

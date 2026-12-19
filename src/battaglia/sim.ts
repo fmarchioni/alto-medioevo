@@ -87,6 +87,11 @@ export interface Setup {
    * Niente saccheggio né resa: vince chi resta in campo.
    */
   campale?: { milizia: number; arcieri?: number };
+  /**
+   * I servi che prendono le armi accanto ai `difensori` (le fazioni, miliziaOrde): `uomini` in tutto, di cui `arcieri` con
+   * l'arco da caccia; `merli`: la parte dei soldati che sale sulle mura (se manca metà). Se manca, la regola di sempre (miliziaDi).
+   */
+  popolo?: { uomini: number; arcieri: number; merli?: number };
   /** la cavalleria di ciascuna parte (uomini, presi dai fanti): vedi CAVALLERIA */
   cavalleria?: { att?: number; dif?: number };
   /** la battaglia a tabella (regista.ts): senza mura, chi cade e la rotta li decide la tabella (prova, 2026-12-10) */
@@ -116,6 +121,8 @@ export interface Unita {
   passo: number;
   /** tessera di mura su cui sta (arcieri della guarnigione) */
   posto?: number;
+  /** un servo in armi, non un soldato (Setup.popolo) */
+  popolano?: true;
   /** sceso dalle mura durante il saccheggio: va a tirare su chi saccheggia */
   sortita?: boolean;
   /** assalitore staccato dal saccheggio per dare la caccia a uno di quelli della sortita (il suo id) */
@@ -570,9 +577,9 @@ export class Assalto {
       for (let a = 0; a < o.size; a++) for (let b = 0; b < o.size; b++) this.tiles.set(tileKey(o.gx + a, o.gy + b), s);
     }
     // i popolani prendono le armi solo se il feudo non ha soldati (il mercante senza milizia): altrimenti intralciano
-    const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : miliziaDi(setup.difensori, setup.servi);
+    const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : setup.popolo ? Math.max(0, Math.round(setup.popolo.uomini)) : miliziaDi(setup.difensori, setup.servi);
     // in campo aperto i servi armati possono uscire insieme ai soldati (l'assalto al covo dei borghi): contano tutti
-    this.difesa = setup.campale ? setup.difensori + milizia : setup.difensori || milizia;
+    this.difesa = setup.campale || setup.popolo ? setup.difensori + milizia : setup.difensori || milizia;
     this.per = perOmino(setup.soldati, setup.difensori + milizia);
     const n = (k: number) => Math.max(k > 0 ? 1 : 0, Math.round(k / this.per));
     this.inizio = { att: n(setup.soldati), dif: n(this.difesa) };
@@ -1080,7 +1087,7 @@ export class Assalto {
   private guarnigione(n: number, milizia: number): void {
     // metà degli uomini sulle mura (senza mura tutti a terra), i più dal lato del nemico; a terra gli arcieri sono quanti ne ha
     // chi assale (schieraGuerra: il 45%), così in campo aperto a pari forze le due schiere sono uguali
-    const mura = this.cerchia.length ? Math.round(n * 0.5) : 0, aTerraArco = this.arcieriATerra() ? Math.round(n * ARCIERI_GUERRA) : 0;
+    const mura = this.cerchia.length ? Math.round(n * (this.setup.popolo?.merli ?? 0.5)) : 0, aTerraArco = this.arcieriATerra() ? Math.round(n * ARCIERI_GUERRA) : 0;
     const fronte = 2 * RING_2;
     for (let i = 0; i < mura; i++) {
       const suFronte = i % 4 !== 3;
@@ -1096,7 +1103,7 @@ export class Assalto {
     if (!libere.length) libere.push([14, 18]);
     const aTerra = (tipo: Tipo) => {
       const l = libere[Math.floor(this.rnd() * libere.length)];
-      this.nuova('dif', tipo, l[0] + 0.3 + this.rnd() * 0.4, l[1] + 0.3 + this.rnd() * 0.4);
+      return this.nuova('dif', tipo, l[0] + 0.3 + this.rnd() * 0.4, l[1] + 0.3 + this.rnd() * 0.4);
     };
     // la cavalleria, presa dai soldati a terra, aspetta in riserva dietro la porta più minacciata (a sud)
     const cav = Math.max(0, Math.min(n - mura - aTerraArco, Math.round((this.setup.cavalleria?.dif ?? 0) / this.per)));
@@ -1107,7 +1114,11 @@ export class Assalto {
     }
     for (let i = 0; i < aTerraArco; i++) aTerra('arciere');
     for (let i = mura + cav + aTerraArco; i < n; i++) aTerra('fante');
-    for (let i = 0; i < milizia; i++) aTerra('milizia');
+    const archi = this.setup.popolo ? Math.round((milizia * this.setup.popolo.arcieri) / Math.max(1, this.setup.popolo.uomini)) : 0;
+    for (let i = 0; i < milizia; i++) {
+      const u = aTerra(i < archi ? 'arciere' : 'milizia');
+      if (this.setup.popolo) u.popolano = true;
+    }
   }
 
   /** In campo aperto: i soldati in prima fila davanti alla porta, i servi armati dietro e ai lati, gli arcieri in fondo. */
@@ -2921,6 +2932,12 @@ export class Assalto {
   }
 
   /** I conti della battaglia, in soldati. */
+  /** La parte dei caduti di chi difende che erano servi in armi (Setup.popolo), da 0 a 1. */
+  quotaPopolani(): number {
+    const morti = this.unita.filter(u => u.parte === 'dif' && u.morto !== undefined);
+    return morti.length ? morti.filter(u => u.popolano).length / morti.length : 0;
+  }
+
   conti(): { caduti: number; nemici: number; catapulte: number; case: number; brecce: number } {
     const att = this.unita.filter(u => u.parte === 'att' && u.tipo !== 'catapulta' && u.morto === undefined).length;
     const dif = this.unita.filter(u => u.parte === 'dif' && u.morto === undefined).length;

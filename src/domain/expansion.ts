@@ -81,6 +81,13 @@ export interface ExpansionRules {
   combatteSoldati?(g: Game, caduti: number, vinta: boolean): void;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
+  /** soldati nel fortino e cerchie di mura finite del signore i, come li vede chi è in città (assente: partita senza soldati) */
+  guarnigione?(g: Game, i: number): { soldati: number; mura: number };
+  /** le offerte del signore i alla fiera dei mercanti ancora aperta: un fellone può spiarle (assente: niente fiere) */
+  offerteFiera?(g: Game, i: number): import('./felloni').OffertaVista[];
+  /** le offerte che il signore del computer i, che deve ancora giocare, farebbe alla fiera di quest'anno; e quella che gli si fa fare davvero */
+  offertePreviste?(g: Game, i: number): import('./felloni').OffertaVista[];
+  promettiOfferta?(g: Game, i: number, o: import('./felloni').OffertaVista): void;
   /** le ere: cerchie di mura del signore i, costruite o in costruzione, che contano per l'opera dell'era (assente: partita senza mura) */
   cerchieOpera?(g: Game, i: number): number;
   /** rincaro (o sconto, se negativo) dell'usura in punti percentuali per il signore di turno, sommato a inizio turno a quella del raccolto, mai sotto zero (assente: 0) */

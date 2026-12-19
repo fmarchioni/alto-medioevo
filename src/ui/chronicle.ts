@@ -107,6 +107,8 @@ interface Articolo {
   group?: string;
   ev?: Facts<'event'>[number];
   tono: Tono;
+  /** Una notizia di tutto il regno: il signore nel cui racconto sta non c'entra, e non si nomina. */
+  regno?: true;
   parts: Parte[];
 }
 
@@ -183,14 +185,14 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
   let ord = 0;
   const vita = pys.map(py => {
     const { p } = py, feudo = FEUDI[p.feudo];
-    const add = (prio: number, title: string, text: string, tono: Tono, o: { art?: string; group?: string; ev?: Articolo['ev']; titolo?: Articolo['titolo'] } = {}) => {
+    const add = (prio: number, title: string, text: string, tono: Tono, o: { art?: string; group?: string; ev?: Articolo['ev']; titolo?: Articolo['titolo']; regno?: true } = {}) => {
       if (!text) return;
       const g = o.group ? articoli.find(a => a.group === o.group) : undefined;
       if (g) {
         g.parts.push({ who: py.index, text });
         g.prio = Math.min(g.prio, prio);
         if (!g.art) g.art = o.art;
-      } else articoli.push({ prio, ord: ord++, title, titolo: o.titolo, tono, art: o.art, group: o.group, ev: o.ev, parts: [{ who: py.index, text }] });
+      } else articoli.push({ prio, ord: ord++, title, titolo: o.titolo, tono, art: o.art, group: o.group, ev: o.ev, regno: o.regno, parts: [{ who: py.index, text }] });
     };
     const end = py.of('yearEnd')[0];
 
@@ -252,7 +254,7 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
     for (const f of py.of('derubato')) if (f.da === undefined) add(2, `I ladri di ${f.nome}`, `Una notte sparirono ${n(f.qty)} misure di grano dai granai di ${f.nome}: nessuno seppe mai chi avesse mandato i ladri.`, 'mistero', { art: 'contrabbando' });
     for (const f of py.of('fellone')) {
       const x = felloneNotizia(f, feudo, esc(players[f.padrone ?? -1]?.name ?? 'qualcuno'));
-      add(2, x.titolo, x.testo, x.tono, x.art ? { art: x.art } : undefined);
+      add(2, x.titolo, x.testo, x.tono, { art: x.art, regno: x.regno });
     }
     for (const f of py.of('bancarotta')) add(2, `La rovina di ${feudo}`, `Chiuse l'anno con ${n(-f.scudi)} scudi di debiti: gli usurai lo fecero arrestare, e uscì dalla storia del regno.`, 'rovina');
 
@@ -521,6 +523,8 @@ const LUNGHEZZA = {
 
 /** Quante miniature al più in una pagina: oltre, gli articoli restano di solo testo. */
 const MAX_MINIATURE = 8;
+/** Miniature dipinte che non mostrano il fatto (un re che riceve gente, non un arresto): si usa il dipinto trasformato. */
+const MINIATURE_SBAGLIATE = ['impresa-arresto'];
 
 /**
  * La miniatura di un articolo: dipinta (public/sprites/miniature) se c'è; altrimenti il dipinto
@@ -529,7 +533,7 @@ const MAX_MINIATURE = 8;
 function miniatura(a: Articolo): string {
   const cornice = (inner: string) => `<figure class="gz-mini"><div class="gz-oro"><div class="gz-rosa"><div class="gz-azzurra">${inner}</div></div></div></figure>`;
   const alt = `miniatura: ${a.title}`;
-  if (a.art && MINIATURE.includes(a.art)) return cornice(`<img class="gz-dipinta" src="${miniatureUrl(a.art)}" alt="${alt}">`);
+  if (a.art && MINIATURE.includes(a.art) && !MINIATURE_SBAGLIATE.includes(a.art)) return cornice(`<img class="gz-dipinta" src="${miniatureUrl(a.art)}" alt="${alt}">`);
   if (a.art) return cornice(`<img data-m13 class="gz-attesa" src="${illustrationUrl(a.art)}" alt="${alt}">`);
   const ev = a.ev;
   return ev ? cornice(eventMiniature(ev.id, ev.choice ? { scudi: ev.scudi, servi: ev.servi, choice: ev.choice } : undefined)) : '';
@@ -548,11 +552,11 @@ function articolo(a: Articolo, players: Player[], cls: string, mini: boolean, ta
   }
   // il cronista apre l'articolo, e lo chiude con un commento finché il testo non è lungo quanto la miniatura
   const lead = attacco(a.tono, luoghi(blocchi.map(b => FEUDI[players[b.who].feudo])), a.title);
-  const chi = (b: Parte) => `${titleName(players[b.who].title)} ${esc(players[b.who].name)} da ${FEUDI[players[b.who].feudo]}.`;
+  const chi = (b: Parte) => a.regno ? '' : `${titleName(players[b.who].title)} ${esc(players[b.who].name)} da ${FEUDI[players[b.who].feudo]}.`;
   const len = lead.length + blocchi.reduce((s, b) => s + chi(b).length + b.text.length + 2, 0);
   const coda = chiuse(a.tono, len, target, a.title).join(' ');
   const titolo = a.titolo ? a.titolo(luoghi(blocchi.map(b => FEUDI[players[b.who].feudo]))) : a.title;
-  const corpo = blocchi.map((b, k) => `<p><span class="gz-chi">${chi(b)}</span> ${b.text}${k === blocchi.length - 1 && coda ? ` ${coda}` : ''}</p>`).join('');
+  const corpo = blocchi.map((b, k) => `<p>${a.regno ? '' : `<span class="gz-chi">${chi(b)}</span> `}${b.text}${k === blocchi.length - 1 && coda ? ` ${coda}` : ''}</p>`).join('');
   return `<article class="chr-entry gz-articolo${cls}"><h3 class="gz-rubrica">${titolo}</h3>${mini ? miniatura(a) : ''}<p class="gz-attacco">${lead}</p>${corpo}</article>`;
 }
 

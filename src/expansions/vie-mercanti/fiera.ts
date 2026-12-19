@@ -120,6 +120,8 @@ export interface Fiera {
   quote: number[];
   /** offerte a buste chiuse */
   offerte: Offerta[];
+  /** offerte che i signori del computer faranno di sicuro al loro turno: un fellone le ha già raccontate al suo padrone */
+  promesse?: Offerta[];
   /** consoli comprati: il signore vince quel contratto al prezzo base, se non si scopre */
   console?: { player: number; contract: number }[];
   /** chi ha bandito la fiera (indice di PROMOTORI; assente nei salvataggi vecchi) */

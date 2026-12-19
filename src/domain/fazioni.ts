@@ -7,7 +7,8 @@
  * geografici: dipende dalla città del signore. Ogni fazione colpisce una
  * parte diversa dell'economia e offre scelte proprie; alcune scelte lasciano
  * un patto che dura da 3 a 8 anni e cambia rendite, raccolto e probabilità di
- * nuovi attacchi (un tributo li richiama, un protettorato li allontana).
+ * nuovi attacchi. Chi è venuto non torna subito: pagato o sazio di bottino lascia
+ * in pace il feudo per 3 anni, respinto per 6 (TREGUE).
  */
 import { INT } from './economy';
 import { Mulberry32 } from './rng';
@@ -86,29 +87,50 @@ export const LEVA_ANNI = 2;
 // ---------------------------------------------------------------- orde e difesa
 
 /**
- * Uomini di un'orda: crescono del 16% l'anno, così da tenere il passo con
- * i feudi che crescono. Ogni fazione ha la sua forza (gli Ungari arrivano in
- * massa, i Saraceni con poche navi), e ogni orda varia del ±20%.
+ * Uomini di un'orda per il dado: crescono del 12% l'anno fino al 916, poi del 6%, quanto la difesa di un feudo che cresce. Ogni
+ * fazione ha la sua forza, e ogni orda varia del ±20%. Con SERVO_VALUE e i valori di Spade e Castelli (un soldato vale 2 nemici,
+ * una cerchia il 25%) danno le vittorie volute il 2026-12-19: nel 901 38% coi soli servi e 50% con 60 soldati; nel 906 30%, 50% con
+ * 100 soldati e 65% con una cerchia; nel 910 10%, 30% con 100 e 50% con 200; nel 916 3%, 30% con 200 e una cerchia, 60% con 400 e due.
  */
-export let HORDE_BASE = 450;
-export let HORDE_GROWTH = 1.16;
+export let HORDE_BASE = 250;
+export let HORDE_GROWTH = 1.12;
+export let HORDE_GROWTH_DOPO = 1.06;
+export const HORDE_PIENA = 16;
+/** quante volte l'orda del 900 è quella dell'anno 900 + q: `g` l'anno fino a HORDE_PIENA, poi meno */
+const crescitaOrda = (q: number, g = HORDE_GROWTH) => g ** Math.min(q, HORDE_PIENA) * HORDE_GROWTH_DOPO ** Math.max(0, q - HORDE_PIENA);
+
+/**
+ * Gli uomini sul campo animato, dove un uomo vale un uomo e conta come si combatte: `base` nel 900, in crescita come quella
+ * del dado ma più piano. Contro una guarnigione
+ * che supera la parte `guarnigione` dei loro uomini vengono in forze: `rinforzo` per ogni parte in più, fino a `massimo` (senza,
+ * 200 soldati nel 910 vincevano quattro volte su cinque). Tarato sulle stesse vittorie del dado: tools/taratura/orde.run.ts.
+ */
+export const CAMPO = { base: 98, crescita: 1.076, guarnigione: 0.5, rinforzo: 1.1, massimo: 0.6 };
+/** Quanti uomini porta sul campo ogni fazione: chi combatte peggio (i Saraceni cedono presto) viene in più, ma resta più debole. */
+export const CAMPO_FAZIONE: Record<FactionId, number> = { franchi: 0.87, ungari: 1.07, longobardi: 0.92, bizantini: 0.87, saraceni: 1.3 };
+/** Gli uomini che scendono in campo per un'orda di `nemici` (il conto del dado) nell'anno 900 + q, contro `soldati` nel fortino. */
+export function uominiInCampo(f: FactionId, nemici: number, q: number, soldati = 0): number {
+  const tipici = CAMPO.base * crescitaOrda(q, CAMPO.crescita), rinforzo = 1 + Math.min(CAMPO.massimo, CAMPO.rinforzo * Math.max(0, soldati / tipici - CAMPO.guarnigione));
+  return Math.max(20, Math.round(tipici * CAMPO_FAZIONE[f] * (nemici / hordeSize(f, q, 0.5)) * rinforzo));
+}
 /** Gli Ungari vengono per il grano: un feudo che ne ha meno di queste misure non lo assalgono, e si sorteggia un'altra carta. */
 export let UNGARI_GRANO_MIN = 1000;
 /** Carte che si possono scartare così nello stesso anno, prima di lasciarlo senza imprevisto. */
 export const UNGARI_TENTATIVI = 5;
 
-export const FACTION_STRENGTH: Record<FactionId, number> = { franchi: 1.1, ungari: 1.25, longobardi: 1, bizantini: 1.05, saraceni: 0.9 };
-/** un servo armato alla meglio vale mezzo soldato nemico */
-export let SERVO_VALUE = 0.5;
+/** La forza di ogni fazione (1: la media): l'orda del dado, quel che chiede per non combattere e quel che lascia se vinta. Segue quanto è dura sul campo. */
+export const FACTION_STRENGTH: Record<FactionId, number> = { franchi: 1.1, ungari: 0.95, longobardi: 1.08, bizantini: 1.07, saraceni: 0.8 };
+/** un servo armato alla meglio vale meno di un quinto di nemico */
+export let SERVO_VALUE = 0.18;
 /** probabilità di vittoria mai sotto il 5% né sopra il 95%: la fortuna conta sempre un poco */
 export let MIN_WIN = 0.05;
 export let MAX_WIN = 0.95;
 
 /** Uomini dell'orda di `f` nell'anno 900 + q (r: numero casuale in [0,1)). */
 export const hordeSize = (f: FactionId, q: number, r: number) =>
-  Math.max(50, Math.round(HORDE_BASE * HORDE_GROWTH ** q * FACTION_STRENGTH[f] * (0.8 + 0.4 * r)));
+  Math.max(50, Math.round(HORDE_BASE * crescitaOrda(q) * FACTION_STRENGTH[f] * (0.8 + 0.4 * r)));
 
-/** Forze del signore: i servi (mezzo nemico ciascuno), più soldati e mura delle espansioni. */
+/** Forze del signore: i servi (SERVO_VALUE nemici ciascuno), più soldati e mura delle espansioni. */
 export interface Defense {
   /** forza dei servi */
   servi: number;
@@ -137,8 +159,9 @@ export function winChance(defense: number, horde: number): number {
 // ---------------------------------------------------------------- patti
 
 export type PactKind =
-  | 'respinti' // vittoria: la fazione torna meno spesso
-  | 'tributari' // tributo pagato: la fazione torna più spesso, e gli attacchi in genere
+  | 'respinti' // vittoria: la fazione non torna per un pezzo
+  | 'tributari' // tributo pagato: la fazione lascia in pace il feudo per qualche anno
+  | 'sazi' // sconfitta, o saccheggio lasciato fare: se ne sono andati col bottino, e per qualche anno non tornano
   | 'matrimonio' // Franchi: nessun attacco franco
   | 'vassallo' // Longobardi: nessun attacco longobardo, meno attacchi, ma tassa sul raccolto
   | 'protettorato' // Bizantini: quasi nessun attacco, commercio più ricco, tributo annuo
@@ -158,7 +181,7 @@ export interface Pact {
 }
 
 export const PACT_YEARS: Record<PactKind, number> = {
-  respinti: 6, tributari: 5, matrimonio: 8, vassallo: 8, protettorato: 8, corrotti: 4, accordi: 8, clausole: 8, devastati: 3, parentela: 999, vendetta: 7, giogo: GIOGO_ANNI - 1,
+  respinti: 6, tributari: 3, sazi: 3, matrimonio: 8, vassallo: 8, protettorato: 8, corrotti: 4, accordi: 8, clausole: 8, devastati: 3, parentela: 999, vendetta: 7, giogo: GIOGO_ANNI - 1,
 };
 
 /** Dinastia: le rivali di una fazione imparentata con il signore, che vengono più spesso, e di quanto. */
@@ -170,8 +193,11 @@ export const VENDETTA_SLOTS = 2;
 
 /** Effetto dei patti sul peso della fazione nella scelta di chi attacca. */
 const WEIGHT_MOD: Record<PactKind, number> = {
-  respinti: 0.4, tributari: 1.6, matrimonio: 0, vassallo: 0, protettorato: 0, corrotti: 0.3, accordi: 2, clausole: 1, devastati: 1, parentela: 0, vendetta: VENDETTA_PESO, giogo: 0,
+  respinti: 0, tributari: 0, sazi: 0, matrimonio: 0, vassallo: 0, protettorato: 0, corrotti: 0, accordi: 2, clausole: 1, devastati: 1, parentela: 0, vendetta: VENDETTA_PESO, giogo: 0,
 };
+
+/** I patti per cui una fazione non viene e nessun'altra prende il suo posto: anche gli attacchi in tutto calano. */
+const TREGUE: readonly PactKind[] = ['respinti', 'tributari', 'sazi', 'corrotti'];
 
 export let BASE_ATTACK_SLOTS = 4;
 export let MAX_ATTACK_SLOTS = 13;
@@ -245,21 +271,21 @@ export function expirePacts(p: Player, q: number): Pact[] {
 
 /** Caselle (su 32) che diventano un attacco: dipendono dai patti in vigore. */
 export function attackSlots(p: Player): number {
-  const ps = pactsOf(p);
-  const extra = Math.min(2, ps.filter(x => x.kind === 'tributari').length) + (hasPact(p, 'accordi') ? 1 : 0) + (hasPact(p, 'vendetta') ? VENDETTA_SLOTS : 0);
+  const extra = (hasPact(p, 'accordi') ? 1 : 0) + (hasPact(p, 'vendetta') ? VENDETTA_SLOTS : 0);
   let scale = 1;
   if (hasPact(p, 'protettorato')) scale *= PROTETTORATO_SHIELD;
   if (hasPact(p, 'vassallo')) scale *= VASSALLO_SHIELD;
   // il favore: ogni fazione viene per conto suo, quindi un'amica toglie la sua parte di visite, una ostile ne aggiunge
-  if (p.favore) scale *= favoreScale(p);
+  // e così chi è in tregua
+  scale *= visiteScale(p);
   return Math.max(0, Math.min(MAX_ATTACK_SLOTS, Math.round((BASE_ATTACK_SLOTS + extra) * scale)));
 }
 
-/** Quanto il favore cambia le visite in tutto: i pesi della città corretti dal favore, sui pesi della città. */
-function favoreScale(p: Player): number {
+/** Quanto il favore e le tregue cambiano le visite in tutto: i pesi della città corretti, sui pesi della città. */
+function visiteScale(p: Player): number {
   const base = CITY_WEIGHTS[p.feudo] ?? CITY_WEIGHTS[4];
-  const tot = base.reduce((a, x) => a + x, 0);
-  return tot > 0 ? FACTIONS.reduce((a, f, i) => a + base[i] * favoreMod(p.favore?.[f] ?? 0), 0) / tot : 1;
+  const tot = base.reduce((a, x) => a + x, 0), tregua = (f: FactionId) => pactsOf(p).some(x => x.faction === f && TREGUE.includes(x.kind));
+  return tot > 0 ? FACTIONS.reduce((a, f, i) => a + (tregua(f) ? 0 : base[i] * favoreMod(p.favore?.[f] ?? 0)), 0) / tot : 1;
 }
 
 // ---------------------------------------------------------------- favore (le condotte di Spade e Castelli)
@@ -349,10 +375,21 @@ export function pickFaction(p: Player, r: number): FactionId | null {
 
 const share = (scudi: number, pct: number, min: number) => Math.max(min, INT(Math.max(0, scudi) * pct));
 
+/**
+ * Chi è più forte chiede di più, e vinto lascia di più (deciso il 2026-12-19): tributo, riscatto, corruzione e passaggio si
+ * moltiplicano per FACTION_STRENGTH, e il bottino della vittoria è di BOTTINO_PER_NEMICO scudi per ogni uomo dell'orda tipica
+ * dell'anno (a sorte fra il 60% e il 140%). Così con una fazione debole la battaglia è più facile, ma rende meno.
+ */
+export let BOTTINO_PER_NEMICO = 1.5;
+/** Il bottino di una vittoria sulla fazione `f` nell'anno 900 + q (m: numero casuale in [0,1)). */
+export const bottinoVittoria = (f: FactionId, q: number, m: number) => Math.round(BOTTINO_PER_NEMICO * hordeSize(f, q, 0.5) * (0.6 + 0.8 * m));
+
 /** Dote del matrimonio dinastico con una casata franca. */
 export const marriageCost = (p: Player) => share(p.scudi, 0.2, 5000);
-export const tributeCost = (p: Player, f: FactionId) => share(p.scudi, f === 'franchi' ? 0.12 : 0.1, f === 'longobardi' ? 300 : 400);
-export const bribeCost = (p: Player) => share(p.scudi, 0.25, 1500);
+/** Tributo e riscatto: la parte del tesoro, e il minimo in scudi, di una fazione di forza media. */
+export const TRIBUTO = 0.11, TRIBUTO_MIN = 400;
+export const tributeCost = (p: Player, f: FactionId) => share(p.scudi, TRIBUTO * FACTION_STRENGTH[f], Math.round(TRIBUTO_MIN * FACTION_STRENGTH[f]));
+export const bribeCost = (p: Player) => share(p.scudi, 0.25 * FACTION_STRENGTH.bizantini, Math.round(1500 * FACTION_STRENGTH.bizantini));
 /**
  * Il passaggio degli Ungari: la parte del grano che si prendono, da messere; per ogni grado più su (conte, duca, granduca,
  * principe) PASSAGGIO_RANGO in più, fino a PASSAGGIO_MAX. Il grano vale poco al prezzo dell'anno: con un quarto solo,
@@ -361,12 +398,12 @@ export const bribeCost = (p: Player) => share(p.scudi, 0.25, 1500);
 export const PASSAGGIO_GRANO = 0.25;
 export const PASSAGGIO_RANGO = 0.1;
 export const PASSAGGIO_MAX = 0.65;
-/** Col grano, gli Ungari si portano via anche questa parte dei servi: senza, pagare costava ancora 30 volte meno che combattere. */
-export const PASSAGGIO_SERVI = 0.08;
+/** Col grano, gli Ungari si portano via anche questa parte dei servi (era l'8%, quando combatterli costava di più: pagare non deve convenire sempre, né mai). */
+export const PASSAGGIO_SERVI = 0.03;
 /** La parte del grano del passaggio per il signore `p`, secondo il suo grado. */
 export function quotaPassaggio(p: Player): number {
   const rango = p.title > 5 ? p.title - 5 : p.title;
-  return Math.min(PASSAGGIO_MAX, PASSAGGIO_GRANO + PASSAGGIO_RANGO * Math.max(0, rango - 1));
+  return Math.min(PASSAGGIO_MAX, (PASSAGGIO_GRANO + PASSAGGIO_RANGO * Math.max(0, rango - 1)) * FACTION_STRENGTH.ungari);
 }
 /**
  * Sconfitti dal dado, la parte degli scudi che la fazione porta via, come ha sempre fatto coi Franchi: così il danno cresce
@@ -414,6 +451,8 @@ export interface Combattuta {
   resa?: boolean;
   /** i soldati caduti della fazione: tanti servi ne chiede a risarcimento, con la resa */
   caduti?: number;
+  /** gli uomini scesi in campo: gli assalitori, e chi difendeva (soldati e servi in armi) */
+  uomini?: { nemici: number; difesa: number };
   /** il prezzo del grano dell'anno, per pesare scudi e grano nella resa (lo mette Game.chooseFaction) */
   prezzo?: number;
 }
@@ -484,17 +523,17 @@ interface Conti {
  * L'esito della battaglia combattuta. Respinti, il bottino della vittoria è quello di sempre (con `m`, il secondo RND); i danni
  * vengono dal campo, vinta o persa: i caduti, le botteghe bruciate, il restauro, i campi; persa, anche quel che hanno portato via.
  */
-function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, c: Combattuta, cigno: boolean, chiamata: boolean, k: Conti): FactionOutcome {
+function combattutaSul(p: Player, f: FactionId, q: number, out: FactionOutcome, m: number, c: Combattuta, cigno: boolean, chiamata: boolean, k: Conti): FactionOutcome {
   out.win = c.win;
   // la resa si conta sul signore di prima della battaglia, con quel che il nemico ha davvero portato via
   const presi = { scudi: Math.min(Math.max(0, p.scudi), c.scudi), grano: Math.min(Math.max(0, p.grano), c.grano) };
   const resa = c.resa && !c.win ? condizioniResa(p, f, presi, c.caduti ?? 0, c.prezzo ?? 1, cigno || chiamata) : undefined;
   if (c.win) {
-    const loot = { franchi: [400, 1200], ungari: [600, 1500], longobardi: [300, 1000], bizantini: [500, 1200], saraceni: [400, 1200] }[f];
-    k.scudi((loot[0] + (loot[1] - loot[0]) * m) * (cigno ? CIGNO_LOOT : 1));
+    k.scudi(bottinoVittoria(f, q, m) * (cigno ? CIGNO_LOOT : 1));
     k.pact('respinti');
   } else {
     if (cigno) k.pact('giogo');
+    else if (!resa) k.pact('sazi');
     k.scudi(-Math.min(Math.max(0, p.scudi), c.scudi));
     if (c.grano > 0 && p.grano > 0) k.grano(Math.min(1, c.grano / p.grano));
   }
@@ -520,7 +559,7 @@ function combattutaSul(p: Player, f: FactionId, out: FactionOutcome, m: number, 
     resa.servi = Math.min(resa.servi, Math.max(0, p.servi));
     p.servi -= resa.servi;
     out.servi -= resa.servi;
-    // chi si è arreso una volta pagherà ancora: tornano più spesso, come dopo un tributo
+    // pagati: lasciano in pace il feudo per qualche anno, come dopo un tributo
     if (!resa.giogo) k.pact('tributari');
     out.resa = resa;
   }
@@ -559,16 +598,16 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
     out.choice = 'pugna';
     out.win = rng.next() < chance;
     const m = rng.next();
-    if (combattuta) return combattutaSul(p, f, out, m, combattuta, cigno, chiamata, { scudi, grano, lose, pact });
+    if (combattuta) return combattutaSul(p, f, q, out, m, combattuta, cigno, chiamata, { scudi, grano, lose, pact });
     if (out.win) {
-      const loot = { franchi: [400, 1200], ungari: [600, 1500], longobardi: [300, 1000], bizantini: [500, 1200], saraceni: [400, 1200] }[f];
-      scudi((loot[0] + (loot[1] - loot[0]) * m) * (cigno ? CIGNO_LOOT : 1));
+      scudi(bottinoVittoria(f, q, m) * (cigno ? CIGNO_LOOT : 1));
       servi(0.01 + 0.02 * m);
       pact('respinti');
       return out;
     }
     // il grande esercito vincitore saccheggia come sempre, e impone anche il giogo
     if (cigno) pact('giogo');
+    else pact('sazi');
     if (f === 'franchi') {
       scudi(-share(p.scudi, SACCO_SCUDI.franchi, 300));
       servi(0.03 + 0.03 * m);
@@ -610,6 +649,7 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
     case 'mura':
       grano(0.4);
       pact('devastati');
+      pact('sazi');
       break;
     case 'passaggio':
       grano(quotaPassaggio(p));
@@ -635,12 +675,14 @@ export function resolveFaction(p: Player, f: FactionId, opt: FactionOption, rng:
       }
       if (p.scudi >= cost) scudi(-cost);
       else grano(0.25);
-      pact('tributari');
+      // i gabbati non danno tregua: tornano di sicuro
+      if (!out.gabbo) pact('tributari');
       break;
     }
     case 'saccheggio': {
       const a = lose('mercato'), b = lose('opificio');
       if (!a && !b) grano(0.3);
+      pact('sazi');
       break;
     }
     case 'accordi':
@@ -710,6 +752,10 @@ export const REGOLABILI = {
   set HORDE_BASE(v: number) { HORDE_BASE = v; },
   get HORDE_GROWTH() { return HORDE_GROWTH; },
   set HORDE_GROWTH(v: number) { HORDE_GROWTH = v; },
+  get BOTTINO_PER_NEMICO() { return BOTTINO_PER_NEMICO; },
+  set BOTTINO_PER_NEMICO(v: number) { BOTTINO_PER_NEMICO = v; },
+  get HORDE_GROWTH_DOPO() { return HORDE_GROWTH_DOPO; },
+  set HORDE_GROWTH_DOPO(v: number) { HORDE_GROWTH_DOPO = v; },
   get SERVO_VALUE() { return SERVO_VALUE; },
   set SERVO_VALUE(v: number) { SERVO_VALUE = v; },
   get MIN_WIN() { return MIN_WIN; },

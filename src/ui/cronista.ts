@@ -6,7 +6,9 @@
 
 export type Tono =
   | 'sciagura' | 'fortuna' | 'ventura' | 'stranieri' | 'mistero' | 'guerra' | 'pace' | 'alleanza'
-  | 'morte' | 'nozze' | 'nascita' | 'lutto' | 'casata' | 'corona' | 'sale' | 'scende' | 'rovina';
+  | 'morte' | 'nozze' | 'nascita' | 'lutto' | 'casata' | 'corona' | 'sale' | 'scende' | 'rovina'
+  // i felloni: l'attacco non nomina il luogo, perché la tana e il fatto sono spesso altrove
+  | 'cattura' | 'ricerca' | 'trattativa' | 'evasione';
 
 /** `luogo`: le città, "Ravenna" o "Ravenna e Verona". */
 const ATTACCHI: Record<Tono, ((luogo: string) => string)[]> = {
@@ -74,6 +76,21 @@ const ATTACCHI: Record<Tono, ((luogo: string) => string)[]> = {
   ],
   rovina: [
     l => `Rovina a ${l}! Gli usurai vennero con gli sgherri a riscuotere il dovuto.`,
+  ],
+  cattura: [
+    () => 'Un fellone di meno per le strade del regno! Lo si vide passare in ceppi, e la gente accorse a guardarlo.',
+    () => 'La caccia è finita: dopo tante malefatte, la giustizia bussò alla porta giusta.',
+  ],
+  ricerca: [
+    () => 'I gendarmi sfondarono una porta nella notte, e dietro non c\'era chi cercavano.',
+    () => 'Grande strepito di armi e di cavalli, e nessuno in catene.',
+  ],
+  trattativa: [
+    () => 'Un messo senza insegne fu visto entrare a corte di notte, e uscirne prima dell\'alba.',
+  ],
+  evasione: [
+    () => 'Al mattino i carcerieri trovarono la cella vuota e le sbarre segate.',
+    () => 'Allarme nelle prigioni del re: un fellone è di nuovo libero.',
   ],
 };
 
@@ -154,6 +171,23 @@ const CHIUSE: Record<Tono, string[]> = {
   rovina: [
     'Il palazzo fu chiuso, e i servi dispersi per le campagne.',
     'Sic transit gloria mundi.',
+  ],
+  cattura: [
+    'Lo chiusero nelle prigioni del re, dietro tre porte e tre chiavi.',
+    'Le sue vittime vennero a guardarlo in faccia, e qualcuno portò uova marce.',
+    'Ma il cronista ricorda che nessuna prigione ha mai tenuto un fellone per sempre.',
+  ],
+  ricerca: [
+    'Intanto il fellone, avvertito, dormì con un occhio aperto.',
+    'La taglia resta da riscuotere, per chi saprà guardare nel posto giusto.',
+  ],
+  trattativa: [
+    'Chi sia il venditore nessuno lo sa, e chi lo sospetta non lo dice.',
+    'Un padrone che vende il suo servo, annota il cronista, dorme male quanto lui.',
+  ],
+  evasione: [
+    'I signori del regno fecero raddoppiare le guardie, e guardarono i vicini con sospetto.',
+    'Dove abbia la tana, il cronista non lo sa.',
   ],
 };
 

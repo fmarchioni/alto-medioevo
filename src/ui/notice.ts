@@ -11,6 +11,8 @@ export interface Notice {
   html?: boolean;
   /** traccia breve che suona sopra la musica quando l'avviso compare (musica.ts) */
   musica?: import('./musica').Stacco;
+  /** una voce che si sente quando l'avviso compare (suoni.ts) */
+  voce?: import('./suoni').Suono;
 }
 
 /** Spesa da confermare: si esegue solo dopo "Confermo". */
@@ -26,6 +28,8 @@ export interface DebtConfirm {
 export interface AvvisoFine {
   /** la battuta del consigliere, già impaginata (speechBox) */
   avviso: string;
+  /** i pulsanti, se non sono quelli dei dispendimenti; `prudente`: quello in evidenza è tornare indietro */
+  pulsanti?: { torna: string; chiudi: string; prudente?: boolean };
   run: () => void;
 }
 
@@ -76,13 +80,16 @@ export function renderDecision(d: Decision): string {
 }
 
 export function renderConfirm(c: DebtConfirm | AvvisoFine): string {
-  if ('avviso' in c) return scroll(
-    'Prima di chiudere l\'anno',
-    c.avviso,
-    '<button data-act="confirmNo">Torna ai dispendimenti</button><button data-act="confirmYes" class="primary">Fine anno comunque</button>',
-    'notice-notaio',
-    true,
-  );
+  if ('avviso' in c) {
+    const b = c.pulsanti ?? { torna: 'Torna ai dispendimenti', chiudi: 'Fine anno comunque' }, primo = ' class="primary"';
+    return scroll(
+      'Prima di chiudere l\'anno',
+      c.avviso,
+      `<button data-act="confirmNo"${b.prudente ? primo : ''}>${b.torna}</button><button data-act="confirmYes"${b.prudente ? '' : primo}>${b.chiudi}</button>`,
+      'notice-notaio',
+      true,
+    );
+  }
   return scroll(
     'Attenzione!',
     `Questo richiede debito. La spesa è di ${n(c.cost)} scudi e il tesoro scenderà a <b>-${n(c.after)} scudi</b>, prestati dagli usurai all'usura del ${c.usura}%. Confermate?`,

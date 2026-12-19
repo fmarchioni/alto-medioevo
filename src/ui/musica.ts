@@ -10,6 +10,9 @@
  *   e il sottofondo riprende da dove era; dura comunque al più `durataMomenti` secondi (i jingle del grano fino in fondo).
  *   Vittoria e sconfitta in battaglia suonano finché la scena è aperta (da capo, se finiscono), poi 10 secondi di sfumatura.
  *
+ * - Le città: chi governa una città col suo jingle (`citta`) lo sente all'inizio della partita, quando compare lo stemma
+ *   (apertura). Per le buone notizie suona la festa, uguale per tutti. Chi ha anche una traccia di sottofondo (`fondoCitta`) comincia da quella, poi si alterna con quelle della modalità.
+ *
  * - La peste: quando scoppia suona la sua traccia, tutta intera; poi niente musica (né sottofondo né tracce brevi, solo gli
  *   effetti sonori) finché la peste non è finita (musicaPeste).
  *
@@ -54,6 +57,10 @@ export interface ConfigMusica {
   /** tracce di sottofondo per modalità: 'base' o l'id dell'espansione */
   modalita: Record<string, string[]>;
   momenti: Record<Stacco, string>;
+  /** il jingle d'apertura di ogni città che ne ha uno (nome del feudo, rank.ts): suona solo con lo stemma, a inizio partita */
+  citta: Record<string, string>;
+  /** la traccia di sottofondo di ogni città che ne ha una, alternata a quelle della modalità */
+  fondoCitta: Record<string, string>;
   volume: number;
   sfumatura: number;
   silenzio: number;
@@ -68,6 +75,28 @@ export const CONFIG_DEFAULT: ConfigMusica = {
     'spade-castelli': ['main_battle_expansion.mp3', 'main_battle_expansion2.mp3', 'Vows_of_the_Stone_Road.mp3'],
   },
   momenti: { requiem: 'requiem.mp3', scongiuro: 'scongiuro.mp3', festa: 'festa.mp3', battaglia: 'battaglia.mp3', sorpresa: 'sorpresa.mp3', gloria: 'gloria.mp3', intrigo: 'intrigo.mp3', alleluia: 'alleluia.mp3', sin: 'sin.mp3', vittoria: 'vittoria.mp3', sconfitta: 'sconfitta.mp3', nozze: 'nozze.mp3', peste: 'peste.mp3' },
+  citta: {
+    Taurinum: 'citta/taurinum-avvio.mp3',
+    Mediolanum: 'citta/mediolanum-avvio.mp3',
+    Verona: 'citta/verona-avvio.mp3',
+    Ravenna: 'citta/ravenna-avvio.mp3',
+    Roma: 'citta/roma-avvio.mp3',
+    Beneventum: 'citta/beneventum-avvio.mp3',
+    Neapolis: 'citta/neapolis-avvio.mp3',
+    Barium: 'citta/barium-avvio.mp3',
+    Panormus: 'citta/panormus-avvio.mp3',
+  },
+  fondoCitta: {
+    Taurinum: 'citta/taurinum-fondo.mp3',
+    Mediolanum: 'citta/mediolanum-fondo.mp3',
+    Verona: 'citta/verona-fondo.mp3',
+    Ravenna: 'citta/ravenna-fondo.mp3',
+    Roma: 'citta/roma-fondo.mp3',
+    Beneventum: 'citta/beneventum-fondo.mp3',
+    Neapolis: 'citta/neapolis-fondo.mp3',
+    Barium: 'citta/barium-fondo.mp3',
+    Panormus: 'citta/panormus-fondo.mp3',
+  },
   guerra: { attacco: 'attack.mp3', difesa: 'defense.mp3' },
   fazioni: { franchi: 'franchi.mp3', saraceni: 'saraceni.mp3', longobardi: 'longobardi.mp3', bizantini: 'bizantini.mp3', ungari: 'ungari.mp3' },
   volume: 0.35,
@@ -87,6 +116,8 @@ export function leggiConfig(j: unknown): ConfigMusica {
   return {
     modalita: { ...CONFIG_DEFAULT.modalita, ...liste },
     momenti,
+    citta: { ...CONFIG_DEFAULT.citta, ...Object.fromEntries(Object.entries(o.citta ?? {}).filter(([, v]) => typeof v === 'string' && v)) },
+    fondoCitta: { ...CONFIG_DEFAULT.fondoCitta, ...Object.fromEntries(Object.entries(o.fondoCitta ?? {}).filter(([, v]) => typeof v === 'string' && v)) },
     guerra: Object.fromEntries((['attacco', 'difesa'] as const).map(t => [t, typeof o.guerra?.[t] === 'string' ? o.guerra[t] : CONFIG_DEFAULT.guerra[t]])) as Record<TemaGuerra, string>,
     fazioni: { ...CONFIG_DEFAULT.fazioni, ...Object.fromEntries(Object.entries(o.fazioni ?? {}).filter(([, v]) => typeof v === 'string' && v)) },
     volume: num(o.volume, CONFIG_DEFAULT.volume, 1),
@@ -106,8 +137,13 @@ function caricaConfig(): Promise<void> {
   return caricamento;
 }
 
-export const tracceDi = (modo: string) => config.modalita[modo] ?? config.modalita.base ?? [];
-export const staccoUrl = (t: Stacco) => CARTELLA + config.momenti[t];
+/** Le tracce di una modalità, o di «modalità@città»: quella della città prima di ognuna delle altre. */
+export const tracceDi = (modo: string): string[] => {
+  const [m, citta] = modo.split('@'), comuni = config.modalita[m] ?? config.modalita.base ?? [], sua = citta && config.fondoCitta[citta];
+  return sua ? (comuni.length ? comuni.flatMap(t => [sua, t]) : [sua]) : comuni;
+};
+/** Il file della traccia breve. `citta`: la schermata dello stemma di quella città, che al posto della festa ha il suo jingle, se c'è. */
+export const staccoUrl = (t: Stacco, citta?: string) => CARTELLA + ((t === 'festa' && citta && config.citta[citta]) || config.momenti[t]);
 
 /** La musica è accesa (preferenza del giocatore; all'inizio sì). */
 export function musicaAccesa(): boolean {
@@ -259,9 +295,10 @@ function suona(): void {
 
 /**
  * La modalità della partita ('base' o l'id dell'espansione): se cambia, la traccia che suona cala,
- * un po' di silenzio, e attacca la prima della nuova modalità.
+ * un po' di silenzio, e attacca la prima della nuova modalità. `citta`: quella di chi gioca; se ha una traccia sua, si comincia da lì.
  */
-export function modalitaMusica(m: string): void {
+export function modalitaMusica(base: string, citta?: string): void {
+  const m = citta && config.fondoCitta[citta] ? `${base}@${citta}` : base;
   if (m === modo) {
     vigila();
     return;
@@ -367,15 +404,15 @@ export function lasciaStacco(): void {
 }
 
 /**
- * Suona la traccia breve `tipo` da sola: il sottofondo sfuma e si ferma, e riprende quando lei finisce o sfuma. `key`: il momento del
+ * Suona la traccia breve `tipo` da sola (`citta`: solo con lo stemma d'apertura, vedi staccoUrl): il sottofondo sfuma e si ferma, e riprende quando lei finisce o sfuma. `key`: il momento del
  * gioco; la stessa schermata ridisegnata non la fa ripartire. Una traccia breve sola alla volta.
  */
-export function suonaStacco(tipo: Stacco, key: string): void {
+export function suonaStacco(tipo: Stacco, key: string, citta?: string): void {
   if (key === ultimo) return;
   ultimo = key;
   if (muta() || !musicaAccesa() || typeof Audio === 'undefined') return;
   chiudiStacco(true, SFUMA_STACCO_MS, false);
-  const s = new Audio(staccoUrl(tipo));
+  const s = new Audio(staccoUrl(tipo, citta));
   s.volume = STACCO_VOLUME * (volumeMusica() / 100);
   stacco = s;
   staccoTipo = tipo;

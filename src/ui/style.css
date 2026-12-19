@@ -209,6 +209,8 @@ input[type="number"] { width: 8em; }
 .chips-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .chips-row .chip { white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 10px; line-height: 1.2; text-align: center; }
 .chips-row .chip small { margin-left: 0; }
+/* comprare grano: "Domanda feudo" e "Riempi granai" vanno su due righe */
+.decide[data-mode="buy"] .chips-row .chip { white-space: normal; justify-content: space-between; }
 /* fumetto a frasi: tutte nella stessa cella, se ne vede una alla volta (prima svanisce l'una, poi compare l'altra) */
 .say-seq { display: grid; cursor: pointer; }
 .say-seq .frase { grid-area: 1 / 1; opacity: 0; transition: opacity .5s ease; }
@@ -1199,6 +1201,14 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .m-col .trade-menu .card-sub { flex-basis: auto; font-size: .72rem; }
 .trade-menu .action-card.larga { grid-column: 1 / -1; }
 .m-col .trade-menu .action-card.decisive, .m-col .trade-menu .action-card.larga { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 4px 12px; }
+
+/* Delibera: "Chiudi anno" in fondo, sempre in vista; la spunta verde sta a destra senza spostare il resto */
+.chiudi-anno { display: flex; justify-content: center; align-items: center; margin-top: 10px; }
+.m-col .chiudi-anno { position: sticky; bottom: 0; z-index: 2; padding: 8px 0 4px; background: linear-gradient(#f3dfbd00, #f3dfbd 10px); }
+.spunta { width: 24px; height: 24px; flex: none; }
+.chiudi-anno .spunta { width: 30px; height: 30px; margin: 0 -42px 0 12px; }
+.trade-menu .action-card { position: relative; }
+.trade-menu .action-card .spunta { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
 
 /* fumetto dipinto anche fuori dalla vista moderna (Lapo nel benvenuto): inchiostro scuro sulla pergamena */
 .advisor.dipinto .speech { color: #2b2118; }

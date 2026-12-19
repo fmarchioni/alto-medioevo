@@ -7,7 +7,7 @@
  */
 import {
   ACCORDI_MARKET_BONUS, CLAUSOLE_QUOTA, bribeCost, LEVA_ANNI, GABBO_RITORNO, GABBO_SCOPERTO, riscattoMagro, LEVA_SOLDATI, DEVASTATION_HARVEST_LOSS, GIOGO_ANNI, GIOGO_QUOTA, FACTION_EVENT, factionOfEvent, marriageCost, PROTETTORATO_TRADE_BONUS,
-  PACT_YEARS, PROTETTORATO_TRIBUTE, PASSAGGIO_SERVI, quotaPassaggio, tributeCost, VASSALLO_HARVEST_TAX, type Defense, type FactionId, type FactionOption, type Pact, type PactKind, type Resa,
+  PACT_YEARS, PROTETTORATO_TRIBUTE, SERVO_VALUE, PASSAGGIO_SERVI, quotaPassaggio, tributeCost, VASSALLO_HARVEST_TAX, type Defense, type FactionId, type FactionOption, type Pact, type PactKind, type Resa,
 } from '../domain/fazioni';
 import type { ChronicleFact, EventOutcome, Player } from '../domain/types';
 import { honorific } from './advisor';
@@ -202,13 +202,13 @@ export function optionText(p: Player, f: FactionId, opt: FactionOption, winP = 0
     case 'rifiutare': return fight('Rifiutare: guerra', LOSS_RISK[f]);
     case 'difendere': return fight('Difendere il porto', LOSS_RISK[f]);
     case 'tributo':
-      return { label: 'Pagare tributo', emblem: '⚖', sub: `${n(tribute)} scudi; nuove richieste per ${yrs('tributari')} anni` };
+      return { label: 'Pagare tributo', emblem: '⚖', sub: `${n(tribute)} scudi; pace per ${yrs('tributari')} anni` };
     case 'matrimonio':
       return { label: 'Matrimonio dinastico', emblem: '♥', sub: `dote di ${n(marriageCost(p))} scudi; pace per ${yrs('matrimonio')} anni e un piano di palazzo` };
     case 'mura':
-      return { label: 'Chiudersi nelle mura', emblem: '♜', sub: `il 40% del grano; raccolti -${pct(DEVASTATION_HARVEST_LOSS)} per ${yrs('devastati')} anni` };
+      return { label: 'Chiudersi nelle mura', emblem: '♜', sub: `il 40% del grano; raccolti -${pct(DEVASTATION_HARVEST_LOSS)} per ${yrs('devastati')} anni, e intanto non tornano` };
     case 'passaggio':
-      return { label: 'Pagare il passaggio', emblem: '⚖', sub: `il ${pct(quotaPassaggio(p))} del grano (${n(p.grano * quotaPassaggio(p))}) e ${n(Math.max(0, p.servi) * PASSAGGIO_SERVI)} servi` };
+      return { label: 'Pagare il passaggio', emblem: '⚖', sub: `il ${pct(quotaPassaggio(p))} del grano (${n(p.grano * quotaPassaggio(p))}) e ${n(Math.max(0, p.servi) * PASSAGGIO_SERVI)} servi; pace per ${yrs('tributari')} anni` };
     case 'vassallo':
       return { label: 'Diventare vassallo', emblem: '♛', sub: `il ${pct(VASSALLO_HARVEST_TAX)} dei raccolti per ${yrs('vassallo')} anni; attacchi dimezzati` };
     case 'protettorato':
@@ -216,9 +216,9 @@ export function optionText(p: Player, f: FactionId, opt: FactionOption, winP = 0
     case 'corrompere':
       return { label: 'Corrompere il governatore', emblem: '✉', sub: `${n(bribeCost(p))} scudi; tregua per ${yrs('corrotti')} anni` };
     case 'riscatto':
-      return { label: 'Pagare un riscatto', emblem: '⚖', sub: p.scudi >= tributeCost(p, f) ? `${n(tribute)} scudi; torneranno` : riscattoMagro(p) ? `sacchi quasi vuoti: ${pct(GABBO_SCOPERTO)} che se ne accorgano e attacchino, o tornano entro ${GABBO_RITORNO} anni` : 'un quarto del grano; torneranno' };
+      return { label: 'Pagare un riscatto', emblem: '⚖', sub: p.scudi >= tributeCost(p, f) ? `${n(tribute)} scudi; pace per ${yrs('tributari')} anni` : riscattoMagro(p) ? `sacchi quasi vuoti: ${pct(GABBO_SCOPERTO)} che se ne accorgano e attacchino, o tornano entro ${GABBO_RITORNO} anni` : `un quarto del grano; pace per ${yrs('tributari')} anni` };
     case 'saccheggio':
-      return { label: 'Lasciare saccheggiare', emblem: '⚐', sub: 'un mercato e un opificio (o il 30% del grano)' };
+      return { label: 'Lasciare saccheggiare', emblem: '⚐', sub: `un mercato e un opificio (o il 30% del grano); pace per ${yrs('sazi')} anni` };
     case 'accordi':
       return { label: 'Accordi commerciali', emblem: '☾', sub: `mercati +${pct(ACCORDI_MARKET_BONUS)} per ${yrs('accordi')} anni; vele saracene frequenti` };
     // cigno nero: il grande esercito
@@ -252,8 +252,9 @@ export function pactText(x: Pact): string {
   const until = `fino al ${900 + x.until}`;
   const the = INFO[x.faction].the;
   switch (x.kind) {
-    case 'respinti': return `${cap(the)} sono stati respinti: torneranno di rado (${until})`;
-    case 'tributari': return `Avete pagato ${the}: tornano più facilmente (${until})`;
+    case 'respinti': return `${cap(the)} sono stati respinti: non tornano (${until})`;
+    case 'sazi': return `${cap(the)} sono sazi di bottino: vi lasciano in pace (${until})`;
+    case 'tributari': return `Avete pagato ${the}: vi lasciano in pace (${until})`;
     case 'matrimonio': return `Parentela con una casata franca: niente Franchi (${until})`;
     case 'vassallo': return `Vassallo del duca longobardo: meno attacchi, ma il ${pct(VASSALLO_HARVEST_TAX)} del raccolto al duca (${until})`;
     case 'protettorato': return `Protettorato bizantino: quasi nessun attacco, commercio +${pct(PROTETTORATO_TRADE_BONUS)}, tributo del ${pct(PROTETTORATO_TRIBUTE)} (${until})`;
@@ -487,7 +488,7 @@ export function factionBadges(o: EventOutcome): string {
 
 /** Riquadro delle forze in campo: l'orda contro servi, soldati e mura. */
 export function forcesBox(f: FactionId, nemici: number, d: Defense, winP: number, servi: number): string {
-  const parts = [`${n(servi)} servi × ½ = <b>${n(d.servi)}</b>`];
+  const parts = [`${n(servi)} servi × ${SERVO_VALUE.toLocaleString('it-IT')} = <b>${n(d.servi)}</b>`];
   if (d.soldati) parts.push(`soldati <b>${n(d.soldati)}</b>`);
   const walls = d.mura > 1 ? ` · mura ×${d.mura.toFixed(1).replace('.', ',')}` : '';
   return `<div class="forces">

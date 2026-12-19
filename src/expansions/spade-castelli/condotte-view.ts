@@ -3,6 +3,7 @@
  * Solo presentazione.
  */
 import { FACTIONS, FAVORE_AMICO, FAVORE_CONOSCIUTO, gradoFavore, type FactionId, type GradoFavore } from '../../domain/fazioni';
+import { pesteCitta } from '../../domain/borghi';
 import type { Game } from '../../domain/turn';
 import type { GameState } from '../../domain/types';
 import type { ScrollItem } from '../../ui/scrolls';
@@ -92,15 +93,15 @@ export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }
 /** Sottotitolo della scheda nel menu Guerra. */
 export function condotteSub(g: Game, st: CondotteState): string {
   const me = g.state.current, via = ingaggiOf(st, me).reduce((a, x) => a + x.n, 0);
-  if (bandoAperto(st, g.state.q)) return 'le potenze cercano soldati!';
+  if (bandoAperto(st, g.state.q)) return pesteCitta(g.player, g.state.q) ? 'chiuse per la peste in città' : 'le potenze cercano soldati!';
   return via ? `${n(via)} soldati al servizio delle potenze` : `prossime nel ${900 + nextCondotte(g.state.q + 1)}`;
 }
 
-export function condottaDispatchItem(d: CondottaDispatch, _st: GameState): ScrollItem {
+export function condottaDispatchItem(d: CondottaDispatch, st: GameState): ScrollItem {
   if (d.k === 'condotteAperte') return {
     title: 'Le potenze cercano soldati',
     from: 'dai messi forestieri',
-    body: `<div class="fiera-pagina">${quadro(false)}Quest'anno, il ${900 + d.q}, le potenze forestiere cercano soldati: ${COMMITTENTI.map(c => GUERRA[c]).join('; ')}. Pagano bene, e chi le serve ne guadagna il favore. Le condotte si prendono nei dispendimenti, dal menu Guerra.</div>`,
+    body: `<div class="fiera-pagina">${quadro(false)}Quest'anno, il ${900 + d.q}, le potenze forestiere cercano soldati: ${COMMITTENTI.map(c => GUERRA[c]).join('; ')}. Pagano bene, e chi le serve ne guadagna il favore. ${pesteCitta(st.players[st.current], d.q) ? 'Ma in città c\'è la peste, e quest\'anno i vostri soldati non escono dal fortino.' : 'Le condotte si prendono nei dispendimenti, dal menu Guerra.'}</div>`,
   };
   const P = DEI[d.chi];
   const morti = d.lost ? `; ${plural(d.lost, 'è morto', 'sono morti')} in battaglia` : ', tutti vivi';

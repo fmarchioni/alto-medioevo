@@ -22,7 +22,7 @@ import { SEMINA } from '../domain/semina';
 import { RENDITA } from '../domain/economy';
 import { ABILITA, EVENTS, REGOLABILI as EVENTI } from '../domain/events';
 import { REGOLABILI as FATTI } from '../domain/fatti';
-import { FACTION_STRENGTH, PACT_YEARS, REGOLABILI as FAZ } from '../domain/fazioni';
+import { CAMPO, CAMPO_FAZIONE, FACTION_STRENGTH, PACT_YEARS, REGOLABILI as FAZ } from '../domain/fazioni';
 import { ARIETE, CAMPALE, CAVALLERIA, CAVALLO, COMBAT, FORMAZIONI, FORTUNA, ONDATE, PERDITE, PIETRE, RESA, RESTAURO, RICOSTRUZIONE, SCHERMAGLIA, REGOLABILI as SIM } from '../battaglia/sim';
 import { FAZIONI, RITORSIONE } from '../battaglia/fazioni';
 import { BRIGANTI } from '../battaglia/briganti';
@@ -111,7 +111,7 @@ tabella(gruppo('felloni', 'I felloni', 'I sabotatori al servizio segreto dei sig
   dal: 'anno in cui arrivano, uno a ogni signore (4 = 904)', citta: 'città da controllare, almeno', danno: 'danno di un colpo, in quote della rendita della vittima', minimo: 'danno minimo, in scudi', resta: 'parte del danno che resta anche prendendo tutti i bersagli',
   protezione: 'anni di pace della città colpita', scontento: 'Arringo: umore del popolo sotto cui lo ascoltano', taglia: 'taglia di partenza, in scudi', crescita: 'di quanto cresce la taglia a ogni colpo, in volte il danno',
   'bargello.anni': 'una missione del Bargello ogni tanti anni', 'bargello.costo': 'costo del Bargello, in quote della taglia', 'bargello.minimo': 'costo minimo del Bargello', 'bargello.voce': 'quante volte, nella città giusta, il padrone lo viene a sapere',
-  spese: 'accusa sbagliata: quota della taglia da pagare', 'vendita.colpi': 'colpi dopo i quali il re lo compra', 'vendita.quota': 'quota della taglia che paga il re', scoperto: 'quante volte, colpendo chi è in pace o alleato, si rompe l\'accordo (al secondo colpo sempre)', pena: 'anni di prigione',
+  spese: 'accusa sbagliata: quota della taglia da pagare', 'vendita.colpi': 'colpi dopo i quali il re lo compra', 'vendita.quota': 'quota della taglia che paga il re', scoperto: 'quante volte, colpendo chi è in pace o alleato, si rompe l\'accordo (al secondo colpo sempre)', 'notizie.quota': 'quante volte chi torna senza aver colpito porta una notizia', 'notizie.vera': 'quante volte è vera una voce su un altro fellone', pena: 'anni di prigione, e anni senza un altro fellone per chi lo ha venduto', 'attesa.min': 'preso dai gendarmi: anni prima di riceverne un altro, da', 'attesa.max': 'preso dai gendarmi: anni prima di riceverne un altro, fino a',
 });
 tabella(gruppo('personaggi', 'I personaggi', 'Quanto vale ogni personaggio: 0.1 = 10%. I primi nove sono quelli delle città, gli altri si sorteggiano.'), 'PERSONAGGI', PERSONAGGI, {
   'bertoldo.raccolto': 'Bertoldo: raccolto della semina in più', 'ambrogio.vendita': 'Ambrogio: prezzo in più vendendo grano', 'ambrogio.perAcro': 'Ambrogio: misure per acro l\'anno a quel prezzo',
@@ -147,15 +147,19 @@ apriSezione('battaglie', 'Battaglie');
   const g = gruppo('forza', 'Forza delle orde (gioco)', 'Quanti uomini portano le fazioni e come si decide la battaglia quando non è animata.');
   scalari(g, FAZ, {
     HORDE_BASE: "uomini di un'orda al primo anno",
-    HORDE_GROWTH: "crescita annua dell'orda (1.16 = +16% l'anno)",
+    HORDE_GROWTH: "crescita annua dell'orda fino al 916 (1.12 = +12% l'anno)",
+    HORDE_GROWTH_DOPO: "crescita annua dell'orda dopo il 916",
+    BOTTINO_PER_NEMICO: "bottino di una vittoria: scudi per ogni uomo dell'orda",
     SERVO_VALUE: 'quanto vale un servo armato rispetto a un soldato nemico',
     MIN_WIN: 'probabilità di vittoria minima',
     MAX_WIN: 'probabilità di vittoria massima',
     RESA_SOVRAPPIU: 'la resa sul campo costa la richiesta di prima più questa parte',
     CIGNO_MULT: "il grande esercito: quante volte un'orda normale",
     CIGNO_LOOT: 'il grande esercito: quante volte il bottino',
-  }, pick(FAZ, 'HORDE_BASE', 'HORDE_GROWTH', 'SERVO_VALUE', 'MIN_WIN', 'MAX_WIN', 'RESA_SOVRAPPIU', 'CIGNO_MULT', 'CIGNO_LOOT'));
+  }, pick(FAZ, 'HORDE_BASE', 'HORDE_GROWTH', 'HORDE_GROWTH_DOPO', 'BOTTINO_PER_NEMICO', 'SERVO_VALUE', 'MIN_WIN', 'MAX_WIN', 'RESA_SOVRAPPIU', 'CIGNO_MULT', 'CIGNO_LOOT'));
   tabella(g, 'FACTION_STRENGTH', FACTION_STRENGTH);
+  tabella(g, 'CAMPO', CAMPO, { base: 'battaglie animate: uomini in campo nel 900', crescita: 'crescita annua degli uomini in campo', guarnigione: 'oltre questa parte dei loro uomini, i soldati del fortino li fanno venire in forze', rinforzo: 'rinforzi per ogni parte in più', massimo: 'rinforzi al massimo (0.6 = +60%)' });
+  tabella(g, 'CAMPO_FAZIONE', CAMPO_FAZIONE);
 }
 {
   const g = gruppo('assalto', "L'assalto alla città (battaglia animata)", 'I tempi del saccheggio, la schermaglia, le macchine, la cavalleria, la resa.');

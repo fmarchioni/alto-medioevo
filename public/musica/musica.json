@@ -1,5 +1,5 @@
 {
-  "_istruzioni": "Musica del gioco. I file .mp3 stanno in questa cartella (public/musica). 'modalita': le tracce di sottofondo di ogni modalita' (base = gioco base, vie-mercanti, spade-castelli), suonate una dopo l'altra e poi da capo. 'momenti': le tracce brevi dei momenti forti. 'volume' da 0 a 1; 'sfumatura': secondi in cui una traccia cala prima di finire; 'silenzio': secondi di pausa prima della traccia seguente; 'durataMomenti': secondi al piu' di una traccia breve (alleluia e sin, dopo la distribuzione del grano, suonano fino in fondo). 'guerra': i temi delle battaglie, di chi attacca e di chi difende, da capo fino alla fine dell'anno. 'fazioni': il tema di ogni fazione, da quando appare la sua vignetta alla fine della battaglia o del pagamento, senza altri suoni all'arrivo (chi non ne ha uno tiene i suoni di pericolo e il tema della difesa). 'peste' suona intera quando scoppia la peste; poi, finche' la peste dura, niente musica.",
+  "_istruzioni": "Musica del gioco. I file .mp3 stanno in questa cartella (public/musica). 'modalita': le tracce di sottofondo di ogni modalita' (base = gioco base, vie-mercanti, spade-castelli), suonate una dopo l'altra e poi da capo. 'momenti': le tracce brevi dei momenti forti. 'volume' da 0 a 1; 'sfumatura': secondi in cui una traccia cala prima di finire; 'silenzio': secondi di pausa prima della traccia seguente; 'durataMomenti': secondi al piu' di una traccia breve (alleluia e sin, dopo la distribuzione del grano, suonano fino in fondo). 'citta': il jingle di una citta' (Taurinum, Mediolanum, Verona, Ravenna, Roma, Beneventum, Neapolis, Barium, Panormus), che chi la governa sente solo all'inizio della partita, quando compare lo stemma (per le buone notizie suona 'festa' per tutti); chi non ne ha uno tiene 'festa'. 'fondoCitta': la traccia di sottofondo di una citta', che apre la partita e poi si alterna con quelle della modalita' (con piu' persone vale la citta' del primo signore umano). 'guerra': i temi delle battaglie, di chi attacca e di chi difende, da capo fino alla fine dell'anno. 'fazioni': il tema di ogni fazione, da quando appare la sua vignetta alla fine della battaglia o del pagamento, senza altri suoni all'arrivo (chi non ne ha uno tiene i suoni di pericolo e il tema della difesa). 'peste' suona intera quando scoppia la peste; poi, finche' la peste dura, niente musica.",
   "modalita": {
     "base": ["pax-lombardiae.mp3", "main_game2.mp3", "Ohrata_The_Final_Surge.mp3"],
     "vie-mercanti": ["pax-lombardiae.mp3", "main_game2.mp3", "Ohrata_The_Final_Surge.mp3"],
@@ -19,6 +19,28 @@
     "sconfitta": "sconfitta.mp3",
     "nozze": "nozze.mp3",
     "peste": "peste.mp3"
+  },
+  "citta": {
+    "Taurinum": "citta/taurinum-avvio.mp3",
+    "Mediolanum": "citta/mediolanum-avvio.mp3",
+    "Verona": "citta/verona-avvio.mp3",
+    "Ravenna": "citta/ravenna-avvio.mp3",
+    "Roma": "citta/roma-avvio.mp3",
+    "Beneventum": "citta/beneventum-avvio.mp3",
+    "Neapolis": "citta/neapolis-avvio.mp3",
+    "Barium": "citta/barium-avvio.mp3",
+    "Panormus": "citta/panormus-avvio.mp3"
+  },
+  "fondoCitta": {
+    "Taurinum": "citta/taurinum-fondo.mp3",
+    "Mediolanum": "citta/mediolanum-fondo.mp3",
+    "Verona": "citta/verona-fondo.mp3",
+    "Ravenna": "citta/ravenna-fondo.mp3",
+    "Roma": "citta/roma-fondo.mp3",
+    "Beneventum": "citta/beneventum-fondo.mp3",
+    "Neapolis": "citta/neapolis-fondo.mp3",
+    "Barium": "citta/barium-fondo.mp3",
+    "Panormus": "citta/panormus-fondo.mp3"
   },
   "guerra": { "attacco": "attack.mp3", "difesa": "defense.mp3" },
   "fazioni": { "franchi": "franchi.mp3", "saraceni": "saraceni.mp3", "longobardi": "longobardi.mp3", "bizantini": "bizantini.mp3", "ungari": "ungari.mp3" },

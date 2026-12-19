@@ -4,12 +4,13 @@
  */
 import { CRESCITA_CERTA, granoMaggiorato, INT, NATI_MAX, SELL_DEBT_LIMIT } from '../domain/economy';
 import { FAMINE_MAX_DEATHS, HABIT_GAIN, HABIT_KEEP, HABIT_MAX, SETTLER_MEDIA_PRICE, settlersFor } from '../domain/gabelle';
+import { fabbisognoGrano, fameBorghi, mancante } from '../domain/acquisto';
 import { maxBuyable } from '../domain/strategy';
 import type { Game } from '../domain/turn';
 import type { Player, Scalars } from '../domain/types';
 import type { ExtCard } from '../expansions/types';
 import { ANSELMO, question, ruleNote, type TradeMode } from './advisor';
-import { cardArt } from './art';
+import { cardArt, spunta } from './art';
 import type { Replica } from './dialoghi';
 import { speechBox } from './speaker';
 import { granoUtile, SAZIETA } from '../domain/sazieta';
@@ -35,8 +36,6 @@ export interface TradeUi {
   replica?: Replica;
   /** la finestra per comprare l'eccedenza del borgo `i` (src/ui/borghi.ts) */
   compra?: { i: number; qty: number };
-  /** si è aperta la semina da "Nutrire il popolo": dopo la scelta si prosegue di lì */
-  poiNutrire?: boolean;
   /** la pagina dei felloni (src/ui/felloni.ts) */
   felloni?: FelloniUi;
   /** il turno in cui si è aperta la carta chiusa del fellone in arrivo */
@@ -48,7 +47,7 @@ const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 /** Quantità massima ammessa dalle regole originali per ciascuna azione. */
 export function maxQty(mode: TradeMode, p: Player, sc: Scalars): number {
   if (mode === 'sell') return p.scudi < SELL_DEBT_LIMIT ? 0 : p.grano;
-  if (mode === 'feed') return p.grano;
+  if (mode === 'feed') return p.grano + (sc.pane ?? 0);
   return maxBuyable(p, sc);
 }
 
@@ -58,30 +57,39 @@ export interface Suggestion {
   /** per esteso, nel suggerimento al passaggio del mouse */
   title: string;
   qty: number;
+  /** quanto ne servirebbe, se il mercato o il tesoro non bastano */
+  serve?: number;
+}
+
+/** Comprare grano: i tre pulsanti ci sono sempre (src/domain/acquisto.ts). */
+function proposteAcquisto(p: Player, sc: Scalars): Suggestion[] {
+  const max = maxQty('buy', p, sc), f = fabbisognoGrano(p, sc), borghi = fameBorghi(sc) > 0 ? ' e per i borghi che muoiono di fame' : '';
+  const voce = (label: string, title: string, serve: number): Suggestion =>
+    serve > max && Number.isFinite(serve) ? { label, title: `${title}. Ne servirebbero ${n(serve)}: di più non ce n'è, o non possiamo pagarlo`, qty: max, serve } : { label, title, qty: Math.min(max, serve) };
+  return [
+    voce('Domanda feudo', `Quanto manca alla domanda del popolo${borghi}: la scorta resta com'è`, f.domanda),
+    voce('Sazi', `Quanto manca per un popolo sazio${borghi}: la scorta resta com'è`, f.sazi),
+    voce('Riempi granai', 'Tutto quello che entra nei granai senza marcire, dopo aver dato al popolo la sua domanda' + borghi.replace(' e per i', ' e il grano ai'), f.granai ?? Infinity),
+  ];
 }
 
 export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = false): Suggestion[] {
+  if (mode === 'buy') return proposteAcquisto(p, sc);
   const max = maxQty(mode, p, sc);
   const clamp = (q: number) => Math.max(0, Math.min(max, Math.round(q)));
   // al più tre: il resto si sceglie col cursore (tutto il granaio è in fondo al cursore)
   const list: Suggestion[] =
-    mode === 'buy'
+    mode === 'sell'
       ? [
-          { label: 'Necessario', title: 'Quanto basta per la domanda', qty: clamp(sc.domanda - p.grano) },
-          { label: 'Metà', title: 'Metà del raccolto in vendita', qty: clamp(sc.raccolto / 2) },
-          { label: 'Massimo', title: 'Tutto ciò che possiamo pagare', qty: max },
+          { label: 'Un quarto', title: 'Un quarto del granaio', qty: clamp(p.grano / 4) },
+          { label: 'Avanzo', title: 'Tutto tranne la domanda del popolo', qty: clamp(p.grano - mancante(sc).popolo) },
+          { label: 'Tutto', title: 'Svuotate i granai', qty: max },
         ]
-      : mode === 'sell'
-        ? [
-            { label: 'Un quarto', title: 'Un quarto del granaio', qty: clamp(p.grano / 4) },
-            { label: 'Avanzo', title: 'Tutto tranne la domanda', qty: clamp(p.grano - sc.domanda) },
-            { label: 'Tutto', title: 'Svuotate i granai', qty: max },
-          ]
-        : [
-            sazieta ? { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) } : { label: 'Metà', title: 'Metà della domanda (crudele)', qty: clamp(sc.domanda / 2) },
-            { label: 'Domanda', title: 'Esattamente la domanda', qty: clamp(sc.domanda) },
-            sazieta ? { label: 'Sazio', title: 'Una volta e mezza la domanda: oltre, il grano conta sempre meno', qty: clamp(sc.domanda * SAZIETA.piena) } : { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) },
-          ];
+      : [
+          sazieta ? { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) } : { label: 'Metà', title: 'Metà della domanda (crudele)', qty: clamp(sc.domanda / 2) },
+          { label: 'Domanda', title: 'Esattamente la domanda', qty: clamp(sc.domanda) },
+          sazieta ? { label: 'Sazio', title: 'Una volta e mezza la domanda: oltre, il grano conta sempre meno', qty: clamp(sc.domanda * SAZIETA.piena) } : { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) },
+        ];
   if (sazieta && mode === 'feed') list.sort((a, b) => a.qty - b.qty);
   return list.filter((s, i, arr) => s.qty > 0 && arr.findIndex(o => o.qty === s.qty) === i);
 }
@@ -92,13 +100,14 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
   if (mode === 'buy') {
     const bonus = favore(p, 'buy', qty, sc.prezzo, sc.favore?.buy ?? 0), cost = (qty * sc.prezzo) / 1000 - bonus;
     // breve: il pulsante Compra deve vedersi senza scorrere (lo sfrido si calcola distribuendo la sola domanda)
-    return `Costo <b>${n(Math.ceil(cost))}</b> scudi${bonus >= 1 ? ` (Centovele ve ne fa risparmiare ${n(bonus)})` : ''} · tesoro <b>${n(Math.floor(p.scudi - cost))}</b> · granaio <b>${n(p.grano + qty)}</b>${granaryNote(sc, p.grano + qty - sc.domanda)}`;
+    return `Costo <b>${n(Math.ceil(cost))}</b> scudi${bonus >= 1 ? ` (Centovele ve ne fa risparmiare ${n(bonus)})` : ''} · tesoro <b>${n(Math.floor(p.scudi - cost))}</b> · granaio <b>${n(p.grano + qty)}</b>${notaAcquisto(sc, p.grano + qty)}`;
   }
   if (mode === 'sell') {
     const bonus = favore(p, 'sell', qty, sc.prezzoVendita ?? sc.prezzo, sc.favore?.sell ?? 0);
     const gain = (granoMaggiorato(sc, qty, false) * (sc.prezzoVendita ?? sc.prezzo)) / 1000 + bonus;
     const left = p.grano - qty;
-    const warn = left < sc.domanda ? ` · <span class="warn">resteranno meno misure della domanda (${n(sc.domanda)})</span>` : '';
+    const manca = mancante(sc).popolo;
+    const warn = left < manca ? ` · <span class="warn">resteranno meno misure di quelle che il popolo aspetta (${n(manca)})</span>` : '';
     // commercio del grano: in carestia le scorte vendute attirano coloni
     const media = sc.annata === 'media' && (sc.prezzoBase ?? sc.prezzo) >= SETTLER_MEDIA_PRICE;
     const stock = sc.scorta === undefined ? 0 : Math.min(qty, sc.scorta);
@@ -109,6 +118,7 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
   // feed: f = INT(RND * servi/90*29*(qty-domanda)/10000), riga 670
   // il popolo sazio: conta solo il grano utile
   const utile = sazieta ? granoUtile(qty, sc.domanda) : qty;
+  const resto = maxQty('feed', p, sc) - qty;
   let x = ((p.servi / 90) * 29 * (utile - sc.domanda)) / 10000;
   if (certa && x > 0) x *= NATI_MAX;
   if (p.abitudine !== undefined) x = Math.max(x, -p.servi * FAMINE_MAX_DEATHS);
@@ -121,7 +131,7 @@ export function preview(mode: TradeMode, qty: number, p: Player, sc: Scalars, ce
   const habit = !sazio && p.abitudine !== undefined && utile > sc.domanda && p.servi > 0
     ? ` · <span class="warn">l'anno prossimo il popolo chiederà circa <b>${n(INT(Math.min(HABIT_MAX, p.abitudine * HABIT_KEEP + ((utile - sc.domanda) / p.servi) * HABIT_GAIN) * p.servi))}</b> misure in più</span>`
     : '';
-  return `${effect[0] === "<" ? effect : effect[0].toUpperCase() + effect.slice(1)}${sazio} · nel granaio resteranno <b>${n(p.grano - qty)}</b> misure${habit}${granaryNote(sc, p.grano - qty)}`;
+  return `${effect[0] === "<" ? effect : effect[0].toUpperCase() + effect.slice(1)}${sazio} · nel granaio resteranno <b>${n(resto)}</b> misure${habit}${granaryNote(sc, resto)}`;
 }
 
 /** Avviso quando il grano che resterà supera la capienza dei granai (marcirà a fine anno). */
@@ -129,6 +139,18 @@ function granaryNote(sc: Scalars, left: number): string {
   const cap = sc.capienza;
   if (cap === undefined || left <= cap) return '';
   return ` · <span class="warn">a fine anno marciranno <b>${n(left - cap)}</b> misure (capienza ${n(cap)})</span>`;
+}
+
+/**
+ * Lo stesso avviso mentre si compra: contano la domanda e i borghi affamati. Se basta saziare il popolo perché non marcisca
+ * niente, lo si dice invece di allarmare.
+ */
+function notaAcquisto(sc: Scalars, grano: number): string {
+  const cap = sc.capienza, manca = mancante(sc), left = grano - manca.popolo - manca.borghi;
+  if (cap === undefined || left <= cap) return '';
+  const pane = Math.ceil(Math.max(sc.domanda, sc.pane ?? 0) + left - cap);
+  if (pane <= Math.ceil(sc.domanda * SAZIETA.piena)) return ` · perché niente marcisca, date al popolo almeno <b>${n(pane)}</b> misure`;
+  return granaryNote(sc, left);
 }
 
 const advisorBox = (text: string) => speechBox(ANSELMO, text);
@@ -191,6 +213,15 @@ export function renderExtCards(cards: ExtCard[], title = 'Fra signori'): string 
     ${c.art}<span class="card-title">${c.title}</span><span class="card-sub">${c.sub}</span></button>`).join('')}</div>`;
 }
 
+/** Le tre scelte della Delibera già fatte: la semina, il grano per il popolo, i borghi che muoiono di fame (nessuno aspetta più). */
+function scelteFatte(g: Game): { semina: boolean; popolo: boolean; borghi: boolean } {
+  const sc = g.state.scalars;
+  return { semina: !g.state.options.semina || !!g.seminaDecisa, popolo: sc.pane !== undefined, borghi: !fameBorghi(sc) };
+}
+
+/** Una spunta verde sul lato destro di una carta, se la scelta è fatta. */
+const conSpunta = (carta: string, fatta: boolean) => (fatta ? carta.replace('</button>', `${spunta}</button>`) : carta);
+
 export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
   const p = g.player, sc = g.state.scalars;
   if (t.mode === 'menu') {
@@ -200,15 +231,17 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
       return `<button class="action-card ${mode === 'feed' ? 'decisive' : ''}" data-act="tradeMode" data-mode="${mode}" ${disabled}>
         ${cardArt[mode]}<span class="card-title">${title}</span><span class="card-sub">${sub}</span></button>`;
     };
+    const fatte = scelteFatte(g), tutte = fatte.semina && fatte.popolo && fatte.borghi;
     const ext = renderExtCards(extras?.cards ?? []);
     return `${extras?.dispatches ?? ''}${notizieCampi(g)}${avvisoPeste(g)}${prigioneCard(g)}${advisorBox(t.advisor)}
       <div class="action-cards trade-menu">
         ${card('buy', 'Comprare grano', `${sc.prezzo} scudi ogni mille`)}
         ${card('sell', 'Vendere grano', chiuse ? 'porte chiuse per la peste' : sc.prezzoVendita !== undefined ? `a ${sc.prezzoVendita} scudi · granaio ${n(p.grano)}` : `granaio: ${n(p.grano)}`)}
-        ${seminaCard(g)}${furtoCard(g)}
-        ${card('feed', 'Nutrire il popolo', 'chiude il mercato')}
-        ${borghiCard(g)}
-      </div>${ext}`;
+        ${conSpunta(seminaCard(g), fatte.semina)}${furtoCard(g)}
+        ${conSpunta(card('feed', 'Nutrire il popolo', sc.pane === undefined ? `ne chiede ${n(sc.domanda)}` : `da parte ${n(sc.pane)} su ${n(sc.domanda)}`), fatte.popolo)}
+        ${conSpunta(borghiCard(g), fatte.borghi)}
+      </div>${ext}
+      <div class="chiudi-anno"><button data-act="chiudiAnno" class="primary">Chiudi anno</button>${tutte ? spunta : ''}</div>`;
   }
   if (t.mode === 'borghi') return renderBorghi(g, t.advisor);
   if (t.mode === 'semina') return renderSemina(g, advisorBox(t.advisor));
@@ -224,7 +257,7 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         <input type="range" name="qty-range" min="0" max="${max}" step="1" value="${qty}" aria-label="quantità" ${max === 0 ? 'disabled' : ''}>
         <input type="number" name="qty" min="0" max="${max}" step="1" value="${qty}" inputmode="numeric" aria-label="quantità esatta">
       </div>
-      <div class="chips chips-row">${suggestions(mode, p, sc, !!g.state.options.sazieta).map(s => `<button class="chip" data-act="chip" data-qty="${s.qty}" title="${s.title}">${s.label}<small>${n(s.qty)}</small></button>`).join('')}</div>
+      <div class="chips chips-row">${suggestions(mode, p, sc, !!g.state.options.sazieta).map(s => `<button class="chip" data-act="chip" data-qty="${s.qty}" title="${s.title}"${s.qty > 0 ? '' : ' disabled'}>${s.label}<small>${n(s.qty)}${s.serve ? ` di ${n(s.serve)}` : ''}</small></button>`).join('')}</div>
       <p class="preview" id="trade-preview">${preview(mode, qty, p, sc, !!g.state.options.crescitaCerta, !!g.state.options.sazieta)}</p>
       ${ruleNote(mode) ? `<p class="hint">${ruleNote(mode)}</p>` : ''}${extras?.hint(mode) ? `<p class="hint ext-hint">${extras.hint(mode)}</p>` : ''}
       <div class="btns">

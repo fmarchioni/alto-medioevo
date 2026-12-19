@@ -20,9 +20,9 @@ import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
 import { bottinoLadri, favore, ha, misureDiFavore, prigioniero, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
-import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
+import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, spiaFiera, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
 import type { ExpansionRules, MacinaRule } from './expansion';
-import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
+import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, CLOACA, CLOACA_LISTATO, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
   attackSlots, CLAUSOLE_QUOTA, LEVA_OPTIONS, LEVA_QUOTA, LEVA_SOLDATI, LEVA_UMORE, CIGNO_CHANCE, CIGNO_MULT, CIGNO_OPTIONS, CIGNO_RANK, defenseFrom, expirePacts, FACTION_EVENT, FACTION_OPTIONS, GIOGO_QUOTA, harvestFactor, hasPact, hordeSize, optionAvailable, pickFaction, PROTETTORATO_TRIBUTE,
   resolveFaction, gabboScoperto, riscattoMagro, winChance, DONI, donatore, type Combattuta, type FactionId, type Defense, type FactionOption,
@@ -56,10 +56,10 @@ export interface NewPlayer {
   /** vocazione del signore del computer (assente: a sorte) */
   strategia?: Strategia;
   /**
-   * Dinastia a vocazioni: mercante o guerriero (assente: secondo il feudo, vedi vocazioneDelFeudo); 'sorte': la decide
-   * il gioco, per avere metà mercanti e metà guerrieri (vedi bilanciaVocazioni)
+   * Dinastia a vocazioni: mercante o guerriero (assente: la decide il gioco, per avere metà mercanti e metà guerrieri,
+   * vedi bilanciaVocazioni)
    */
-  vocazione?: import('./vocazioni').Vocazione | 'sorte';
+  vocazione?: import('./vocazioni').Vocazione;
 }
 
 
@@ -73,7 +73,7 @@ export function createPlayer(np: NewPlayer, feudo: number): Player {
     feudo,
     gender: np.gender,
     ...(np.bot ? { bot: np.bot } : {}),
-    ...(np.vocazione === 'sorte' ? { vocazioneSorte: true as const } : np.vocazione ? { vocazione: np.vocazione } : {}),
+    ...(np.vocazione ? { vocazione: np.vocazione } : {}),
     title: np.gender,
     scudi: 1000,
     servi: 1000,
@@ -270,6 +270,7 @@ export class Game {
     this.raccogliSemina(annata);
     if (st.options.granai) st.scalars.capienza = granaryCapacity(this.player);
     else delete st.scalars.capienza;
+    delete st.scalars.pane;
     if (this.player.granai !== undefined) {
       st.scalars.scorta = this.player.grano;
       st.scalars.coloni = 0;
@@ -1026,7 +1027,7 @@ export class Game {
     if (sc.scorta !== undefined) sc.scorta += s.fatto;
   }
 
-  /** Che cosa si semina quest'anno: si può cambiare idea finché non si nutre il popolo. La semente esce subito dal granaio. */
+  /** Che cosa si semina quest'anno: si può cambiare idea finché non si chiude l'anno. La semente esce subito dal granaio. */
   semina(tipo: TipoSemina): ActionResult {
     this.expect('commercio');
     const st = this.state, p = this.player;
@@ -1188,7 +1189,7 @@ export class Game {
     const cella = prigioniero(st, p);
     if (cella) return `è nelle prigioni di ${FEUDI[st.players[cella.signore].feudo]}`;
     if (p.liberato === st.q) return "è appena tornato dalla prigione: ruberà l'anno prossimo";
-    if (st.phase.kind !== 'commercio') return 'si ruba nella Delibera, prima di nutrire il popolo';
+    if (st.phase.kind !== 'commercio') return 'si ruba nella Delibera, prima di chiudere l\'anno';
     if (p.furto === st.q) return "quest'anno ha già rubato: meglio non farsi notare";
     if (pesteCitta(p, st.q)) return "c'è la peste, e le porte della città sono chiuse";
     // al primo anno gli altri signori non hanno ancora i loro borghi; chi gioca da solo assale invece un convoglio
@@ -1250,7 +1251,7 @@ export class Game {
   bloccoCauzione(): string | null {
     const st = this.state, p = this.player, c = PERSONAGGI.gennarone, cella = prigioniero(st, p);
     if (!cella) return 'Gennarone non è in prigione';
-    if (st.phase.kind !== 'commercio') return 'si decide nella Delibera, prima di nutrire il popolo';
+    if (st.phase.kind !== 'commercio') return 'si decide nella Delibera, prima di chiudere l\'anno';
     if (st.q <= cella.q) return "lo hanno appena preso: se ne parla l'anno prossimo";
     return p.scudi < c.cauzione ? `servono ${c.cauzione} scudi` : null;
   }
@@ -1282,8 +1283,16 @@ export class Game {
       if (mio || st.players.filter(p => !p.bot && p.caduto === undefined).length > 1) st.scalars.felloneArrivo = mio ?? null;
     }
     if (!f?.avvisi[st.current]?.length) return;
+    spiaFiera(st, st.current, v => this.rules?.offerteFiera?.(this, v) ?? [],
+      v => this.rules?.offertePreviste?.(this, v) ?? [], (v, o) => this.rules?.promettiOfferta?.(this, v, o));
     st.scalars.avvisiFelloni = f.avvisi[st.current];
     delete f.avvisi[st.current];
+  }
+
+  /** Il prezzo che un altro signore offre per un contratto della fiera aperta, se il fellone del signore di turno lo ha visto. */
+  offertaSpiata(contratto: number): number | undefined {
+    for (const a of this.state.scalars.avvisiFelloni ?? []) if (a.k === 'soprasseduto' && a.nota?.t === 'offerta' && a.nota.aperta && a.nota.contratto.id === contratto) return a.nota.prezzo;
+    return undefined;
   }
 
   /** La carta d'inizio turno è letta: il fellone nuovo prende servizio, e l'anno comincia. */
@@ -1576,9 +1585,31 @@ export class Game {
     return r;
   }
 
+  /** Mette da parte il grano per il popolo: il mercato resta aperto, e finché non si chiude l'anno si può cambiare idea. */
+  assegnaPane(qty: number): ActionResult {
+    this.expect('commercio');
+    if (!isQuantity(qty)) return { ok: false, reason: 'quantità non valida' };
+    const p = this.player, sc = this.state.scalars, disponibile = p.grano + (sc.pane ?? 0);
+    if (qty > disponibile) return { ok: false, reason: 'non c\'è tanto grano nel granaio' };
+    p.grano = disponibile - qty;
+    sc.pane = qty;
+    return { ok: true };
+  }
+
+  /** "Chiudi anno": conferma le scelte della Delibera. Il popolo riceve il grano messo da parte, e il mercato si chiude. */
+  chiudiDelibera(): ActionResult {
+    return this.feed(this.state.scalars.pane ?? 0);
+  }
+
   feed(qty: number): ActionResult {
     this.expect('commercio');
     if (!isQuantity(qty)) return { ok: false, reason: 'quantità non valida' };
+    // il grano messo da parte torna nel mucchio, e si distribuisce quello deciso adesso
+    if (this.state.scalars.pane !== undefined) {
+      if (qty > this.player.grano + this.state.scalars.pane) return { ok: false, reason: 'non c\'è tanto grano nel granaio' };
+      this.player.grano += this.state.scalars.pane;
+      delete this.state.scalars.pane;
+    }
     const serviBefore = this.player.servi, domanda = this.state.scalars.domanda;
     // il popolo sazio: oltre una volta e mezza la domanda il grano conta sempre meno
     const utile = this.state.options.sazieta ? granoUtile(qty, domanda) : qty;
@@ -1749,7 +1780,9 @@ export class Game {
 
   /** Un imprevisto senza scelta: l'effetto è immediato. */
   private eventoFisso(ev: RandomEvent, fattore = 1): void {
-    const outcome = applyFixedEvent(this.player, ev, fattore);
+    // le regole letterali del listato tengono il prezzo di allora della cloaca
+    const letterale = ev.id === CLOACA && !this.state.options.mazzo;
+    const outcome = applyFixedEvent(this.player, letterale ? { ...ev, effect: { kind: 'scudi', amount: -CLOACA_LISTATO } } : ev, fattore);
     const dono = ev.id === DONI ? this.donoDi() : undefined;
     if (dono) outcome.dono = dono;
     if (ev.id === PESTE && haLazzaretto(this.player)) outcome.lazzaretto = true;
@@ -1893,7 +1926,7 @@ export class Game {
       outcome.leva = LEVA_SOLDATI;
     }
     if (outcome.win !== undefined) {
-      Object.assign(outcome, { nemici, difesa });
+      Object.assign(outcome, combattuta?.uomini ?? { nemici, difesa });
       this.pericolo(this.state.current, 'battaglia', outcome.win ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
     }
     this.sync();
@@ -2275,8 +2308,10 @@ export class Game {
   /** Chiusura dell'anno (dopo l'ultimo signore): guerre, re, anno nuovo. true se la partita è finita. */
   private chiudiAnno(): boolean {
     const st = this.state;
+    // le offerte si leggono prima che la fiera chiuda: un fellone potrebbe averle viste
+    const offerte = st.felloni ? st.players.map((_, i) => this.rules?.offerteFiera?.(this, i)) : [];
     this.rules?.onYearClose?.(this);
-    for (const x of annoFelloni(st)) this.note(x.player, x.fact);
+    for (const x of annoFelloni(st, { guarnigione: i => this.rules?.guarnigione?.(this, i), offerte: i => offerte[i] })) this.note(x.player, x.fact);
     if (st.dinastia) {
       this.electKing();
       // la legittimità del re: un anno di regno in più, la stanchezza, il re troppo potente

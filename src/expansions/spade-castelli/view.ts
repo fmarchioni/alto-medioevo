@@ -3,6 +3,7 @@
  * guida mura, esercito, guerra e briganti. Solo presentazione: le regole sono
  * in rules.ts.
  */
+import { SERVO_VALUE } from '../../domain/fazioni';
 import { quantoResa, VOCI_RESA } from '../../domain/resa';
 import { FEUDI, titleName, wealthIndex } from '../../domain/rank';
 import { cronacaBattaglia } from './cronaca-battaglia';
@@ -742,7 +743,7 @@ export const view: ExpansionView = {
   motto: 'Mura da innalzare, eserciti da arruolare, spie da mandare oltre confine e briganti da scacciare.',
   miniature,
   summary: [
-    `Esercito: arruolate soldati togliendoli ai servi; costano armi, soldo e lavoro. Contro le orde delle fazioni un soldato vale ${SOLDIER_VS_HORDE} nemici, sei volte un servo.`,
+    `Esercito: arruolate soldati togliendoli ai servi; costano armi, soldo e lavoro. Contro le orde delle fazioni un soldato vale ${SOLDIER_VS_HORDE} nemici, quanto ${Math.round(SOLDIER_VS_HORDE / SERVO_VALUE)} servi.`,
     `Trabucchi: ${CATAPULTS_PER_RING} trabucchi aprono una breccia in una cerchia di mura nemica; senza, le mura danno al difensore un grande vantaggio (+${Math.round(WALL_BONUS * 100)}% di difesa per cerchia). Costano ${CATAPULT_COST} scudi l'uno.`,
     `Guerra: le battaglie si combattono alla chiusura dell'anno, quando tutti hanno giocato; l'esercito parte a fine turno e combatte alla fine dell'anno seguente contro un confinante, un anno più tardi contro un feudo lontano. ` +
     `Una volta l'anno potete assalire un feudo, per le risorse (saccheggio e ritorno) o per la distruzione (l'esercito resta ad assediare finché il feudo cade, e il suo signore esce dalla partita; non prima dell'anno ${900 + DESTROY_FROM_Q}). Ci si può sempre ritirare; l'assediato può proporre la pace, e l'assediante decide se accettarla. I soldati che tornano restano in marcia: un anno di ritorno dai confinanti, due dai feudi lontani, e intanto il feudo resta sguarnito. Per via la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno.`,

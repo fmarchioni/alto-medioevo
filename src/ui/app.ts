@@ -41,7 +41,8 @@ import type { RateBadges } from './rendite';
 import { deleteSave, listSaves, loadGame, newSlotId, saveGame, type SaveSlot } from '../persistence/save';
 import { applica as applicaTaratura, valoriAttuali, type Valori } from '../impostazioni/registro';
 import { apriImpostazioni } from './impostazioni';
-import { feedingOutcome, greeting, question, reaction, refusal, type TradeMode } from './advisor';
+import { affamatiColGrano } from '../domain/acquisto';
+import { feedingOutcome, greeting, question, reaction, refusal, rimproveroFame, type TradeMode } from './advisor';
 import { icons as drawnIcons, turret } from './art';
 import { miniatureUrl, UI_PIECES, uiUrl } from './citta/assets';
 import { builderGreeting, builderReaction, renderCantiere, type CantiereUi } from './cantiere';
@@ -69,7 +70,7 @@ import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderEx
 import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
-import { ARTE_COLPO, colpoCaption, deveAccogliere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
+import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
 import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { seminaQuestion, seminaReaction } from './semina';
@@ -101,7 +102,7 @@ interface UiState {
   slot: string | null;
   rngKind: RngKind;
   message: string;
-  setup: { count: number; sorte: Sorte; rngKind: RngKind; names: string[]; genders: Gender[]; kinds: PlayerKind[]; levels: BotLevel[]; vocazioni: (Vocazione | 'sorte' | '')[]; expansion: string | null; obiettivo: Obiettivo;
+  setup: { count: number; sorte: Sorte; rngKind: RngKind; names: string[]; genders: Gender[]; kinds: PlayerKind[]; levels: BotLevel[]; vocazioni: (Vocazione | '')[]; expansion: string | null; obiettivo: Obiettivo;
     /** con un solo signore si chiede conferma prima di iniziare: la domanda è aperta, o il giocatore ha scelto di giocare da solo */
     soloAsk?: boolean; soloOk?: boolean;
     /** battaglie animate: assalti e guerre di chi gioca si combattono sul campo */
@@ -162,6 +163,8 @@ interface UiState {
   /** turno in cui si è già mostrata l'investitura (o la corona) */
   titleKey?: string;
   coronaKey?: string;
+  /** i felloni presi dagli altri o dal re, da mostrare uno alla volta all'inizio di questo turno */
+  arresti?: { key: string; coda: ReturnType<typeof arrestiNuovi> };
   /** turno in cui si è già mostrata la vignetta dei lutti e delle nascite in famiglia (Dinastia) */
   famigliaKey?: string;
   /** turno in cui l'espansione ha già mostrato il suo avviso nei dispendimenti */
@@ -466,6 +469,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         if (a) ui.notice = coronaNotice(g, a);
       }
     }
+    // un fellone preso da un altro signore, o dal re: la vignetta arriva a tutti, all'inizio del loro turno (in qualunque fase si apra)
+    if (onTurn && !ui.notice && !ui.confirm && !ui.tutorial && ui.benvenuto === null) {
+      if (ui.arresti?.key !== turnKey(g)) ui.arresti = { key: turnKey(g), coda: arrestiNuovi(g) };
+      const a = ui.arresti.coda.shift();
+      if (a) ui.notice = arrestoNotice(g, a);
+    }
     // dispendimenti: l'ultima occasione per qualcosa che l'espansione ricorda (es. la merce da spedire)
     if (onTurn && g.state.phase.kind === 'investimenti' && ui.reminderKey !== turnKey(g)) {
       ui.reminderKey = turnKey(g);
@@ -531,7 +540,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // il sottofondo della modalità della partita (gioco base o espansione)
     // Dinastia a vocazioni: le tracce della vocazione del (primo) signore umano, mercante o guerriero
     const umano = g?.state.players.find(p => !p.bot) ?? g?.state.players[0];
-    modalitaMusica(g?.state.expansion === VOCAZIONI_ID ? (umano?.vocazione === 'guerriero' ? 'spade-castelli' : 'vie-mercanti') : g?.state.expansion ?? 'base');
+    modalitaMusica(g?.state.expansion === VOCAZIONI_ID ? (umano?.vocazione === 'guerriero' ? 'spade-castelli' : 'vie-mercanti') : g?.state.expansion ?? 'base', umano && FEUDI[umano.feudo]);
     // la traccia breve del momento (un imprevisto, un lutto, la corona...) sopra la musica di base
     const scena = !ui.tutorial && ui.chronicleYear === null && ui.scenes ? ui.scenes.list[ui.scenes.i] : null;
     if (scena && ui.scenes) {
@@ -541,8 +550,10 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       else lasciaStacco();
       if (scena.effetto) suonaEffetto(scena.effetto, key);
     } else if (g && (onTurn || g.state.phase.kind === 'fine') && !ui.tutorial && !ui.interlude && ui.chronicleYear === null) {
-      const s = staccoDi(g, ui.benvenuto !== null && !ui.benvenutoRivista ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inColonna || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
-      if (s) suonaStacco(s.tipo, s.key);
+      // lo stemma d'apertura ha il jingle della città; le buone notizie la festa di tutti
+      const stemma = ui.benvenuto !== null && !ui.benvenutoRivista;
+      const s = staccoDi(g, stemma ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inColonna || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
+      if (s) suonaStacco(s.tipo, s.key, stemma ? FEUDI[g.player.feudo] : undefined);
       else lasciaStacco();
     } else if (!ui.tutorial && ui.chronicleYear === null) lasciaStacco();
     // (cronaca e guida aperte sopra il momento: la traccia continua)
@@ -564,6 +575,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       const v = d ? null : voceDi(g);
       if (v) suonaVoce(v.voce, `${ui.slot}-${v.key}`);
     }
+    // la voce dell'avviso aperto (il vostro fellone in catene)
+    if (g && onTurn && ui.notice?.voce && !ui.confirm && !ui.tutorial) suonaVoce(ui.notice.voce, `avviso-${ui.slot}-${turnKey(g)}-${ui.notice.voce}`);
     // l'albero della casata, se è più largo della pagina, si apre centrato sul signore di turno
     root.querySelectorAll<HTMLElement>('.genealogia-wrap').forEach(w => {
       const v = w.querySelector<HTMLElement>('.gen-nodo.voi');
@@ -663,7 +676,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (m[1] === 'name') ui.setup.names[i] = t.value;
     if (m[1] === 'gender' && (t.type !== 'radio' || t.checked)) ui.setup.genders[i] = Number(t.value) as Gender;
     if (m[1] === 'level') ui.setup.levels[i] = t.value as BotLevel;
-    if (m[1] === 'voc') ui.setup.vocazioni[i] = t.value as Vocazione | 'sorte' | '';
+    if (m[1] === 'voc') ui.setup.vocazioni[i] = t.value as Vocazione | '';
     if (m[1] === 'kind') {
       ui.setup.kinds[i] = t.value as PlayerKind;
       // si abilita il livello senza ridisegnare (vedi sopra)
@@ -822,9 +835,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           const level = (root.querySelector<HTMLSelectElement>(`[name="level${i}"]`)?.value ?? ui.setup.levels[i] ?? 'medio') as BotLevel;
           const typed = root.querySelector<HTMLInputElement>(`[name="name${i}"]`)?.value.trim() || ui.setup.names[i]?.trim();
           const name = typed || (kind === 'computer' ? BOT_NAMES[gender][i] : `Signore ${i + 1}`);
-          // Dinastia a vocazioni: mercante o guerriero (vuoto: secondo il feudo; 'sorte': la sceglie il gioco per bilanciare)
+          // Dinastia a vocazioni: mercante o guerriero (vuoto: la sceglie il gioco per bilanciare)
           // la scelta ricordata prima del menu: ridisegnato sotto la domanda del signore solo, il menu può tornare indietro
-          const voc = ui.setup.obiettivo === 'dinastia' ? ((ui.setup.vocazioni[i] ?? root.querySelector<HTMLSelectElement>(`[name="voc${i}"]`)?.value ?? '') as Vocazione | 'sorte' | '') : '';
+          const voc = ui.setup.obiettivo === 'dinastia' ? ((ui.setup.vocazioni[i] ?? root.querySelector<HTMLSelectElement>(`[name="voc${i}"]`)?.value ?? '') as Vocazione | '') : '';
           players.push({ ...(kind === 'computer' ? { name, gender, bot: level } : { name, gender }), ...(voc ? { vocazione: voc } : {}) });
         }
         ui.rngKind = ui.setup.rngKind;
@@ -1039,24 +1052,21 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           ui.message = '';
           return render();
         }
-        // la semina si decide prima di nutrire il popolo: chi non l'ha fatta passa di lì, e poi prosegue
-        const senzaSemina = btn.dataset.mode === 'feed' && !!g!.state.options.semina && !g!.seminaDecisa;
-        if (btn.dataset.mode === 'semina' || senzaSemina) {
-          ui.trade = { ...ui.trade, mode: 'semina', poiNutrire: senzaSemina, advisor: seminaQuestion(g!) };
+        if (btn.dataset.mode === 'semina') {
+          ui.trade = { ...ui.trade, mode: 'semina', advisor: seminaQuestion(g!) };
           ui.message = '';
           return render();
         }
         const mode = btn.dataset.mode as TradeMode;
         const sc = g!.state.scalars, p = g!.player;
-        const start = mode === 'feed' ? Math.min(sc.domanda, p.grano) : 0;
+        const start = mode === 'feed' ? sc.pane ?? Math.min(sc.domanda, p.grano) : 0;
         ui.trade = { ...ui.trade, mode, advisor: question(mode, p, sc), qty: start };
         ui.message = '';
         return render();
       }
       case 'semina': {
-        const tipo = btn.dataset.tipo as TipoSemina, r = g!.semina(tipo), p = g!.player, sc = g!.state.scalars;
+        const tipo = btn.dataset.tipo as TipoSemina, r = g!.semina(tipo), p = g!.player;
         if (!r.ok) ui.trade.advisor = refusal(r.reason, p);
-        else if (ui.trade.poiNutrire) ui.trade = { ...ui.trade, mode: 'feed', poiNutrire: false, advisor: question('feed', p, sc), qty: Math.min(sc.domanda, p.grano) };
         else ui.trade = { ...ui.trade, mode: 'menu', advisor: seminaReaction(g!, tipo) };
         return render();
       }
@@ -1214,14 +1224,37 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'confirmTrade': {
         const mode = ui.trade.mode as TradeMode;
         const qty = num('qty');
-        const r = mode === 'buy' ? g!.buy(qty) : mode === 'sell' ? g!.sell(qty) : g!.feed(qty);
+        const r = mode === 'buy' ? g!.buy(qty) : mode === 'sell' ? g!.sell(qty) : g!.assegnaPane(qty);
         if (!r.ok) {
           ui.trade.advisor = refusal(r.reason, g!.player);
-        } else if (mode === 'feed') {
-          ui.trade.advisor = feedingOutcome(g!.state.scalars.natiMorti, g!.player);
         } else {
           ui.trade = { ...ui.trade, mode: 'menu', advisor: reaction(mode, qty, g!.player, g!.state.scalars) };
         }
+        ui.message = '';
+        return render();
+      }
+      case 'chiudiAnno': {
+        // manca una scelta: si passa di lì prima di chiudere (prima il pane, poi la semina)
+        const sc = g!.state.scalars;
+        if (sc.pane === undefined || (g!.state.options.semina && !g!.seminaDecisa)) {
+          ui.trade = sc.pane === undefined
+            ? { ...ui.trade, mode: 'feed', advisor: 'Prima di chiudere l\'anno, dite quanto grano mettiamo da parte per il popolo.', qty: Math.min(sc.domanda, g!.player.grano) }
+            : { ...ui.trade, mode: 'semina', advisor: `Prima di chiudere l'anno, decidete la semina. ${seminaQuestion(g!)}` };
+          ui.message = '';
+          return render();
+        }
+        // qualcuno resterebbe affamato col grano nei granai: il frate chiede conferma
+        const affamati = confirmed ? null : affamatiColGrano(g!.player, sc);
+        if (affamati) {
+          ui.confirm = {
+            avviso: speechBox(ANSELMO, rimproveroFame(g!.player, affamati)),
+            pulsanti: { torna: 'Torna alla Delibera', chiudi: 'Chiudi anno comunque', prudente: true },
+            run: () => handle({ act: 'chiudiAnno' }, num, true),
+          };
+          return render();
+        }
+        const r = g!.chiudiDelibera();
+        ui.trade.advisor = r.ok ? feedingOutcome(g!.state.scalars.natiMorti, g!.player) : refusal(r.reason, g!.player);
         ui.message = '';
         return render();
       }
@@ -1481,7 +1514,7 @@ function renderSetup(ui: UiState): string {
       <td data-label="Genere"><select name="gender${i}" aria-label="genere">${opt('1', 'cavaliere', String(gender))}${opt('6', 'madonna', String(gender))}</select></td>
       <td data-label="Giocatore"><select name="kind${i}" aria-label="giocatore">${opt('umano', 'umano', kind)}${opt('computer', 'computer', kind)}</select></td>
       <td data-label="Livello"><select name="level${i}" aria-label="livello del computer" ${kind === 'computer' ? '' : 'disabled'}>${opt('facile', 'facile', level)}${opt('medio', 'medio', level)}${opt('difficile', 'difficile', level)}</select></td>${dinastia ? `
-      <td data-label="Vocazione"><select name="voc${i}" aria-label="vocazione">${opt('', 'secondo il feudo', voc)}${opt('sorte', 'a sorte (bilanciata)', voc)}${opt('mercante', 'mercante', voc)}${opt('guerriero', 'guerriero', voc)}</select></td>` : ''}
+      <td data-label="Vocazione"><select name="voc${i}" aria-label="vocazione">${opt('', 'a sorte (bilanciata)', voc)}${opt('mercante', 'mercante', voc)}${opt('guerriero', 'guerriero', voc)}</select></td>` : ''}
     </tr>`;
   }).join('');
   const table = `<table class="lords-table"><thead><tr><th>Feudo</th><th>Nome</th><th>Genere</th><th>Giocatore</th><th>Livello</th>${dinastia ? '<th>Vocazione</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
@@ -1701,8 +1734,10 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else if (exp && ext.panel) body = exp.view.panel(g, ext);
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
+        // il rapporto del proprio fellone, insieme agli altri dispacci
+        const segreti = ext.archived || trade.mode !== 'menu' ? '' : dispacciFellone(g, !ext.seen);
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
-        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${renderTrade(g, trade, extras)}`;
+        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
       }
       break;
     }

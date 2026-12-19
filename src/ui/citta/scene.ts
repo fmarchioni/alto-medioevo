@@ -416,7 +416,7 @@ export function sceneOf(st: GameState, i: number, quiet = false, guerraQ?: numbe
       const caccia = ph.eventId === 8 && (ph.caccia || ph.outcome?.preso !== undefined);
       // la rivolta e l'alluvione con la città: prima i bersagli da cliccare, poi l'esito secondo quanti se ne sono presi
       const k = ph.abilita ?? (ph.outcome?.riusciti !== undefined ? (ph.eventId === ABILITA.rivolta.evento ? 'rivolta' : ph.eventId === ABILITA.alluvione.evento ? 'alluvione' : null) : null);
-      const base = k ? abilita(k, ph.awaitingChoice ? undefined : ph.outcome?.riusciti) : caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 600)))) : ph.outcome?.dono ? doni(ph.outcome.dono) : EVENTI[ph.eventId] ?? {};
+      const base = k ? abilita(k, ph.awaitingChoice ? undefined : ph.outcome?.riusciti) : caccia ? CACCIA[ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'] : ph.faction ? fazione(ph.faction, Math.max(3, Math.min(7, Math.round(3 + (ph.nemici ?? 0) / 300)))) : ph.outcome?.dono ? doni(ph.outcome.dono) : EVENTI[ph.eventId] ?? {};
       const esito = base.nemici && !ph.awaitingChoice ? esitoOf(ph.outcome) : null;
       c = esito ? conEsito(base, esito) : base;
       tag = k ? `${ph.eventId}:abilita-${ph.awaitingChoice ? 'prima' : ph.outcome?.riusciti}` : `${ph.eventId}:${ph.faction ?? ph.outcome?.dono ?? ''}:${esito ?? (caccia ? `caccia-${ph.awaitingChoice ? 'fuga' : ph.outcome?.preso ? 'preso' : 'fuggito'}` : 'arrivo')}`;

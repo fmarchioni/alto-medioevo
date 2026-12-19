@@ -74,6 +74,7 @@ import { rankOf, RANK_THRESHOLDS, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
+import { scontentoVisto, soldatiContati } from '../../domain/felloni';
 import { livelloOf, RIOT_EVENT, sereno, umoreOf } from '../../domain/gabelle';
 import type { ActionResult, EsitoScontro, EventOutcome, Player, Scontro } from '../../domain/types';
 import { CAMPI_MAX, CAMPO_BRUCIATO } from '../../domain/fazioni';
@@ -131,8 +132,8 @@ export const WAR_MIN = 50;
 /** costo della campagna per ogni soldato mandato */
 export const CAMPAIGN_COST = 1;
 /** contro le orde delle fazioni: forza di un soldato (in nemici) e difesa in più per cerchia di mura */
-export let SOLDIER_VS_HORDE = 3;
-export let WALL_VS_HORDE = 0.2;
+export let SOLDIER_VS_HORDE = 2;
+export let WALL_VS_HORDE = 0.25;
 
 /** servi che difendono il feudo come milizia: dieci servi valgono un soldato */
 export let MILITIA = 0.1;
@@ -141,6 +142,8 @@ export let VOLUNTEERS = 0.1;
 export let VOLUNTEERS_WAR = 0.04;
 /** con il popolo infelice o furioso i volontari si dimezzano */
 export const VOLUNTEERS_UNHAPPY = 0.5;
+/** quanto vale di più per il computer il bottino di un signore che il suo fellone sa col popolo scontento */
+const PREDA_SCONTENTA = 1.2;
 /** forza in battaglia di una leva arruolata con la guerra alle porte, nell'anno dell'arruolamento */
 export let LEVY_STRENGTH = 0.5;
 /** in guerra ogni cerchia di mura vale come 40 difensori e moltiplica la difesa: +50% per cerchia */
@@ -735,6 +738,9 @@ export function knownSoldiers(g: Game, viewer: number, target: number): number |
 function guessSoldiers(g: Game, viewer: number, target: number): number {
   const known = knownSoldiers(g, viewer, target);
   if (known !== null) return known;
+  // il suo fellone è tornato da quella città, e li ha contati
+  const contati = soldatiContati(g.state, viewer, target);
+  if (contati !== null) return contati;
   const st = ss(g);
   // le schiere in marcia si vedono passare: chi è tornato da poco si conta, chi è ancora in viaggio no
   const q = g.state.q;
@@ -2763,8 +2769,8 @@ function botWar(c: BotCtx): void {
     return { i, loot: lootOf(g, d) * (far ? FAR_LOOT_WEIGHT : 1), defense, leader: i === leader, foe, cat, buy: Math.max(0, cat - catHome), servi: d.servi };
   });
   type T = (typeof targets)[number];
-  // le catapulte costano: si tolgono dal bottino
-  const net = (x: T) => x.loot - x.buy * CATAPULT_COST;
+  // le catapulte costano: si tolgono dal bottino. Dove il fellone ha visto il popolo scontento si presentano metà dei volontari: preda migliore
+  const net = (x: T) => x.loot * (scontentoVisto(g.state, me, x.i) ? PREDA_SCONTENTA : 1) - x.buy * CATAPULT_COST;
   // un rivale da abbattere: il capofila, o chi ci ha assalito, quando è ben più ricco di noi
   const mine = wealthIndex(p);
   const rival = (x: T) => (x.leader || x.foe) && wealthIndex(ps[x.i]) > mine * RIVAL_LEAD;
@@ -3137,6 +3143,7 @@ export const rules: ExpansionRules = {
 
   // le ere: le cerchie contano per l'opera, anche quelle che si stanno costruendo quest'anno
   cerchieOpera: (g, i) => muraTotaliOf(ss(g), i),
+  guarnigione: (g, i) => ({ soldati: ss(g).soldati[i], mura: ss(g).mura[i] }),
 
   factionDefense(g) {
     const st = ss(g), me = g.state.current;

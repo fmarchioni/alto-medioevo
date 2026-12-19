@@ -118,6 +118,7 @@ export function ruleNote(mode: TradeMode): string {
 /** Commento dopo un'azione riuscita. */
 export function reaction(mode: TradeMode, qty: number, p: Player, sc: Scalars): string {
   const h = honorific(p);
+  if (qty === 0 && mode === 'feed') return `Niente grano per il popolo, ${h}? Finché non chiudete l'anno, potete ripensarci.`;
   if (qty === 0) return pick([`Come volete, ${h}: per ora nulla.`, `Saggio aspettare, forse. Nessun ordine dato.`]);
   switch (mode) {
     case 'buy':
@@ -133,7 +134,7 @@ export function reaction(mode: TradeMode, qty: number, p: Player, sc: Scalars): 
         `Affare concluso, ${h}. Nel granaio restano ${n(p.grano)} misure.`,
       ]);
     case 'feed':
-      return '';
+      return `${n(qty)} misure messe da parte per il popolo. Il mercato resta aperto finché non chiudete l'anno.`;
   }
 }
 
@@ -144,6 +145,15 @@ export function refusal(reason: string, p: Player): string {
     `Ahimè, ${honorific(p)}: ${reason}. Proviamo con un'altra cifra?`,
     `Il tesoriere scuote la testa: ${reason}.`,
   ]);
+}
+
+/** Il frate si oppone a chi chiude l'anno lasciando qualcuno affamato col grano nei granai. */
+export function rimproveroFame(p: Player, chi: { popolo: number; borghi: number; insieme: boolean }): string {
+  const tutti = chi.popolo > 0 && chi.borghi > 0;
+  const soggetto = tutti ? 'Il popolo e i borghi hanno' : chi.popolo ? 'Il popolo ha' : 'I borghi hanno';
+  const manca = [chi.popolo && `al popolo mancano ${n(chi.popolo)} misure`, chi.borghi && `ai borghi affamati ${chi.popolo ? '' : 'mancano '}${n(chi.borghi)}${chi.popolo ? '' : ' misure'}`].filter(Boolean).join(', ');
+  return `${p.gender === 6 ? 'Mia Signora' : 'Mio Signore'}! ${soggetto} fame e il grano c'è nei granai! Volete ${chi.popolo && !tutti ? 'affamarlo' : 'affamarli'}? `
+    + `${manca[0].toUpperCase()}${manca.slice(1)}; nei granai ce ne sono ${n(p.grano)}${chi.insieme ? '' : ', che bastano per gli uni o per gli altri'}.`;
 }
 
 /** Commento all'esito della distribuzione di grano. */

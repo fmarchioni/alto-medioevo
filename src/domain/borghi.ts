@@ -19,7 +19,7 @@ import { ha, PERSONAGGI } from './personaggi';
 import { serviLiberi } from './citta';
 import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
 import { INT, natiMediPerMisura } from './economy';
-import { SERVO_VALUE, winChance } from './fazioni';
+import { winChance } from './fazioni';
 import { Mulberry32 } from './rng';
 import type { ActionResult, AnnataKind, Player, Scalars } from './types';
 
@@ -91,7 +91,7 @@ export const BORGHI = {
    * l'assalto a un covo: briganti per abitante del borgo, e scontenti del feudo che vi si uniscono (quota dei servi); quota dei servi che marcia con la milizia; quanti nemici vale un
    * soldato (come contro le orde); se la vittoria non è piena, probabilità che la banda almeno si disperda per un anno
    */
-  assalto: { banda: 0.25, scontenti: 0.03, leva: 0.1, soldato: 3, mezza: 0.4 },
+  assalto: { banda: 0.25, scontenti: 0.03, leva: 0.1, servo: 0.5, soldato: 3, mezza: 0.4 },
   /** quota degli uomini in marcia che cade, secondo l'esito (i soldati cadono la metà) */
   caduti: { vittoria: [0.05, 0.15], mezza: [0.15, 0.3], sconfitta: [0.3, 0.5] } as Record<EsitoCovo, [number, number]>,
   /** peso dei profughi fra i fatti del reame: senza borghi in carestia, e per ciascun borgo in carestia (in media fa 1, come gli altri fatti) */
@@ -111,14 +111,14 @@ export const BORGHI = {
   decime: 2,
   /**
    * la peste: un'epidemia per partita, due in Dinastia. L'anno in cui comincia è deciso in anticipo, in una di queste
-   * finestre (la prima: mai nei primi quattro anni), e dura al più tre anni (tiraPeste). `citta` è la probabilità che
+   * finestre (nel regno fra l'ottavo e il quattordicesimo anno, in Dinastia la prima mai nei primi quattro), e dura al più tre anni (tiraPeste). `citta` è la probabilità che
    * tocchi alla città nel primo, secondo e terzo anno. Nei `dopo` anni seguenti chi l'ha avuta chiede più grano: la
    * città una quota della domanda, i borghi tante misure per abitante. `mercati` è la quota della rendita dei mercati
    * che resta con la peste in città o nei borghi (in città se ne perdono ancora da 1 a `sorte` punti su cento); finita l'epidemia la fiducia dei mercanti sale a `ripresa` (0: no).
    * `grano`: il rischio che l'anno dopo passi in città se l'anno prima del contagio il signore ha dato grano al borgo appestato
    * (venduto, donato o prestato): i carri tornano col morbo. Una volta sola per epidemia (contagioGrano).
    */
-  peste: { regno: [[4, 12]], dinastia: [[4, 20], [30, 50]], citta: [0.25, 0.5, 0.25], dopo: 2, domanda: 0.25, misure: 2, mercati: { citta: 0.5, borghi: 0.75, sorte: 25 }, ripresa: 100, grano: 0.9 },
+  peste: { regno: [[7, 13]], dinastia: [[4, 20], [30, 50]], citta: [0.25, 0.5, 0.25], dopo: 2, domanda: 0.25, misure: 2, mercati: { citta: 0.5, borghi: 0.75, sorte: 25 }, ripresa: 100, grano: 0.9 },
   /** servi che la peste in città si porta via (su cento), senza e con il lazzaretto; il lazzaretto costa sempre `costo` scudi */
   lazzaretto: { senza: 40, con: 20, costo: 1000 },
 };
@@ -190,6 +190,8 @@ export interface RichiestaBorgo {
   eccedenza?: number;
   /** quest'anno ha mandato aiuti nella carestia: resta in buoni rapporti, anche se così la gratitudine è consumata */
   aiuto?: true;
+  /** misure comprate quest'anno dalla sua eccedenza */
+  comprato?: number;
   /** misure già date quest'anno */
   dato: number;
   /** gente già venuta quest'anno */
@@ -389,6 +391,7 @@ export function compraDalBorgo(p: Player, b: Borgo, r: RichiestaBorgo, qty: numb
   p.scudi = INT(p.scudi - (qty * r.prezzo) / 1000);
   p.grano += qty;
   r.eccedenza -= qty;
+  r.comprato = (r.comprato ?? 0) + qty;
   return { ok: true, scudi: prima - p.scudi };
 }
 
@@ -507,7 +510,7 @@ export interface ForzeCovo { briganti: number; servi: number; soldati: number; /
 /** La milizia che marcia (un servo su dieci e i soldati del fortino) contro i briganti del borgo. */
 export function forzeCovo(p: Player, abitanti: number, soldati: number): ForzeCovo {
   const a = BORGHI.assalto, briganti = Math.round(abitanti * a.banda + Math.max(0, p.servi) * a.scontenti), servi = INT(Math.max(0, p.servi) * a.leva);
-  return { briganti, servi, soldati, chance: winChance(servi * SERVO_VALUE + soldati * a.soldato, briganti) };
+  return { briganti, servi, soldati, chance: winChance(servi * a.servo + soldati * a.soldato, briganti) };
 }
 
 /** L'assalto: toglie i servi caduti e cambia il borgo; i soldati caduti li toglie l'espansione. Due numeri a sorte. */

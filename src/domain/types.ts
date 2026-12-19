@@ -104,8 +104,6 @@ export interface Player {
   era?: number;
   /** vocazione del signore: mercante o guerriero (solo nella Dinastia a vocazioni, src/domain/vocazioni.ts) */
   vocazione?: import('./vocazioni').Vocazione;
-  /** la vocazione è "a sorte": la sceglie il gioco all'inizio per bilanciare mercanti e guerrieri (poi si toglie) */
-  vocazioneSorte?: true;
   /** anno (q) dell'ultimo cambio di vocazione: la milizia diventata esercito marcia dall'anno dopo */
   vocazioneDal?: number;
   /** granai costruiti (solo con `commercio`) */
@@ -207,6 +205,8 @@ export interface Scalars {
   uominiTornati?: { borgo: number; n: number; morti: number }[];
   /** grano di scorta all'inizio del turno non ancora venduto (solo con `commercio`) */
   scorta?: number;
+  /** grano messo da parte per il popolo nella Delibera, già uscito dal granaio: si distribuisce chiudendo l'anno (assente: non ancora deciso) */
+  pane?: number;
   /** coloni già arrivati quest'anno (solo con `commercio`) */
   coloni?: number;
   /** moltiplicatore di tutte le voci della rendita (opzione `rendita`, RENDITA in economy.ts); assente: 1, come nel listato */

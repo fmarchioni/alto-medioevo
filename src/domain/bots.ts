@@ -27,7 +27,7 @@ import { RANK_THRESHOLDS, wealthIndex } from './rank';
 import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
-import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, FELLONI_ID, felloneDi, sospetti, speseLegali } from './felloni';
+import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, FELLONI_ID, felloneDi, sospetti, speseLegali, vociSu } from './felloni';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
 import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
@@ -229,7 +229,9 @@ function botFelloni(g: Game, level: BotLevel): void {
     .sort((a, b) => f.felloni[b].taglia - f.felloni[a].taglia)[0];
   if (id) {
     const citta = [...new Set(sospetti(st, i, id).map(l => l.citta))].filter(c => !cittaEsclusa(st, i, id, c));
-    if (citta.length) g.mandaBargello(id, citta[Math.floor(rnd() * citta.length)]);
+    // prima dove corre voce che ci sia lui
+    const dette = citta.filter(c => vociSu(f, i, id).some(v => v.citta === c)), tra = dette.length ? dette : citta;
+    if (tra.length) g.mandaBargello(id, tra[Math.floor(rnd() * tra.length)]);
   }
   for (const k of FELLONI_ID) {
     if (bloccoGendarmi(st, i, k) || p.scudi < 2 * speseLegali(f.felloni[k])) continue;

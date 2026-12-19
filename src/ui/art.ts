@@ -83,6 +83,9 @@ export const cardArt = {
     <path d="M24 10 q8 -6 16 0" stroke="#8b2a1e" stroke-width="2" fill="none"/></svg>`,
 };
 
+/** La spunta verde delle scelte fatte (Delibera). */
+export const spunta = '<svg viewBox="0 0 24 24" class="spunta" role="img" aria-label="fatto"><path d="M4 13 l5.500 6 L20 5" fill="none" stroke="#2f8f3a" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 export const treasurerPortrait = `
 <svg viewBox="0 0 120 140" class="portrait" role="img" aria-label="Ser Bonifacio, il camerlengo">
   <defs>

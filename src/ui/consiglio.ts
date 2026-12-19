@@ -13,6 +13,7 @@
  */
 import { LEGIT_TERZA, RANGO_ELEGGIBILE, reDiFila, votiTestamento, votiTestamentoOggi, type DinastiaState } from '../domain/dinastia';
 import { FAVORE_AMICO, campioneDi, type FactionId } from '../domain/fazioni';
+import { pesteCitta } from '../domain/borghi';
 import { livelloOf } from '../domain/gabelle';
 import { costoDieta, DIETA, dietaBlock, gradoLegit, LEGIT_POTENZA, LEGIT_STANCHEZZA, LEGIT_VOCI } from '../domain/legittimita';
 import { prossimaOpera, puoCostruireOpera, rangoMassimo } from '../domain/ere';
@@ -172,7 +173,9 @@ function guerriero(g: Game, sp: SpadeState): Paragrafo | null {
   const st = g.state, me = st.current, ps = st.players, q = st.q, frasi: string[] = [];
   let urgenza = 0, consiglio: string | undefined;
   const fortino = sp.soldati[me] ?? 0, via = ingaggiOf(sp, me);
-  if (bandoAperto(sp, q)) {
+  if (bandoAperto(sp, q) && pesteCitta(st.players[me], q)) {
+    frasi.push(`Quest'anno le potenze cercano soldati, ma con la peste in città i vostri non escono dal fortino. Torneranno a cercarne nel ${anno(nextCondotte(q + 1))}.`);
+  } else if (bandoAperto(sp, q)) {
     frasi.push(fortino >= 20 ? `Quest'anno le potenze cercano soldati, e nel fortino ne avete ${n(fortino)}: le condotte si prendono nei dispendimenti, dal menu Guerra.` : "Quest'anno le potenze cercano soldati, ma il fortino è vuoto: arruolate i volontari, poi mandateli alle condotte dal menu Guerra.");
     urgenza = 4; consiglio = 'mandare soldati alle condotte: la paga è il meno, conta il favore delle potenze';
   } else frasi.push(`Le potenze cercheranno soldati nel ${anno(nextCondotte(q + 1))}${isCondotteYear(q + 1) ? ': arruolate quest\'anno, perché i volontari sono pochi ogni anno' : ''}.`);
@@ -214,7 +217,7 @@ function guerriero(g: Game, sp: SpadeState): Paragrafo | null {
 function mercante(g: Game, fs: FieraState | undefined): Paragrafo | null {
   const st = g.state, q = st.q, me = st.current, frasi: string[] = [];
   if (fs) {
-    frasi.push(isFairYear(q + 1) ? "L'anno prossimo c'è la fiera dei forestieri: riempite le cantine di vino e i magazzini di manufatti, e tenete scudi per la quota." : isFairYear(q) ? "La fiera è aperta quest'anno: le offerte si fanno nei dispendimenti, e chi paga la quota più alta vede i contratti più ricchi." : `La prossima fiera si tiene nel ${anno(nextFair(q + 1))}.`);
+    frasi.push(isFairYear(q + 1) ? "L'anno prossimo c'è la fiera dei forestieri: riempite le cantine di vino e i magazzini di manufatti, e tenete scudi per la quota." : isFairYear(q) && pesteCitta(st.players[me], q) ? `Quest'anno c'è la fiera, ma non per voi: con la peste in città è annullata. La prossima si tiene nel ${anno(nextFair(q + 1))}.` : isFairYear(q) ? "La fiera è aperta quest'anno: le offerte si fanno nei dispendimenti, e chi paga la quota più alta vede i contratti più ricchi." : `La prossima fiera si tiene nel ${anno(nextFair(q + 1))}.`);
     const da = fs.impegni.filter(x => x.player === me && !x.spedito);
     if (da.length) {
       const primo = Math.min(...da.map(x => x.entro));

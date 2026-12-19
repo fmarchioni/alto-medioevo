@@ -33,7 +33,7 @@ import { ANNI_LIMITE, type DispaccioCasata } from '../../domain/prestiti';
 import { acriPerBotteghe, ACRI_PER_ACQUISTO, canInvest, COSTS, costoDi, MAX_ACRI, MAX_PALAZZO, roomFor } from '../../domain/investments';
 import { FORECLOSURE_MIN_ACRI } from '../../domain/pignoramenti';
 import { victoryRule, wealthIndex } from '../../domain/rank';
-import type { Game } from '../../domain/turn';
+import { Game } from '../../domain/turn';
 import type { ActionResult, Player } from '../../domain/types';
 import {
   buyFromPassing, passingLeft, PORTE_CHIUSE, emptyCantina, yearlyOutput, PREZZO_PASSAGGIO, MERCI, maxVigneti, plantVineyard, produce, sellToPassing, settleCaravans, spoilWine, UNITA, VIGNETO_COST,
@@ -561,6 +561,9 @@ function bestQuota(g: Game, level: BotLevel): number {
   return seen ? best : -1;
 }
 
+/** Sotto questa quota del prezzo base il computer non insegue l'offerta di un altro. */
+const OFFERTA_MINIMA = 0.6;
+
 /** Fiera: entra con la quota che può onorare e offre per i contratti che può consegnare. */
 function botFair(c: BotCtx): void {
   const { g, level, rnd, log } = c;
@@ -569,21 +572,36 @@ function botFair(c: BotCtx): void {
   if (!f) return;
   const out = yearlyOutput(p, cant);
   const cap = out.vino + out.manufatti + (cant.vino + cant.manufatti) / 2;
+  const promessa = f.promesse?.find(o => o.player === me), kp = f.contratti.find(k => k.id === promessa?.contract);
+  // l'offerta che un fellone ha già raccontato: serve la quota che mostra quel contratto, anche se intanto le casse si sono vuotate
+  const serve = kp ? QUOTE.findIndex(t => f.contratti.indexOf(kp) < t.n) : -1;
   if (f.quote[me] < 0) {
     // il facile prende a caso un banco o una bottega
     const cheap = rnd() < 0.5 ? 0 : 1;
-    const want = level === 'facile' ? (rnd() < 0.5 && cap >= 30 && p.scudi >= QUOTE[cheap].fee ? cheap : -1) : bestQuota(g, level);
-    if (want < 0 || !joinFair(g, want).ok) return;
-    log.push(`entra alla fiera con ${QUOTE[want].name} (${QUOTE[want].fee} scudi)`);
+    const voluta = level === 'facile' ? (rnd() < 0.5 && cap >= 30 && p.scudi >= QUOTE[cheap].fee ? cheap : -1) : bestQuota(g, level);
+    const want = Math.max(voluta, serve);
+    if (want < 0) return;
+    if (!joinFair(g, want).ok) {
+      if (serve < 0) return;
+      if (!joinFair(g, serve).ok) f.quote[me] = serve;
+    }
+    log.push(`entra alla fiera con ${QUOTE[f.quote[me]].name} (${QUOTE[f.quote[me]].fee} scudi)`);
   }
   const committed: Record<Merce, number> = { vino: promised(st, me, 'vino'), manufatti: promised(st, me, 'manufatti') };
+  if (kp && bid(g, kp.id, promessa!.price).ok) {
+    committed[kp.good] += kp.qty;
+    log.push(`offre alla fiera ${kp.qty} ${UNITA[kp.good][1]} di ${kp.good} a ${promessa!.price} scudi l'unità`);
+  }
   for (const k of [...visibleTo(f, me)].sort((a, b) => b.qty * b.base - a.qty * a.base)) {
     if (bidOf(f, me, k.id)) continue;
     const avail = cant[k.good] - committed[k.good] + out[k.good] * k.tempo;
     // il difficile tiene un margine per le annate cattive
     if (k.qty > avail * (level === 'facile' ? 1.5 : level === 'medio' ? 1.1 : 0.9)) continue;
     const factor = level === 'difficile' ? 0.8 + rnd() * 0.12 : level === 'medio' ? 0.88 + rnd() * 0.12 : 0.85 + rnd() * 0.35;
-    const price = Math.max(1, Math.round(k.base * factor));
+    let price = Math.max(1, Math.round(k.base * factor));
+    // il suo fellone ha visto l'offerta di un altro per questo contratto: si sta appena sotto, se conviene ancora
+    const vista = g.offertaSpiata(k.id);
+    if (vista !== undefined && vista <= price && vista - 1 >= k.base * OFFERTA_MINIMA) price = vista - 1;
     if (bid(g, k.id, price).ok) {
       committed[k.good] += k.qty;
       log.push(`offre alla fiera ${k.qty} ${UNITA[k.good][1]} di ${k.good} a ${price} scudi l'unità`);
@@ -625,7 +643,8 @@ function botConsole(c: BotCtx): void {
   if (level === 'medio' && rnd() < 0.5) return;
   const mine = f.offerte.filter(o => o.player === me).map(o => f.contratti.find(k => k.id === o.contract)!).sort((a, b) => b.qty * b.base - a.qty * a.base);
   const k = level === 'facile' ? visibleTo(f, me)[Math.floor(rnd() * visibleTo(f, me).length)] : mine[0];
-  if (k && playConsole(g, k.id).ok) log.push('compra il console della fiera');
+  // il console fisserebbe il prezzo base, e l'offerta raccontata dal fellone non varrebbe più
+  if (k && !f.promesse?.some(o => o.player === me && o.contract === k.id) && playConsole(g, k.id).ok) log.push('compra il console della fiera');
 }
 
 /** Spedisce i contratti appena la merce c'è (si incassa prima). */
@@ -822,6 +841,30 @@ export const rules: ExpansionRules = {
     const c = ms(g).cantine[i], p = g.state.players[i];
     p.beni = Math.max(0, (p.beni ?? 0) - c.vigneti * VIGNETO_COST);
     c.vigneti = 0;
+  },
+
+  // quello che un fellone vede nella città di chi ha offerto
+  offerteFiera(g, i) {
+    const f = fairOpen(ms(g), g.state.q);
+    return (f?.offerte ?? []).filter(o => o.player === i).flatMap(o => f!.contratti.filter(k => k.id === o.contract).map(contratto => ({ prezzo: o.price, contratto })));
+  },
+
+  // su una copia: i suoi dispendimenti di quest'anno, con in cassa una rendita come l'ultima. Il caso del gioco non si tocca
+  offertePreviste(g, i) {
+    const st = ms(g), p = g.state.players[i];
+    if (!p.bot || !fairOpen(st, g.state.q)) return [];
+    const r = new Mulberry32((g.state.q * 7919 + i * 104729 + (g.state.felloni?.rng ?? 0)) >>> 0);
+    const copia = new Game(structuredClone(g.state), new Mulberry32(0), rules);
+    copia.state.current = i;
+    copia.state.phase = { kind: 'investimenti' };
+    delete copia.state.scalars.avvisiFelloni;
+    copia.player.scudi += Math.max(0, p.credito);
+    botFair({ g: copia, level: p.bot, rnd: () => r.next(), log: [] });
+    return rules.offerteFiera!(copia, i);
+  },
+  promettiOfferta(g, i, o) {
+    const f = fairOpen(ms(g), g.state.q);
+    if (f) (f.promesse ??= []).push({ player: i, contract: o.contratto.id, price: o.prezzo });
   },
 
   // fine dell'anno di tutti: si chiude la fiera e si bandisce la prossima

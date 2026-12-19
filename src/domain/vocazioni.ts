@@ -46,23 +46,18 @@ export const usaEspansione = (st: GameState, id: string) => st.expansion === id 
 
 export const vocazioneOf = (p: Player | undefined): Vocazione | undefined => p?.vocazione;
 
-/** Feudi sul mare: la loro vocazione naturale è il commercio (per chi la lascia alla sorte). */
+/** Feudi sul mare: la loro vocazione naturale è il commercio (per chi non la sceglie, se il bilancio lo consente). */
 const SUL_MARE = new Set(['Ravenna', 'Roma', 'Neapolis', 'Barium', 'Panormus']);
 export const vocazioneDelFeudo = (feudo: number): Vocazione => (SUL_MARE.has(FEUDI[feudo] ?? '') ? 'mercante' : 'guerriero');
 
 /**
- * All'inizio della partita, la vocazione di chi non l'ha scelta. Chi l'ha lasciata "secondo il feudo" prende quella del
- * suo feudo (i porti commerciano). Chi l'ha lasciata "a sorte" (`vocazioneSorte`) la riceve per bilanciare il gioco:
- * in tutto metà mercanti e metà guerrieri, o quanto più vicino lo consentono gli altri; con i signori dispari, il signore
- * in più va dalla parte dei feudi. Anche loro partono dalla vocazione del feudo, e cambia solo chi serve, a sorte.
+ * All'inizio della partita, la vocazione di chi non l'ha scelta: in tutto metà mercanti e metà guerrieri (2 e 2, 3 e 3), o
+ * quanto più vicino lo consente chi ha scelto; con i signori dispari (3 e 2), il signore in più va dalla parte dei feudi.
+ * Si parte dalla vocazione del feudo (i porti commerciano), e cambia solo chi serve, a sorte.
  */
 export function bilanciaVocazioni(players: Player[], rnd: () => number = Math.random): void {
-  for (const p of players) if (!p.vocazione && !p.vocazioneSorte) p.vocazione = vocazioneDelFeudo(p.feudo);
-  const sorte = players.filter(p => p.vocazioneSorte);
-  for (const p of sorte) {
-    p.vocazione = vocazioneDelFeudo(p.feudo);
-    delete p.vocazioneSorte;
-  }
+  const sorte = players.filter(p => !p.vocazione);
+  for (const p of sorte) p.vocazione = vocazioneDelFeudo(p.feudo);
   if (!sorte.length) return;
   const n = players.length, natM = players.filter(p => p.vocazione === 'mercante').length;
   const fissiM = natM - sorte.filter(p => p.vocazione === 'mercante').length;

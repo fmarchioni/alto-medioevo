@@ -85,6 +85,16 @@ export const FAZIONI: Record<FactionId, Fazione> = {
   },
 };
 
+/**
+ * Contro un'orda il popolo prende le armi, anche accanto ai soldati: `parte` dei servi, e la metà con `meta` soldati nel
+ * fortino, un terzo col doppio… (chi arruola ha uomini migliori, non di più). `arcieri`: quanti di loro hanno l'arco da caccia. Taratura: tools/taratura/orde.run.ts.
+ */
+export const MILIZIA_ORDE = { parte: 0.217, meta: 30, arcieri: 0.35, merli: 0.05 };
+export function miliziaOrde(soldati: number, servi: number): { uomini: number; arcieri: number; merli: number } {
+  const uomini = Math.max(0, Math.floor((servi * MILIZIA_ORDE.parte * MILIZIA_ORDE.meta) / (MILIZIA_ORDE.meta + Math.max(0, soldati))));
+  return { uomini, arcieri: Math.round(uomini * MILIZIA_ORDE.arcieri), merli: MILIZIA_ORDE.merli };
+}
+
 export interface Api {
   /** comincia la battaglia */
   via: () => void;
@@ -242,7 +252,7 @@ export function modo(q: URLSearchParams): ModoFazioni {
       // il signore finto della vignetta di prova: quel che serve ai testi delle scelte (tributi, doti, grano)
       const p = { scudi: s.scudi ?? 3000, grano: s.grano ?? 8000, servi, feudo: s.feudo ?? 0, credito: 0, palazzo: 4 } as unknown as Player;
       // l'esito dipende da come difendi: niente percentuali, solo quanti sono da una parte e dall'altra
-      const forze = `Nemici <b>${cifra(s.soldati)}</b> · tuoi soldati <b>${cifra(G?.soldati ?? s.difensori)}</b> · tuoi servi <b>${cifra(servi ?? 0)}</b>`;
+      const forze = `Nemici <b>${cifra(s.soldati)}</b> · tuoi soldati <b>${cifra(G?.soldati ?? s.difensori)}</b> · ${s.popolo ? `servi in armi <b>${cifra(s.popolo.uomini)}</b>` : `tuoi servi <b>${cifra(servi ?? 0)}</b>`}`;
       const scelte: SceltaVignetta[] = G?.scelte ?? (FACTION_OPTIONS[fazione] as readonly FactionOption[]).map(o => {
         const t = optionText(p, fazione, o), no = totale && !BATTLE_OPTIONS.includes(o);
         // la vendetta non si compra: con la distruzione totale resta solo la battaglia

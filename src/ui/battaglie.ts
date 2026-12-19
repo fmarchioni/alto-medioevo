@@ -11,7 +11,7 @@ import type { GiocoBriganti } from '../battaglia/briganti';
 import type { PugnaCombattuta } from '../domain/events';
 import type { AssaltoCombattuto } from '../domain/borghi';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
-import { CAMPI_MAX, CAMPO_BRUCIATO } from '../domain/fazioni';
+import { CAMPI_MAX, CAMPO_BRUCIATO, uominiInCampo } from '../domain/fazioni';
 import { condizioniGuerra, type CondizioniGuerra } from '../domain/resa';
 import type { Game } from '../domain/turn';
 import type { EsitoScontro, Scontro } from '../domain/types';
@@ -39,7 +39,8 @@ export const vinceDifesa = (f: Fine | null): boolean => f === 'ritirata' || f ==
 /** Quanti di chi difende sono caduti: prima i soldati del fortino, poi la milizia dei servi. */
 function caduti(a: Assalto, soldati: number): { soldati: number; servi: number } {
   const morti = a.conti().nemici;
-  const s = Math.min(soldati, morti);
+  // coi servi in armi accanto ai soldati, ciascuno conta i suoi
+  const s = Math.min(soldati, a.setup.popolo ? Math.round(morti * (1 - a.quotaPopolani())) : morti);
   return { soldati: s, servi: Math.max(0, morti - s) };
 }
 
@@ -62,8 +63,8 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
   const p = g.player, i = g.state.current;
   const extra = { ...cityExtra(g.state, i, 'estate'), breccia: false, accampamento: false };
   const soldati = Math.max(0, extra.soldati ?? 0), mura = Math.max(0, extra.mura ?? 0);
-  const q = new URLSearchParams({ fazione: f, soldati: String(Math.max(20, Math.round(nemici))), acri: String(Math.max(0, p.acri)) });
-  const { modo } = await import('../battaglia/fazioni');
+  const q = new URLSearchParams({ fazione: f, soldati: String(uominiInCampo(f, nemici, g.state.q, soldati)), acri: String(Math.max(0, p.acri)) });
+  const { miliziaOrde, modo } = await import('../battaglia/fazioni');
   const FAZ = modo(q);
   FAZ.gioco = { ...vignetta, soldati };
   // le condizioni della resa, a battaglia in corso: sul signore di prima della battaglia e su quel che hanno già caricato
@@ -74,7 +75,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
   };
   const a = await apriBattaglia({
     setup: {
-      difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo,
+      difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo, popolo: miliziaOrde(soldati, Math.max(0, p.servi)),
       seme: (g.state.q * 7919 + p.feudo * 104729 + Math.round(nemici)) >>> 0,
       scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano),
       citta: { signore: p, extra },
@@ -93,7 +94,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
   if (!BATTLE_OPTIONS.includes(opt)) return { opt };
   const win = vinceDifesa(a.fine), preso = a.preso(), morti = caduti(a, soldati), r = rovine(a);
   return { opt, esito: {
-    win,
+    win, uomini: { nemici: a.setup.soldati, difesa: a.difesa },
     scudi: win ? 0 : Math.round(preso.scudi),
     grano: win ? 0 : Math.round(preso.grano),
     servi: morti.servi, soldati: morti.soldati,

@@ -35,7 +35,7 @@ export const EVENTS: RandomEvent[] = [
   { id: 3, title: 'Peste', description: 'La peste colpisce i servi del feudo.', effect: { kind: 'serviPercent', percent: 40 } },
   { id: 4, title: 'Campagna vittoriosa', description: 'Una spedizione contro i nemici frutta un bottino.', effect: { kind: 'scudi', amount: 1000 } },
   { id: 5, title: 'Alluvione', description: 'Il fiume rompe gli argini e annega parte dei villici.', effect: { kind: 'serviPercent', percent: 10 } },
-  { id: 6, title: 'Cloaca romana', description: 'La vecchia cloaca va riparata a spese del feudo.', effect: { kind: 'scudi', amount: -2000 } },
+  { id: 6, title: 'Cloaca romana', description: 'La vecchia cloaca va riparata a spese del feudo.', effect: { kind: 'scudi', amount: -200 } },
   { id: 7, title: 'Briganti', description: 'Una banda di briganti assedia il palazzo.', effect: { kind: 'scelta' } },
   { id: 8, title: 'Ciambellano infedele', description: 'Il ciambellano fugge con parte del tesoro.', effect: { kind: 'scudi', amount: -950 } },
   { id: RIOT_EVENT, title: 'Rivolta', description: 'Il popolo, stremato dalle gabelle, assalta i granai.', effect: { kind: 'rivolta' } },
@@ -91,11 +91,13 @@ export function rollEvent(rng: Rng, options: Options, riotSlots = 0, attackSlots
  * altre carte, senza renderle più rare.
  */
 export let PESO_CHANCE = 1 / 30;
-/** La cloaca romana si rompe solo da questo anno (q) in poi: all'inizio sarebbe troppo gravosa. */
+/** La cloaca romana si rompe solo da questo anno (q) in poi. Costa 200 scudi (nel listato CLOACA_LISTATO: troppo, deciso il 2026-12-19). */
 export let CLOACA_DAL = 5;
 /** Imprevisti del listato tolti dal mazzo: tributo longobardo (doppione dei Longobardi) e campagna vittoriosa. */
 export const FUORI_MAZZO = [1, 4];
-const CLOACA = 6;
+export const CLOACA = 6;
+/** Quanto costa la cloaca con le regole letterali del listato (ORIGINAL_OPTIONS, il test di fedeltà). */
+export const CLOACA_LISTATO = 2000;
 /** L'imprevisto dei briganti. */
 export const BRIGANTI = 7;
 /** La peste: con i borghi vicini non sta nel mazzo, la decide l'anno (tiraPeste). */

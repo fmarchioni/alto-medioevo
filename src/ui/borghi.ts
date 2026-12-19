@@ -2,6 +2,7 @@
  * I borghi vicini nella Delibera (src/domain/borghi.ts): una carta accanto a comprare, vendere e nutrire, e il suo
  * pannello, dove a ogni borgo che chiede grano si vende, si dona o si presta, e da chi ne ha in più si compra.
  */
+import { mancante } from '../domain/acquisto';
 import { ANNATA_LABEL } from '../domain/annate';
 import { animoBorgo, disoccupati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import type { Game } from '../domain/turn';
@@ -213,7 +214,7 @@ export function renderBorghi(g: Game, say: string): string {
 /** L'anteprima dell'acquisto, aggiornata mentre si sposta il cursore. */
 export function anteprimaCompra(g: Game, i: number, qty: number): string {
   const p = g.player, sc = g.state.scalars, costo = (qty * sc.borghi![i].prezzo) / 1000;
-  const grano = p.grano + qty, marcisce = sc.capienza === undefined ? 0 : grano - sc.domanda - sc.capienza;
+  const grano = p.grano + qty, marcisce = sc.capienza === undefined ? 0 : grano - mancante(sc).popolo - sc.capienza;
   return `Costo <b>${n(Math.ceil(costo))}</b> scudi · tesoro <b>${n(p.scudi - costo)}</b> · granaio <b>${n(grano)}</b>${marcisce > 0 ? ` · <span class="warn">a fine anno marciranno <b>${n(marcisce)}</b> misure (capienza ${n(sc.capienza!)})</span>` : ''}`;
 }
 
