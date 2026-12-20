@@ -2,13 +2,15 @@
  * Il multiplayer su Cloudflare, per una prova privata: un Worker che chiede la parola d'ordine per qualunque cosa (pagina, disegni,
  * suoni), e una stanza (Durable Object) per partita. La stanza custodisce la partita comune (partita.ts), dà a ciascuno la sua copia
  * dell'anno, raccoglie i turni finiti e chiude l'anno quando ci sono tutti. Tutto quel che conta sta nella sua memoria durevole:
- * ci si può scollegare e riprendere un altro giorno.
+ * ci si può scollegare e riprendere un altro giorno. Se nelle guerre combatte una persona l'anno si ferma: contro il computer
+ * combatte sul suo PC e porta l'esito; contro un'altra persona la stanza porta gli ordini dall'uno all'altro (filo.ts, duello.ts).
  * La parola d'ordine è il segreto PAROLA. Senza, non entra nessuno.
  */
-import type { GameState } from '../domain/types';
+import type { EsitoScontro, GameState } from '../domain/types';
+import type { Parte } from '../battaglia/sim';
 import { VERSION } from '../version';
-import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type Info, type Lettera } from './filo';
-import { Partita, type Nuova, type Salvata } from './partita';
+import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Campo, type DallaStanza, type Info, type Lettera } from './filo';
+import { chiCombatte, Partita, type Nuova, type Salvata } from './partita';
 
 type Spina = WebSocket & { serializeAttachment(x: unknown): void; deserializeAttachment(): unknown };
 interface Deposito { get<T>(k: string): Promise<T | undefined>; put(voci: Record<string, unknown>): Promise<void>; delete(k: string[]): Promise<number>; deleteAll(): Promise<void>; setAlarm(t: number): Promise<void> }
@@ -40,7 +42,7 @@ export default {
       return new Response(null, { status: 303, headers: { location: url.pathname + url.search, 'set-cookie': `insieme=${giusta}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${url.protocol === 'https:' ? '; Secure' : ''}` } });
     }
     if (!dentro) return porta(false, 401);
-    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|info|siedi|turno|computer|riprova|lettere|filo)$/.exec(url.pathname);
+    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|info|siedi|turno|computer|riprova|lettere|battaglia|esito|dadi|filo)$/.exec(url.pathname);
     if (op) {
       if ((r.method !== 'GET' || op[2] === 'filo') && r.headers.get('origin') !== url.origin) return errore(403, 'non da qui');
       if ((op[2] === 'crea') === !!op[1]) return errore(404, 'non trovato');
@@ -58,11 +60,15 @@ const GIORNI = 60;
 /** messaggi l'anno per signore, e quanti se ne tengono in tutto */
 const LETTERE_ANNO = 20, LETTERE_TENUTE = 200;
 interface Tavolo { stanza: string; posti: Record<number, string>; consegnati: number[]; guasto?: string }
+/** Una battaglia in corso: i blocchi d'ordini avuti da ciascuno, gli ordini, la pagina che combatte, chi vuole lasciar fare ai dadi. */
+interface Duello { fino: Record<Parte, number>; ordini: [number, Parte, string[]][]; mani: Partial<Record<Parte, string>>; dadi: number[] }
 
 export class Stanza {
   private tavolo: Tavolo | undefined;
   private partita: Partita | undefined;
   private lettere: Lettera[] = [];
+  /** le battaglie aperte, per id */
+  private duelli: Record<string, Duello> = {};
   /** una richiesta alla volta: leggere e scrivere la memoria durevole lascerebbe passare le altre a metà */
   private fila: Promise<unknown> = Promise.resolve();
   constructor(private readonly ctx: Contesto) {}
@@ -73,14 +79,19 @@ export class Stanza {
     return x;
   }
 
+  /** La stanza si può essere addormentata: si riprende dalla memoria durevole. */
+  private async leggi(): Promise<void> {
+    if (this.tavolo) return;
+    this.lettere = (await this.ctx.storage.get<Lettera[]>('lettere')) ?? [];
+    this.duelli = (await this.ctx.storage.get<Record<string, Duello>>('duelli')) ?? {};
+    const s = await this.ctx.storage.get<ArrayBuffer>('partita');
+    if (s) this.partita = Partita.riprendi(await espandi<Salvata>(s));
+    this.tavolo = await this.ctx.storage.get<Tavolo>('tavolo');
+  }
+
   private async servi(r: Request): Promise<Response> {
     const url = new URL(r.url), [, nome, op] = url.pathname.split('/');
-    if (!this.tavolo) {
-      this.tavolo = await this.ctx.storage.get<Tavolo>('tavolo');
-      this.lettere = (await this.ctx.storage.get<Lettera[]>('lettere')) ?? [];
-      const s = await this.ctx.storage.get<ArrayBuffer>('partita');
-      if (s) this.partita = Partita.riprendi(await espandi<Salvata>(s));
-    }
+    await this.leggi();
     // una pagina lasciata aperta da prima di un aggiornamento gioca con regole vecchie
     if (op !== 'filo' && r.headers.get('x-versione') !== VERSION) return errore(426, 'Il gioco è stato aggiornato: ricaricate la pagina.');
     if (op === 'crea') {
@@ -144,6 +155,36 @@ export class Stanza {
       if (q === p.stato.q && p.umani.includes(posto) && !t.consegnati.includes(posto)) await this.consegna(posto, p.giocaComputer(posto));
       return Response.json(this.info());
     }
+    if (op === 'battaglia') {
+      const d = p.battaglie.find(x => chiCombatte(x).includes(io));
+      if (!d) return errore(409, 'Non c\'è più nessuna battaglia da combattere.');
+      return new Response(await comprimi({ id: d.id, stato: p.statoBattaglia!, scontro: d.scontro } satisfies Campo), { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
+    }
+    if (op === 'esito') {
+      const { id, esito } = await r.json() as { id: string; esito: EsitoScontro };
+      // fra due persone l'esito lo portano tutte e due: vale il primo, l'altra trova già la battaglia seguente o l'anno nuovo
+      const d = p.battaglie.find(x => x.id === id);
+      if (d && !(esito.resa && d.att !== undefined && io === d.dif)) {
+        let vale = false;
+        await this.avanza(() => { vale = p.combattuto(id, io, esito); });
+        if (!vale && !this.tavolo!.guasto) return errore(400, "L'esito della battaglia non vale.");
+      }
+      return Response.json(this.info());
+    }
+    if (op === 'dadi') {
+      const { id } = await r.json() as { id: string }, d = p.battaglie.find(x => x.id === id), u = this.duelli[id];
+      if (d && u) {
+        const qui = this.collegati(), chi = chiCombatte(d);
+        if (chi.includes(io)) u.dadi = [...new Set([...u.dadi, io])];
+        // se chi combatte non c'è (o manca uno dei due) basta chiunque, anche chi aspetta soltanto; se c'è, deve volerlo lui (o tutti e due)
+        if (!chi.every(i => qui.has(i)) || u.dadi.length === chi.length) await this.avanza(() => { p.aiDadi(id); });
+        else {
+          await this.ctx.storage.put({ duelli: this.duelli });
+          this.avvisa();
+        }
+      }
+      return Response.json(this.info());
+    }
     if (op === 'riprova') {
       if (t.guasto) await this.forseChiudi();
       return Response.json(this.info());
@@ -159,46 +200,60 @@ export class Stanza {
 
   private async forseChiudi(): Promise<void> {
     const t = this.tavolo!, p = this.partita!;
-    if (p.umani.every(i => t.consegnati.includes(i))) {
-      const copie = new Map<number, GameState>();
-      for (const i of t.consegnati) copie.set(i, await espandi<GameState>((await this.ctx.storage.get<ArrayBuffer>(`turno-${i}`))!));
-      const prima = JSON.stringify(p.s), anno = p.stato.q;
-      try {
-        p.chiudi(copie);
-        for (const x of p.scontri.splice(0)) console.log(`${t.stanza} anno ${p.stato.q - 1}: ${x.tipo} ${x.path} fra ${x.chi.join(' e ')}`);
-        for (const x of p.guasti.splice(0)) console.warn(`${t.stanza} anno ${p.stato.q - 1}: ${x}`);
-        this.lettere = [...this.lettere, ...p.avvisi.splice(0).map(x => ({ q: anno, da: CANCELLERIA, a: [x.a], testo: x.testo }))].slice(-LETTERE_TENUTE);
-        const via = t.consegnati.map(i => `turno-${i}`);
-        t.consegnati = [];
-        delete t.guasto;
-        await this.salva();
-        await this.ctx.storage.delete(via);
-      } catch (e) {
-        // i turni consegnati restano: corretto il difetto, si riprova
-        console.error(e);
-        this.partita = Partita.riprendi(JSON.parse(prima) as Salvata);
-        t.guasto = e instanceof Error ? e.message : String(e);
-        await this.ctx.storage.put({ tavolo: t });
-      }
+    if (p.s.chiusura) return this.avanza(() => p.prosegui());
+    if (!p.umani.every(i => t.consegnati.includes(i))) return this.avvisa();
+    const copie = new Map<number, GameState>();
+    for (const i of t.consegnati) copie.set(i, await espandi<GameState>((await this.ctx.storage.get<ArrayBuffer>(`turno-${i}`))!));
+    await this.avanza(() => p.chiudi(copie));
+  }
+
+  /** Un passo della chiusura dell'anno: fino alle prossime battaglie delle persone, o fino all'anno nuovo. */
+  private async avanza(passo: () => void): Promise<void> {
+    const t = this.tavolo!, p = this.partita!, prima = JSON.stringify(p.s), anno = p.stato.q;
+    try {
+      passo();
+      for (const x of p.scontri.splice(0)) console.log(`${t.stanza} anno ${anno}: ${x.tipo} ${x.path} fra ${x.chi.join(' e ')}`);
+      for (const x of p.guasti.splice(0)) console.warn(`${t.stanza} anno ${anno}: ${x}`);
+      this.lettere = [...this.lettere, ...p.avvisi.splice(0).map(x => ({ q: anno, da: CANCELLERIA, a: [x.a], testo: x.testo }))].slice(-LETTERE_TENUTE);
+      delete t.guasto;
+      const d = p.battaglie;
+      this.duelli = Object.fromEntries(d.map(x => [x.id, this.duelli[x.id] ?? { fino: { att: 0, dif: 0 }, ordini: [], mani: {}, dadi: [] }]));
+      // finché si combatte i turni restano consegnati
+      const via = d.length ? [] : t.consegnati.map(i => `turno-${i}`);
+      if (!d.length) t.consegnati = [];
+      await this.salva();
+      if (via.length) await this.ctx.storage.delete(via);
+    } catch (e) {
+      // i turni consegnati restano: corretto il difetto, si riprova
+      console.error(e);
+      this.partita = Partita.riprendi(JSON.parse(prima) as Salvata);
+      t.guasto = e instanceof Error ? e.message : String(e);
+      await this.ctx.storage.put({ tavolo: t });
     }
     this.avvisa();
   }
 
   private async salva(): Promise<void> {
-    await this.ctx.storage.put({ partita: await comprimi(this.partita!.s), tavolo: this.tavolo, lettere: this.lettere });
+    await this.ctx.storage.put({ partita: await comprimi(this.partita!.s), tavolo: this.tavolo, lettere: this.lettere, duelli: this.duelli });
     await this.ctx.storage.setAlarm(Date.now() + GIORNI * 86_400_000);
   }
   /** Una partita che nessuno tocca da due mesi si cancella. */
   async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
     this.tavolo = this.partita = undefined;
+    this.duelli = {};
     this.lettere = [];
   }
 
+  private collegati(): Set<number> {
+    return new Set(this.ctx.getWebSockets().filter(w => w.readyState === WebSocket.OPEN).map(w => w.deserializeAttachment() as number));
+  }
   private info(): Info {
-    const t = this.tavolo!, p = this.partita!, qui = new Set(this.ctx.getWebSockets().filter(w => w.readyState === WebSocket.OPEN).map(w => w.deserializeAttachment() as number));
+    const t = this.tavolo!, p = this.partita!, qui = this.collegati();
     return {
       stanza: t.stanza, versione: VERSION, q: p.stato.q, finita: p.finita, ...(t.guasto ? { guasto: t.guasto } : {}),
+      scontri: p.battaglie.map(({ id, att, dif, scontro: s }) => ({ id, att, dif, attacker: s.attacker, target: s.target, alleato: s.alleato, round: s.round,
+        campo: chiCombatte({ att: this.duelli[id]?.mani.att ? att : undefined, dif: this.duelli[id]?.mani.dif ? dif : undefined }), dadi: this.duelli[id]?.dadi ?? [] })),
       signori: p.stato.players.map((x, i) => ({ i, nome: x.name, feudo: x.feudo, bot: !!x.bot, caduto: x.caduto !== undefined, preso: !!t.posti[i], qui: qui.has(i), finito: t.consegnati.includes(i) })),
     };
   }
@@ -208,13 +263,47 @@ export class Stanza {
       if (w.readyState === WebSocket.OPEN && posti[w.deserializeAttachment() as number]) try { w.send(m); } catch { /* se n'è andato */ }
     }
   }
-  webSocketMessage(): void { /* le pagine parlano con le richieste; sul filo si ascolta */ }
+  /** Sul filo le pagine mandano solo gli ordini della battaglia, uno dietro l'altro; il resto passa dalle richieste. */
+  webSocketMessage(w: Spina, testo: unknown): Promise<unknown> {
+    return (this.fila = this.fila.then(() => this.ordini(w, testo)).catch(e => console.error(e)));
+  }
+  private async ordini(w: Spina, testo: unknown): Promise<void> {
+    if (typeof testo !== 'string' || testo.length > 4000) return;
+    await this.leggi();
+    const m = JSON.parse(testo) as AllaStanza, u = this.duelli[m.id], d = this.partita?.battaglie.find(x => x.id === m.id), io = w.deserializeAttachment() as number;
+    const altri = (f: (i: number) => boolean, x: DallaStanza) => {
+      for (const y of this.ctx.getWebSockets()) if (y !== w && y.readyState === WebSocket.OPEN && f(y.deserializeAttachment() as number)) try { y.send(JSON.stringify(x)); } catch { /* se n'è andato */ }
+    };
+    if (m.t === 'b' && (!Number.isInteger(m.b) || !Array.isArray(m.o) || m.o.some(c => typeof c !== 'string' || c.length > 40))) return;
+    const passa = () => { if (m.t === 'b') altri(i => i !== io, { t: 'b', id: m.id, b: m.b, o: m.o, ...(m.h ? { h: m.h } : {}) }); };
+    // la battaglia è già chiusa, ma l'altro può essere indietro di un attimo: gli ultimi ordini gli servono per vederne la fine
+    if (!u || !d) return passa();
+    const parte = io === d.att ? 'att' : io === d.dif ? 'dif' : null;
+    if (!parte) return;
+    if (m.t === 'dentro') {
+      const nuova = u.mani[parte] !== m.mano;
+      u.mani[parte] = String(m.mano).slice(0, 40);
+      if (nuova) altri(i => i === io, { t: 'altrove', mano: m.mano });
+      w.send(JSON.stringify({ t: 'dentro', id: d.id, fino: u.fino, ordini: u.ordini } satisfies DallaStanza));
+      await this.ctx.storage.put({ duelli: this.duelli });
+      this.avvisa();
+    } else if (m.t === 'b' && m.mano === u.mani[parte] && m.b === u.fino[parte]) {
+      u.fino[parte]++;
+      if (m.o.length) u.ordini.push([m.b, parte, m.o]);
+      passa();
+      if (m.o.length) await this.ctx.storage.put({ duelli: this.duelli });
+    }
+  }
   async webSocketClose(w: WebSocket): Promise<void> { await this.staccato(w); }
   async webSocketError(w: WebSocket): Promise<void> { await this.staccato(w); }
   private async staccato(w: WebSocket): Promise<void> {
     try { w.close(); } catch { /* già chiuso */ }
-    // la stanza può essersi svegliata solo per questo
-    if (this.tavolo) this.avvisa();
-    else await this.fetch(new Request('https://stanza/x/info', { headers: { 'x-versione': VERSION } })).then(() => this.tavolo && this.avvisa());
+    // la stanza può essersi svegliata solo per questo; e adesso che la battaglia è ferma può riaddormentarsi: si scrive dove si era
+    await (this.fila = this.fila.then(async () => {
+      await this.leggi();
+      if (!this.tavolo) return;
+      if (Object.keys(this.duelli).length) await this.ctx.storage.put({ duelli: this.duelli });
+      this.avvisa();
+    }).catch(e => console.error(e)));
   }
 }

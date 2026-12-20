@@ -4,13 +4,16 @@
  *  2. ogni persona gioca il suo anno sul suo PC, su una copia (`copiaDi`) con una sorte sua, e la consegna;
  *  3. `chiudi`: le copie si uniscono (unione.ts), si decide quel che non può valere per due (contese.ts), i signori del computer giocano
  *     in fila su quel che ne esce, come nel gioco a turni, e l'anno si chiude con le sue regole (guerre, fiera, felloni, re).
+ *     Con le battaglie animate, se nelle guerre c'è una persona la chiusura si ferma lì (`battaglie`): contro un'altra persona i due
+ *     combattono dal vivo, contro il computer ognuno combatte sul suo PC. Le battaglie che non hanno signori in comune si combattono
+ *     nello stesso tempo. Con gli esiti (`combattuto`) si va avanti, fino alle battaglie seguenti o all'anno nuovo.
  * Niente rete e niente pagina: gira anche nei test.
  */
 import { botSuccessione, playBotTurn } from '../domain/bots';
 import type { ExpansionRules } from '../domain/expansion';
 import { Mulberry32 } from '../domain/rng';
 import { Game, type NewPlayer } from '../domain/turn';
-import type { BotLevel, GameState, Options } from '../domain/types';
+import type { BotLevel, EsitoScontro, GameState, Options, Scontro as Battaglia } from '../domain/types';
 import { applica, type Valori } from '../impostazioni/registro';
 import { rules as spade } from '../expansions/spade-castelli/rules';
 import { rules as mercanti } from '../expansions/vie-mercanti/rules';
@@ -29,8 +32,16 @@ export interface Nuova { players: NewPlayer[]; options: Options; expansion: stri
 type Ext = Record<string, unknown>;
 /** L'inizio del turno di un signore: quel che nello stato comune vale per uno solo alla volta. */
 interface Turno { i: number; phase: GameState['phase']; scalars: GameState['scalars']; spoiled: boolean; inbox: unknown[] }
+/** L'anno già unito, fermo prima delle guerre: gli esiti combattuti finora, quelle lasciate ai dadi, e quelle da combattere adesso. */
+interface Chiusura { stato: GameState; esiti: EsitoScontro[]; dadi: string[]; aperte: Battaglia[] }
 /** La partita come si conserva: tutto JSON. */
-export interface Salvata { stato: GameState; turni: Turno[]; seme: number }
+export interface Salvata { stato: GameState; turni: Turno[]; seme: number; chiusura?: Chiusura }
+/** Una battaglia che ferma la chiusura: la persona che comanda l'assalto, quella che comanda la difesa (assente: il computer). */
+export interface Combattenti { id: string; att?: number; dif?: number; scontro: Battaglia }
+/** Le persone che combattono: una, o due. */
+export const chiCombatte = (d: { att?: number; dif?: number }): number[] => [d.att, d.dif].filter(i => i !== undefined);
+const chiave = (s: Pick<Battaglia, 'attacker' | 'target' | 'round'>) => `${s.attacker}-${s.target}-${s.round}`;
+const NUMERI = ['attackerLost', 'defenderLost', 'serviLost', 'catLost', 'scudi', 'grano', 'brecce', 'mercati', 'opifici', 'restauro', 'campi'] as const;
 
 const mescola = (...v: number[]) => v.reduce((h, x) => Math.imul(h ^ x, 16777619) >>> 0, 2166136261);
 /** Come dopo un salvataggio: gli `undefined` spariscono, e uno stato passato per la rete resta uguale a uno che non si è mosso. */
@@ -72,7 +83,7 @@ export class Partita {
     const regole = n.expansion ? REGOLE.find(r => r.id === n.expansion) : null;
     if (regole === undefined) throw new Error('espansione sconosciuta');
     applica(n.taratura);
-    // gli scontri di guerra fra persone, e quelli di fine anno, per ora si decidono coi dadi: nessuno è davanti allo schermo della stanza
+    // nessuno è davanti allo schermo della stanza: per le battaglie animate la chiusura si ferma da sé, vedi `prosegui`
     const g = Game.create(n.players, new Mulberry32(seme), n.options, regole, 'stanza');
     if (Object.keys(n.taratura).length) g.state.taratura = { ...n.taratura };
     const p = new Partita({ stato: g.state, turni: [], seme });
@@ -141,7 +152,7 @@ export class Partita {
 
   /** Una copia consegnata vale se è dell'anno in corso e del suo signore. */
   accetta(i: number, s: GameState): boolean {
-    return !this.finita && s?.version === this.stato.version && s.q === this.stato.q && s.current === i && s.players?.length >= this.stato.players.length
+    return !this.finita && !this.s.chiusura && s?.version === this.stato.version && s.q === this.stato.q && s.current === i && s.players?.length >= this.stato.players.length
       && s.players[i].feudo !== undefined && this.umani.includes(i);
   }
 
@@ -164,11 +175,80 @@ export class Partita {
       new Unione(qui as unknown as Ext, st as unknown as Ext).aggiungi(this.computer(qui, i) as unknown as Ext, i);
     }
     this.guasti.push(...ripara(st));
+    this.s.chiusura = { stato: json(st), esiti: [], dadi: [], aperte: [] };
+    this.prosegui();
+  }
+
+  /** Le battaglie che si aspettano, con l'anno fermo prima delle guerre. Nessun signore sta in due. */
+  get battaglie(): Combattenti[] {
+    const c = this.s.chiusura;
+    return (c?.aperte ?? []).map(s => ({ id: `${c!.stato.q}-${chiave(s)}`, scontro: s, ...this.parti(s)! }));
+  }
+  /** Lo stato su cui si prepara il campo: fra due persone dev'essere lo stesso, la città compresa. */
+  get statoBattaglia(): GameState | undefined { return this.s.chiusura?.stato; }
+
+  /** Le persone che comandano le due parti, se ce n'è almeno una. L'alleato umano di un signore del computer comanda l'assalto, come nel gioco a turni. */
+  private parti(s: Battaglia): { att?: number; dif?: number } | null {
+    const umano = (i?: number): i is number => i !== undefined && !this.stato.players[i].bot;
+    const att = [s.attacker, s.alleato].find(umano);
+    return att === undefined && !umano(s.target) ? null : { ...(att !== undefined ? { att } : {}), ...(umano(s.target) ? { dif: s.target } : {}) };
+  }
+
+  /**
+   * Le battaglie da combattere adesso, viste su una copia con gli esiti già combattuti. Chi è già in una battaglia che viene prima
+   * aspetta: la seconda trova i morti della prima. Quelle già aperte restano com'erano, perché qualcuno le sta combattendo.
+   */
+  private prossime(c: Chiusura): Battaglia[] {
+    const r = this.regole(), st = c.stato;
+    // chi sale al trono chiude la partita prima delle guerre, come in Game.advance
+    if (!st.options.battaglieAnimate || !r?.anteprimaBattaglie || st.contenders?.length) return [];
+    const copia = new Game(structuredClone(st), new Mulberry32(0), r);
+    copia.state.current = 0;
+    r.esitiBattaglie?.(copia, c.esiti);
+    const fatte = new Set([...c.esiti.map(chiave), ...c.dadi]), occupati = new Set<number>(), out: Battaglia[] = [];
+    for (const s of r.anteprimaBattaglie(copia)) {
+      if (!this.parti(s) || fatte.has(chiave(s))) continue;
+      const chi = [s.attacker, s.target, ...(s.alleato !== undefined ? [s.alleato] : [])];
+      if (!chi.some(i => occupati.has(i))) out.push(c.aperte.find(x => chiave(x) === chiave(s)) ?? json(s));
+      chi.forEach(i => occupati.add(i));
+    }
+    return out;
+  }
+
+  /** Va avanti nella chiusura: si ferma alle prossime battaglie delle persone, o chiude l'anno e apre il seguente. */
+  prosegui(): void {
+    const c = this.s.chiusura;
+    if (!c) return;
+    applica(this.stato.taratura);
+    c.aperte = this.prossime(c);
+    if (c.aperte.length) return;
+    const st = c.stato, r = this.regole(), g = new Game(st, new Mulberry32(st.rngState[0]), r);
+    g.insieme = 'stanza';
+    if (c.esiti.length) r?.esitiBattaglie?.(g, c.esiti);
     g.chiudiInsieme();
+    delete this.s.chiusura;
     if (st.phase.kind === 'fine') {
       this.s.stato = json(st);
       this.s.turni = [];
     } else this.apri(g);
+  }
+
+  /** L'esito della battaglia `id`, portato da `i`. Fra due persone le condizioni di una resa le detta chi assale. False: non vale. */
+  combattuto(id: string, i: number, e: EsitoScontro): boolean {
+    const d = this.battaglie.find(x => x.id === id);
+    if (!d || !chiCombatte(d).includes(i) || (e.resa && i !== chiCombatte(d)[0]) || typeof e.win !== 'boolean' || NUMERI.some(k => !Number.isFinite(e[k]) || e[k] < 0)) return false;
+    const { attacker, target, round } = d.scontro;
+    this.s.chiusura!.esiti.push({ ...e, attacker, target, round });
+    this.prosegui();
+    return true;
+  }
+  /** La battaglia `id` non si combatte: la decidono i dadi, come fra i computer. */
+  aiDadi(id: string): boolean {
+    const d = this.battaglie.find(x => x.id === id);
+    if (!d) return false;
+    this.s.chiusura!.dadi.push(chiave(d.scontro));
+    this.prosegui();
+    return true;
   }
 }
 

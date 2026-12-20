@@ -2,14 +2,20 @@
  * La pagina del multiplayer: l'ingresso (crea una partita, entra in una stanza, scegli il tuo signore), poi il gioco di sempre
  * (src/ui/app.ts) con l'anno che arriva dalla stanza e ci torna quando è finito. La stanza si legge nell'indirizzo (?stanza=), così il
  * collegamento si manda agli amici. Chi ricarica a metà turno riprende da dov'era: il turno in corso resta nel suo browser.
+ * Le battaglie di fine anno si combattono da qui: contro il computer come nel gioco, contro un'altra persona con gli ordini sul filo.
  */
+import './conti';
+import { Duello } from '../battaglia/duello';
 import { FEUDI } from '../domain/rank';
-import type { Game } from '../domain/turn';
-import type { GameState } from '../domain/types';
+import { Mulberry32 } from '../domain/rng';
+import { Game } from '../domain/turn';
+import type { EsitoScontro, GameState } from '../domain/types';
+import { findExpansion } from '../expansions';
 import { mountApp, paintedSkin, type Rete } from '../ui/app';
+import { battagliaGuerra } from '../ui/battaglie';
 import { c64ify } from '../ui/theme';
 import { VERSION } from '../version';
-import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type Info, type Lettera, type Signore } from './filo';
+import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Campo, type DallaStanza, type Info, type Lettera, type Sfida, type Signore } from './filo';
 
 const root = document.getElementById('app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -158,6 +164,9 @@ function nuove(x: Info, fatto = -1): void {
   tentativi = 0;
   if (fatto >= 0) consegnato = Math.max(consegnato, fatto);
   if (!g) return;
+  // sul campo non si tocca niente di quel che sta sotto
+  if (guerra) return sorveglia();
+  if (x.scontri.some(s => mia(s) && s.id !== combattuta)) document.title = 'Alle armi!';
   const q = g.state.q, fine = g.state.phase.kind === 'fine';
   if (fine) return;
   // l'anno nuovo è aperto, o la partita è finita; oppure il computer ha giocato al posto nostro mentre eravamo via
@@ -167,11 +176,156 @@ function nuove(x: Info, fatto = -1): void {
 
 function collegati(): void {
   const io = (filo = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/rete/${stanza}/filo?gettone=${gettone}`));
-  io.onmessage = e => nuove(JSON.parse(e.data as string) as Info);
+  io.onopen = () => { if (guerra) entra(); };
+  io.onmessage = e => {
+    const m = JSON.parse(e.data as string) as Info | DallaStanza;
+    if ('t' in m) dalCampo(m);
+    else nuove(m);
+  };
   io.onclose = () => { if (filo === io) setTimeout(collegati, Math.min(10_000, 500 * 2 ** tentativi++)); };
 }
 /** Il filo può cadere senza dirlo (il PC che si addormenta): chi aspetta ogni tanto chiede. */
 const ascolta = () => { if (g?.finito) void chiedi(`${stanza}/info`).then(async r => nuove(await r.json() as Info), () => { /* la prossima volta */ }); };
+
+// ---------------------------------------------------------------- le battaglie dal vivo
+
+/** La battaglia aperta in questa pagina (`d`, contro un'altra persona, arriva con la risposta della stanza), e l'ultima finita. */
+let guerra: { id: string; mano: string; parte: 'att' | 'dif'; solo: boolean; d: Duello | null; pronto: () => void; manca: number; chiusa: number } | null = null, combattuta = '';
+const mia = (s: Sfida): 'att' | 'dif' | null => (s.att === io ? 'att' : s.dif === io ? 'dif' : null);
+/** Dall'altra parte c'è il computer. */
+const contro = (s: Sfida) => (s.att === undefined || s.dif === undefined ? 'computer' : 'persona');
+const spedisci = (m: AllaStanza) => { if (filo?.readyState === WebSocket.OPEN) filo.send(JSON.stringify(m)); };
+const entra = () => spedisci({ t: 'dentro', id: guerra!.id, mano: guerra!.mano });
+
+function dalCampo(m: DallaStanza): void {
+  if (!guerra) return;
+  const { id, mano, d } = guerra;
+  // lo stesso signore è sceso in campo da un'altra pagina
+  if (m.t === 'altrove') return m.mano === mano ? undefined : location.reload();
+  if (m.id !== id || guerra.solo) return;
+  if (m.t === 'b') return d?.ricevi(m);
+  if (!d) {
+    const nuovo = (guerra.d = new Duello(guerra.parte, p => spedisci({ t: 'b', id, mano, ...p })));
+    nuovo.riprendi(m.fino, m.ordini);
+    Object.assign(window, { __duello: nuovo });
+    return guerra.pronto();
+  }
+  // la linea era caduta: si riprende da dove la stanza è arrivata
+  const lui = d.io === 'att' ? 'dif' : 'att', suoi = new Map(m.ordini.filter(o => o[1] === lui).map(o => [o[0], o[2]]));
+  for (let b = 0; b < m.fino[lui]; b++) d.ricevi({ b, o: suoi.get(b) ?? [] });
+  d.rispedisci(m.fino[d.io]);
+}
+
+async function scendi(): Promise<void> {
+  const s = info?.scontri.find(mia), parte = s && mia(s);
+  if (!s || !parte || guerra) return;
+  const solo = contro(s) === 'computer';
+  let pronto = () => {};
+  const risposta = new Promise<void>(f => { pronto = f; });
+  guerra = { id: s.id, mano: crypto.randomUUID(), parte, solo, d: null, pronto, manca: 0, chiusa: 0 };
+  const guardia = setInterval(sorveglia, 1000);
+  let esito: EsitoScontro | null = null;
+  try {
+    const x = await espandi<Campo>(await (await chiedi(`${stanza}/battaglia`)).arrayBuffer());
+    if (x.id !== s.id) throw new Error('la battaglia è cambiata');
+    entra(); // se il filo è caduto, si entra quando torna
+    if (!solo) await risposta;
+    const campo = new Game(x.stato, new Mulberry32(0), findExpansion(x.stato.expansion)?.rules ?? null);
+    esito = await battagliaGuerra(campo, x.scontro, solo ? undefined : { ruolo: parte === 'att' ? 'attacco' : 'difesa', filo: guerra.d! });
+    combattuta = s.id;
+    messaggio = '';
+  } catch (e) {
+    messaggio = detto(e);
+  }
+  clearInterval(guardia);
+  guerra = null;
+  sorveglia();
+  // fra due persone le condizioni di una resa le detta il vincitore: l'esito lo porta lui
+  if (esito && !(esito.resa && parte === 'dif' && !solo)) await riferisci(s.id, esito);
+  nuove(await chiedi(`${stanza}/info`).then(async r => await r.json() as Info, () => info!));
+}
+async function riferisci(id: string, esito: EsitoScontro): Promise<void> {
+  for (;;) {
+    try {
+      info = await (await chiedi(`${stanza}/esito`, JSON.stringify({ id, esito }))).json() as Info;
+      return;
+    } catch (e) {
+      messaggio = detto(e);
+      if (e instanceof Rifiuto && e.status < 500) {
+        // non vale: contro il computer si può rifare
+        if (info?.scontri.some(s => s.id === id && contro(s) === 'computer')) combattuta = '';
+        return;
+      }
+      app.disegna();
+      await new Promise(f => setTimeout(f, 3000));
+    }
+  }
+}
+async function aiCapitani(id: string): Promise<void> {
+  if (!info?.scontri.some(s => s.id === id) || !confirm('Lasciate decidere questa battaglia ai capitani, senza combatterla?')) return;
+  try {
+    nuove(await (await chiedi(`${stanza}/dadi`, JSON.stringify({ id }))).json() as Info);
+  } catch (e) {
+    messaggio = detto(e);
+    if (!guerra) app.disegna();
+  }
+}
+
+/** Sopra il campo: l'altro signore se n'è andato, o le due battaglie non coincidono più. E se la battaglia si è chiusa altrove, si torna al gioco. */
+const barra = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'stanza-barra', hidden: true }));
+barra.addEventListener('click', e => { if ((e.target as HTMLElement).closest('button') && guerra) void aiCapitani(guerra.id); });
+function sorveglia(): void {
+  const w = guerra, s = info?.scontri.find(x => x.id === w?.id), finita = !!document.querySelector('.b-fine:not([hidden])');
+  if (!w || finita) {
+    barra.hidden = true;
+    return;
+  }
+  const ora = Date.now();
+  if (!s) {
+    // chi è indietro di un attimo ne vede comunque la fine
+    if (ora - (w.chiusa ||= ora) > 6000) location.reload();
+    return;
+  }
+  if (w.solo) return;
+  const altro = info!.signori[(w.parte === 'att' ? s.dif : s.att)!];
+  w.manca = altro.qui ? 0 : w.manca || ora;
+  const perche = w.d && w.d.diverse !== null ? `Le due battaglie non coincidono più.${s.dadi.includes(io) ? ` Si aspetta che anche ${esc(altro.nome)} lasci fare ai capitani.` : ''}`
+    : w.manca && ora - w.manca > 8000 ? `${esc(altro.nome)} non è più collegato. Se torna, si riprende da qui.` : '';
+  barra.hidden = !perche;
+  const html = c64ify(`<span>${perche}</span> <button>Decidano i capitani</button>`);
+  if (perche && barra.dataset.html !== html) barra.innerHTML = barra.dataset.html = html;
+}
+
+/** In cima alla colonna d'attesa: le battaglie che fermano l'anno, la propria per prima. */
+function sfide(): string {
+  const tutte = info!.scontri, propria = tutte.find(mia), altre = tutte.filter(s => s !== propria);
+  return (propria ? sfida(propria) : '<h2>Si combatte!</h2>') + altre.map(guarda).join('') + (propria ? '' : "<p>L'anno si chiude a battaglie finite.</p>");
+}
+const chi = (i: number) => `<b>${esc(nome(i))}</b>`;
+const capitani = (s: Sfida) => `<button data-act="rete" data-op="dadi" data-id="${s.id}" class="ghost">Decidano i capitani</button>`;
+const assalto = (s: Sfida) => `${chi(s.attacker)}${s.alleato !== undefined ? `, con ${chi(s.alleato)},` : ''} ${s.round > 1 ? `dà il ${s.round}° assalto a` : 'assale'} ${chi(s.target)}`;
+/** Una battaglia degli altri. */
+function guarda(s: Sfida): string {
+  const manca = [s.att, s.dif].filter(i => i !== undefined && !info!.signori[i].qui) as number[];
+  return `<p class="big">${assalto(s)}.</p>${manca.length ? `<p>${manca.map(chi).join(' e ')} non ${manca.length > 1 ? 'sono collegati' : 'è collegato'}.</p><div class="btns">${capitani(s)}</div>` : ''}`;
+}
+/** La propria battaglia. */
+function sfida(s: Sfida): string {
+  const parte = mia(s)!, ps = info!.signori, titolo = `<h2>${parte === 'att' ? "All'assalto!" : 'Nemici alle porte!'}</h2>`;
+  if (contro(s) === 'computer') {
+    if (s.id === combattuta) return "<h2>La battaglia è finita</h2><p class=\"big\">L'esito sta arrivando alla stanza.</p>";
+    return `${titolo}<p class="big">${assalto(s)}. ${parte === 'att' ? "Voi guidate l'assalto" : 'Voi difendete la città'}, il computer ${parte === 'att' ? 'la difesa' : "guida l'assalto"}.</p>
+      <p>Gli altri signori aspettano la fine della battaglia.</p>
+      <div class="btns"><button data-act="rete" data-op="battaglia" class="primary">Alle armi!</button>${capitani(s)}</div>`;
+  }
+  const altro = (parte === 'att' ? s.dif : s.att)!;
+  if (s.id === combattuta) return `<h2>La battaglia è finita</h2><p class="big">Si aspetta che ${chi(altro)} chiuda il campo.</p>${ps[altro].qui ? '' : `<p>Non è collegato.</p><div class="btns">${capitani(s)}</div>`}`;
+  return `${titolo}
+    <p class="big">${assalto(s)}: la battaglia si combatte adesso, dal vivo. ${parte === 'att' ? "Voi guidate l'assalto" : 'Voi difendete la città'}, ${chi(altro)} ${parte === 'att' ? 'la difesa' : "guida l'assalto"}.</p>
+    <p>${s.campo.includes(altro) && ps[altro].qui ? `${chi(altro)} è già in campo e vi aspetta.` : ps[altro].qui ? `${chi(altro)} è collegato.` : `${chi(altro)} non è collegato.`}${s.dadi.includes(altro) ? ` ${chi(altro)} propone di lasciar decidere ai capitani.` : ''}</p>
+    <div class="btns"><button data-act="rete" data-op="battaglia" class="primary">Alle armi!</button>${s.dadi.includes(io) ? '' : capitani(s)}</div>
+    ${s.dadi.includes(io) ? `<p class="hint">Avete proposto di lasciar decidere ai capitani: si aspetta ${chi(altro)}.</p>` : ''}`;
+}
 
 // ---------------------------------------------------------------- i messaggi fra signori
 
@@ -237,12 +391,14 @@ root.addEventListener('keydown', e => {
 
 function stato(s: Signore): string {
   if (s.caduto) return 'fuori dalla partita';
+  const x = info?.scontri.find(y => y.att === s.i || y.dif === s.i);
+  if (x) return !s.qui ? 'non è collegato' : x.campo.includes(s.i) ? 'è in campo' : 'è chiamato alle armi';
   return s.finito ? 'ha finito' : s.qui ? 'sta giocando' : s.preso ? 'non è collegato' : 'non è ancora arrivato';
 }
 function attesa(): string {
   const persone = info?.signori.filter(s => !s.bot) ?? [], fuori = persone[persone.findIndex(s => s.i === io)]?.caduto;
-  return `<h2>${fuori ? 'Siete fuori dalla partita' : "L'anno è finito"}</h2>
-    <p class="big">${fuori ? 'Il vostro feudo non è più vostro, ma potete guardare come va a finire.' : "Si aspettano gli altri signori: quando hanno giocato tutti, l'anno si chiude."}</p>
+  return `${info?.scontri.length ? sfide() : `<h2>${fuori ? 'Siete fuori dalla partita' : "L'anno è finito"}</h2>
+    <p class="big">${fuori ? 'Il vostro feudo non è più vostro, ma potete guardare come va a finire.' : "Si aspettano gli altri signori: quando hanno giocato tutti, l'anno si chiude."}</p>`}
     ${messaggio ? `<p class="msg">${esc(messaggio)}</p>` : ''}
     ${info?.guasto ? `<p class="msg">L'anno non si è potuto chiudere (${esc(info.guasto)}). I turni sono al sicuro nella stanza.</p><div class="btns"><button data-act="rete" data-op="riprova">Riprovate</button></div>` : ''}
     <ul class="stanza-posti">${persone.map(s => `<li><span><b>${esc(s.nome)}</b>${s.i === io ? ' (voi)' : ''}<small>${stato(s)}</small></span>
@@ -283,6 +439,8 @@ const rete: Rete = {
   azione(data) {
     if (data.op === 'manda') void manda();
     else if (data.op === 'copia') void navigator.clipboard.writeText(invito());
+    else if (data.op === 'battaglia') void scendi();
+    else if (data.op === 'dadi') void aiCapitani(data.id!);
     else if (data.op === 'riprova') void chiedi(`${stanza}/riprova`, '{}').then(async r => nuove(await r.json() as Info)).catch(() => { /* si vede dal messaggio */ });
     else if (data.op === 'computer') {
       const s = info!.signori[Number(data.i)];

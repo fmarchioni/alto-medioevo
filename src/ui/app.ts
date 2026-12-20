@@ -1579,7 +1579,7 @@ function renderSetup(ui: UiState, insieme = false): string {
     <h1>Alto Medioevo</h1>
     <p class="sub">Cronache di un feudo, anno 900 circa. Ricostruzione delle meccaniche dell'originale per Commodore 64.</p>
     ${ui.message ? `<p class="msg">${esc(ui.message)}</p>` : ''}
-    ${insieme ? '<p class="hint">Giocate tutti insieme: un «umano» per ciascuna persona (al più tre), ognuna dal suo computer. Gli altri signori li muove il computer. Creata la partita, avrete il collegamento da mandare agli amici.</p>' : renderSaves(listSaves())}
+    ${insieme ? '<p class="hint">Giocate tutti insieme: un «umano» per ciascuna persona (al più tre), ognuna dal suo computer. Gli altri signori li muove il computer. Creata la partita, avrete il collegamento da mandare agli amici. Con le battaglie animate, le guerre si combattono a fine anno: dal vivo fra voi, ognuno sul suo schermo contro i signori del computer.</p>' : renderSaves(listSaves())}
     <form class="setup">
       <label>Signori <select name="count">${Array.from({ length: MAX_PLAYERS }, (_, i) => `<option ${i + 1 === ui.setup.count ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
       <label>Quanto temete la sorte, messere? <select name="sorte">

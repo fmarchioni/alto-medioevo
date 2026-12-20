@@ -894,7 +894,7 @@ function testoPatti(): string {
 
 function mostraFine(): void {
   if (mostraCondizioni()) return;
-  const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = (a.condizioni ? testoPatti() : testo0) + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
+  const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = (a.condizioni ? testoPatti() : DUELLO && DIFENDO && a.fine === 'resa' ? 'Le condizioni le detta il vincitore: le saprete coi dispacci.' : testo0) + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
   $('fine').hidden = false;
   if (!FAZ && VITTORIE[DIFENDO ? 'difesa' : 'attacco'].includes(a.fine!)) suoni.grida('t-vittoria');
   scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${a.condizioni?.qty ? r('Condizioni della resa', quantoResa(a.condizioni.in, a.condizioni.qty)) : ''}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
@@ -903,7 +903,7 @@ function mostraFine(): void {
 // ---------------------------------------------------------------- comandi
 
 /** Nel duello questi comandi restano qui: scelgono che cosa mostrare, non muovono nessuno. Gli altri vanno all'altro PC. */
-const DI_QUI = (c: string) => c.startsWith('reparto-') || c === 'trabucco' || c === 'chiudi';
+const DI_QUI = (c: string) => c.startsWith('reparto-') || c.startsWith('patto-') || c === 'trabucco' || c === 'chiudi';
 
 /** Gli ordini del duello appena eseguiti, di tutti e due: quel che va detto a chi gioca. */
 function eco(parte: 'att' | 'dif', c: string, ok: boolean): void {
@@ -922,6 +922,7 @@ function eco(parte: 'att' | 'dif', c: string, ok: boolean): void {
 function attendendo(): string {
   if (!DUELLO || a.fine) return '';
   if (DUELLO.diverse !== null) return 'Le due battaglie non coincidono più: quello che vedete non è quello che vede l\'altro. Meglio ricominciare.';
+  if (!DUELLO.arrivato) return "L'altro signore non è ancora sceso in campo: si comincia quando arriva.";
   if (DUELLO.aspetta > 0.7) return "Aspettiamo l'altro signore: la sua linea tace...";
   if (DUELLO.iniziata) return '';
   return DUELLO.pronti[DIFENDO ? 'dif' : 'att'] ? "Siete pronto. Si comincia quando lo è anche l'altro." : DUELLO.pronti[DIFENDO ? 'att' : 'dif'] ? `L'altro è pronto e vi aspetta: ${DIFENDO ? 'premete Pronti' : 'premete lo spazio, o subito Attacco'}.` : '';

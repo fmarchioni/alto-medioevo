@@ -3,6 +3,7 @@
  * Qui si prepara l'esercito di chi assale e la città vera di chi difende, e l'esito del campo si traduce nei conti del dominio.
  */
 import type { Config } from '../battaglia/campo';
+import type { Duello } from '../battaglia/duello';
 import { graficaAoe } from './citta/atlanti';
 import { cityExtra } from './citta/stato';
 import type { Assalto, Fine } from '../battaglia/sim';
@@ -189,10 +190,12 @@ function motoreTabella(): boolean {
 /**
  * Uno scontro di guerra fra signori (Spade e Castelli): chi gioca assale, o difende se ad assalire è il computer.
  * La grafica è quella scelta per la città (?grafica=aoe).
+ * `duello`: dall'altra parte c'è una persona su un altro PC (multiplayer). Tutto quel che decide la battaglia dev'essere uguale
+ * sui due PC; le condizioni della resa le detta chi assale.
  */
-export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro> {
+export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'attacco' | 'difesa'; filo: Duello }): Promise<EsitoScontro> {
   const ps = g.state.players, d = ps[s.target], att = ps[s.attacker];
-  const ruolo = !att.bot || (s.alleato !== undefined && !ps[s.alleato].bot) ? 'attacco' : 'difesa';
+  const ruolo = duello?.ruolo ?? (!att.bot || (s.alleato !== undefined && !ps[s.alleato].bot) ? 'attacco' : 'difesa');
   const extra = { ...cityExtra(g.state, s.target, 'estate'), breccia: false, accampamento: false };
   const difensori = Math.max(0, Math.round(s.difensori));
   musicaGuerra(ruolo, g.state.q);
@@ -209,14 +212,15 @@ export async function battagliaGuerra(g: Game, s: Scontro): Promise<EsitoScontro
       ...(s.rango ? { rango: s.rango } : {}),
       vigore: vigoreDifesa(d),
       // senza mura, quando assale chi gioca: la battaglia a tabella (in prova)
-      ...(ruolo === 'attacco' && s.mura <= 0 && motoreTabella() ? { tabella: true } : {}),
+      ...(!duello && ruolo === 'attacco' && s.mura <= 0 && motoreTabella() ? { tabella: true } : {}),
     },
     // chi difende vede arrivare il nemico ("nemici alla porta!") e dà il via con Pronti; chi assale schiera i suoi e dà il via
     ruolo,
     // "All'attacco": chi gioca e assale decide sul campo se dar fuoco alla città
     ...(s.fuoco && ruolo === 'attacco' ? { fuoco: true } : {}),
-    condizioni: x => condizioniDi(g, s, x),
-    tinte: { aoe: graficaAoe(), feudo: d.feudo },
+    ...(duello && ruolo === 'difesa' ? {} : { condizioni: (x: Assalto) => condizioniDi(g, s, x) }),
+    ...(duello ? { duello: duello.filo } : {}),
+    tinte: { aoe: !!duello || graficaAoe(), feudo: d.feudo },
     titolo: `${att.name} ${s.round > 1 ? `assedia ${d.name}: ${s.round}° assalto` : `assale ${d.name}`}`,
   });
   const preso = a.preso(), c = a.conti(), morti = caduti(a, difensori), r = rovine(a);

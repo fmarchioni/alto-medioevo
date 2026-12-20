@@ -22,6 +22,9 @@
       .stanza-posta small { display: block; opacity: .75; }
       .stanza-scrivi { display: grid; gap: 8px; }
       .stanza-scrivi textarea { font: inherit; padding: 8px; resize: vertical; width: 100%; box-sizing: border-box; }
+      .stanza-barra { position: fixed; z-index: 9500; top: 64px; left: 50%; transform: translateX(-50%); padding: 10px 16px; background: #f3ead6; color: #2b2118; border: 3px solid #2b2118; font: 14px/1.5 'C64 Pro', monospace; }
+      .stanza-barra[hidden] { display: none; }
+      .stanza-barra button { font: inherit; padding: 6px 12px; margin-left: 12px; cursor: pointer; }
       .stanza-scrivi button { justify-self: end; }
     </style>
     <link rel="stylesheet" href="../ui/style.css" />

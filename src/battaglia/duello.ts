@@ -108,6 +108,10 @@ export class Duello {
     else this.diverse ??= b * BLOCCO;
   }
 
+  /** L'altro è sceso in campo: i suoi primi blocchi sono arrivati. */
+  get arrivato(): boolean {
+    return this.fino[altra(this.io)] > 0;
+  }
   /** Quanti passi si potrebbero combattere subito. */
   private get pronto(): number {
     return Math.min(this.fino.att, this.fino.dif) * BLOCCO - this.passo;
