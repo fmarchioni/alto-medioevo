@@ -134,7 +134,7 @@ export class Game {
     public readonly rules: ExpansionRules | null = null,
   ) {}
 
-  static create(players: NewPlayer[], rng: Rng, options: Options = GAME_OPTIONS, rules: ExpansionRules | null = null): Game {
+  static create(players: NewPlayer[], rng: Rng, options: Options = GAME_OPTIONS, rules: ExpansionRules | null = null, insieme?: 'stanza'): Game {
     if (players.length < 1 || players.length > MAX_PLAYERS) throw new Error(`da 1 a ${MAX_PLAYERS} giocatori`);
     // con le fazioni le città si assegnano a sorte (generatore proprio: la sequenza RND non cambia)
     const feudi = players.map((_, i) => i);
@@ -171,6 +171,7 @@ export class Game {
       state.ext = rules.init(state);
     }
     const g = new Game(state, rng, rules);
+    g.insieme = insieme;
     g.beginPlayerTurn();
     return g;
   }
@@ -242,7 +243,32 @@ export class Game {
     if (this.state.phase.kind !== kind) throw new Error(`azione non valida nella fase ${this.state.phase.kind}`);
   }
 
+  /**
+   * Multiplayer, tutti insieme (src/multiplayer). 'stanza': la partita comune, dove gli inizi di turno si aprono a uno a uno con
+   * apriTurno e l'anno si chiude con chiudiInsieme. 'copia': il turno di un signore solo, sul suo PC; quando ha finito si ferma
+   * (`finito`) e nessun altro gioca lì. Assente: i turni in fila, come sempre.
+   */
+  insieme?: 'stanza' | 'copia';
+  /** nella 'copia': il signore ha chiuso l'anno (o è uscito dalla partita) */
+  finito = false;
+
+  /** 'stanza': l'inizio del turno del signore `i`. */
+  apriTurno(i: number): void {
+    this.state.current = i;
+    this.inizioTurno();
+  }
+
+  /** 'stanza': hanno giocato tutti, l'anno si chiude (guerre, fiera, felloni, re) e comincia il seguente, ancora da aprire. */
+  chiudiInsieme(): void {
+    this.state.current = this.state.players.length - 1;
+    this.advance();
+  }
+
   private beginPlayerTurn(): void {
+    if (!this.insieme) this.inizioTurno();
+  }
+
+  private inizioTurno(): void {
     const st = this.state;
     // Dinastia: il signore può morire prima di cominciare l'anno; l'erede gioca il turno con quello che gli resta
     const succ = this.deathAtTurnStart();
@@ -2280,6 +2306,10 @@ export class Game {
 
   /** Passa al signore seguente (e all'anno seguente dopo l'ultimo). */
   private advance(): void {
+    if (this.insieme === 'copia') {
+      this.finito = true;
+      return;
+    }
     const st = this.state;
     // nessun signore resta in gioco (un signore solo, arrestato): la partita finisce senza re
     if (st.players.every(x => x.caduto !== undefined)) {

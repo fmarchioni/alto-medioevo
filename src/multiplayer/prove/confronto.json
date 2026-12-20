@@ -1,0 +1,172 @@
+{
+ "regno": [
+  {
+   "anni": 25,
+   "impronta": "1c5eb34d8adf1d705dbd8788"
+  },
+  {
+   "anni": 30,
+   "impronta": "9e9acd4f03f5b9f72671a116"
+  },
+  {
+   "anni": 24,
+   "impronta": "ddbf185dda02b34c5667dea1"
+  },
+  {
+   "anni": 22,
+   "impronta": "d9dd343b3c7522b2606ae9f5"
+  },
+  {
+   "anni": 26,
+   "impronta": "1217b6addb6ee0728c5edd06"
+  },
+  {
+   "anni": 27,
+   "impronta": "5f6d09a0613b8cef317b5778"
+  },
+  {
+   "anni": 25,
+   "impronta": "19b77ae5fd8eff7fe09df86b"
+  },
+  {
+   "anni": 32,
+   "impronta": "664ba07ca947fb5e9db90208"
+  }
+ ],
+ "regno-mercanti": [
+  {
+   "anni": 18,
+   "impronta": "3d14f6be4e562c5651d92d57"
+  },
+  {
+   "anni": 19,
+   "impronta": "3aca7d8f70915ddc7e15a435"
+  },
+  {
+   "anni": 21,
+   "impronta": "8133e5041f9550589f949b4c"
+  },
+  {
+   "anni": 24,
+   "impronta": "09fdb4b917188ea56e8745b3"
+  },
+  {
+   "anni": 18,
+   "impronta": "b2ad9fb55baa0b762b7fa4f7"
+  },
+  {
+   "anni": 21,
+   "impronta": "8696b7512b42e665e9338ffb"
+  },
+  {
+   "anni": 19,
+   "impronta": "9c1a8c46d686494aac58a957"
+  },
+  {
+   "anni": 19,
+   "impronta": "61f3e58db1d4cd2d0e0ec231"
+  }
+ ],
+ "regno-spade": [
+  {
+   "anni": 26,
+   "impronta": "a46a5309ab980ac0c0755881"
+  },
+  {
+   "anni": 27,
+   "impronta": "6042926114c3f3f75aeb8059"
+  },
+  {
+   "anni": 33,
+   "impronta": "dde22a90448bd55624a938b0"
+  },
+  {
+   "anni": 32,
+   "impronta": "0bf8db1ab944a69530df6253"
+  },
+  {
+   "anni": 30,
+   "impronta": "bcd6d5bd22dc8bf295b79697"
+  },
+  {
+   "anni": 36,
+   "impronta": "38fe7fe4fadd789c94c96e9a"
+  },
+  {
+   "anni": 30,
+   "impronta": "f895a962df181a201169f24c"
+  },
+  {
+   "anni": 28,
+   "impronta": "662e90d5c7a7498f3c2d983a"
+  }
+ ],
+ "dinastia": [
+  {
+   "anni": 62,
+   "impronta": "110a478e896e172ff49ed064"
+  },
+  {
+   "anni": 62,
+   "impronta": "b47ed99c408e4fc2036323f1"
+  },
+  {
+   "anni": 62,
+   "impronta": "6ee30fdcb3e7b596a45dc0bc"
+  },
+  {
+   "anni": 62,
+   "impronta": "6b46fc2bb501158fe8706170"
+  },
+  {
+   "anni": 62,
+   "impronta": "96fc0f396eebe8da6ce1173c"
+  },
+  {
+   "anni": 62,
+   "impronta": "2596171927fb7ae970865d46"
+  },
+  {
+   "anni": 62,
+   "impronta": "41d678b0660ca1ac0a01696a"
+  },
+  {
+   "anni": 62,
+   "impronta": "1dfeb4f6b659adea5a66b78a"
+  }
+ ],
+ "dinastia-vocazioni": [
+  {
+   "anni": 62,
+   "impronta": "a31fc8d3599ba03da69c3811"
+  },
+  {
+   "anni": 62,
+   "impronta": "0aaa251c8300cf63b46ca811"
+  },
+  {
+   "anni": 62,
+   "impronta": "86d66f7a99d8de4856c4625c"
+  },
+  {
+   "anni": 62,
+   "impronta": "a3cad70ace8bc70281fd630c"
+  },
+  {
+   "anni": 62,
+   "impronta": "e337be46cf86d5cfc4b87ca7"
+  },
+  {
+   "anni": 62,
+   "impronta": "2bb025050133f07a499540be"
+  },
+  {
+   "anni": 62,
+   "impronta": "3c714b6b5c8ba2cd6485b983"
+  },
+  {
+   "anni": 62,
+   "impronta": "bcca9f21d7b654fcdc253a9b"
+  }
+ ]
+}

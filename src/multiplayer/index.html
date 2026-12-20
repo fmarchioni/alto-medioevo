@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Alto Medioevo, insieme</title>
+    <!-- Font C64 Pro di Style (style64.org/c64-truetype): file originali non modificati, vedi fonts/license.txt -->
+    <style>
+      @font-face { font-family: 'C64 Pro Mono'; src: url('/fonts/C64_Pro_Mono-STYLE.woff2') format('woff2'), url('/fonts/C64_Pro_Mono-STYLE.woff') format('woff'); font-display: swap; }
+      @font-face { font-family: 'C64 Pro'; src: url('/fonts/C64_Pro-STYLE.woff2') format('woff2'), url('/fonts/C64_Pro-STYLE.woff') format('woff'); font-display: swap; }
+      @font-face { font-family: 'UnifrakturMaguntia'; src: url('/fonts/UnifrakturMaguntia.woff2') format('woff2'); font-display: swap; }
+      @font-face { font-family: 'Grenze Gotisch'; src: url('/fonts/GrenzeGotisch.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+      .stanza-posti { list-style: none; padding: 0; margin: 12px 0; }
+      .stanza-posti li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(90, 60, 30, .25); }
+      .stanza-posti small { display: block; }
+      .stanza-link { display: flex; gap: 8px; }
+      .stanza-link input { flex: 1; min-width: 0; }
+    </style>
+    <link rel="stylesheet" href="../ui/style.css" />
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="./pagina.ts"></script>
+  </body>
+</html>

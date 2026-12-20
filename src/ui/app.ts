@@ -15,7 +15,7 @@ import { costoDi, type InvestmentKind } from '../domain/investments';
 import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, wealthIndex } from '../domain/rank';
 import { C64Rnd, Mulberry32, ORIGINAL_SEED, type Rng } from '../domain/rng';
 import { Game, MAX_PLAYERS, type NewPlayer } from '../domain/turn';
-import { GAME_OPTIONS, type BotLevel, type ChronicleFact, type Gender, type Player } from '../domain/types';
+import { GAME_OPTIONS, type BotLevel, type ChronicleFact, type GameState, type Gender, type Options, type Player } from '../domain/types';
 import { playBotTurn } from '../domain/bots';
 import { renderChronicle } from './chronicle';
 import { EXPANSIONS, findExpansion } from '../expansions';
@@ -229,7 +229,25 @@ function makeRng(kind: RngKind, state?: number[]): Rng {
   return new Mulberry32(state?.[0] ?? freshSeed());
 }
 
+/**
+ * Multiplayer, tutti insieme (src/multiplayer/pagina.ts): la partita arriva da fuori un anno alla volta, già col signore di questa
+ * pagina al posto di chi è di turno, e quando il suo anno è finito ci torna. Assente: il gioco di sempre.
+ */
+export interface Rete {
+  /** la pagina è pronta: da qui la rete la comanda */
+  collega(app: { gioca(st: GameState, finito: boolean): void; disegna(): void }): void;
+  /** "Inizia" nella schermata iniziale */
+  crea(n: { players: NewPlayer[]; options: Options; expansion: string | null; taratura: Valori }): void;
+  /** dopo ogni disegno, al posto del salvataggio */
+  salva(g: Game): void;
+  /** la colonna di chi ha finito e aspetta gli altri */
+  attesa(): string;
+  azione(data: DOMStringMap): void;
+  esci(): void;
+}
+
 export interface MountOptions {
+  rete?: Rete;
   /**
    * Generatore della partita. Il gioco usa sempre una sorte nuova ('mulberry');
    * 'c64' riproduce la sequenza dell'originale ed è usato dai test.
@@ -247,7 +265,7 @@ export interface MountOptions {
  * La vista classica (stile C64 o pergamena) è congelata al gioco base: con un'espansione o la Dinastia si gioca solo nella moderna,
  * e le novità si disegnano solo lì.
  */
-const haClassica = (g: Game): boolean => !g.state.expansion && !g.state.dinastia;
+const haClassica = (g: Game): boolean => !g.insieme && !g.state.expansion && !g.state.dinastia;
 
 /** Note accanto alle gabelle: il giudizio del sensale e quelle di un'espansione. */
 function rateBadgesFor(g: Game): RateBadges {
@@ -262,7 +280,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   // la musica di sottofondo parte al primo clic; gli effetti leggono la loro configurazione
   preparaMusica(root.ownerDocument);
   preparaSuoni();
-  const startRng: RngKind = opts.rngKind ?? 'mulberry';
+  const startRng: RngKind = opts.rngKind ?? 'mulberry', rete = opts.rete;
   const ui: UiState = {
     game: null, slot: null, rngKind: startRng, message: '', setup: { count: 1, sorte: 'normale', rngKind: startRng, names: [], genders: [], kinds: [], levels: [], vocazioni: [], expansion: null, obiettivo: 'regno', battaglie: battaglieScelte(), taratura: {} },
     ext: { key: '', panel: null, say: '' },
@@ -290,6 +308,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     realmText: { key: '', text: '' },
     ombra: null,
   };
+  if (rete) {
+    ui.vista = 'moderna';
+    ui.screen = 'setup';
+    ui.setup.count = 3;
+    ui.setup.kinds = ['umano', 'umano', 'computer'];
+  }
 
   /** Un dialogo a scelta è aperto: la Delibera, con i suoi dispacci, viene dopo. */
   const inDialogo = (g: Game) => g.state.phase.kind === 'commercio' && (!!ui.trade.replica || !!g.dialogo());
@@ -362,7 +386,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (g && ph?.kind === 'evento' && ph.eventId === BRIGANTI && !ph.faction && ph.awaitingChoice && g.state.options.battaglieAnimate && !g.player.bot
       && !ui.realmReview && !ui.interlude && ui.chronicleYear === null && !ui.scenes) apriBriganti(g);
     // all'inizio del turno di un giocatore, il bot esperto gioca lo stesso anno su una copia: a fine anno si confrontano le mosse
-    if (g && ph && !g.player.bot && !deveScegliere(g) && !deveAccogliere(g) && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
+    if (g && ph && !g.finito && !g.player.bot && !deveScegliere(g) && !deveAccogliere(g) && consigliereDi(g) && (ph.kind === 'commercio' || ph.kind === 'fatto' || ph.kind === 'successione') && ui.ombra?.key !== turnKey(g)) {
       ui.ombra = avviaOmbra(g, turnKey(g));
     }
     // alle rendite il consigliere che giudica le gabelle è già al lavoro
@@ -411,10 +435,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         : ui.realmReview ? { column: renderRealmReviewColumn(ui.realmReview), player: ui.realmReview.player }
         : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null) }
         : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? {}
+        : rete && g.finito && g.state.phase.kind !== 'fine' ? { column: rete.attesa() }
         : undefined;
       page = paginaModerna(g, over);
     } else if (!g) page = `<div class="moderna avvio">${ui.tutorial ? renderTutorial(ui.tutorial.page, ui.tutorial.inGame)
-      : ui.screen === 'welcome' ? `<section class="card setup-card">${renderWelcome(ui.welcome)}</section>` : renderSetup(ui)}</div>`;
+      : ui.screen === 'welcome' ? `<section class="card setup-card">${renderWelcome(ui.welcome)}</section>` : renderSetup(ui, !!rete)}</div>`;
     else if (ui.tutorial) page = renderTutorial(ui.tutorial.page, ui.tutorial.inGame);
     else if (ui.realmReview) page = renderRealmReview(ui.realmReview);
     else if (ui.chronicleYear !== null) page = renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null);
@@ -426,7 +451,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const deed = ui.deed && !ui.tutorial && !ui.realmReview ? renderDeed(ui.deed) : '';
     const overlay = ui.tutorial ? '' : ui.scenes ? renderScene(ui.scenes) : ui.interlude ? renderInterlude(ui.interlude) : '';
     // una scelta dell'espansione (es. una proposta di pace) si mostra solo sulla pagina del turno, non sotto sipari e cronache
-    const onTurn = g && !g.player.bot && !overlay && !ui.realmReview && ui.chronicleYear === null && g.state.phase.kind !== 'fine';
+    const onTurn = g && !g.finito && !g.player.bot && !overlay && !ui.realmReview && ui.chronicleYear === null && g.state.phase.kind !== 'fine';
     // l'annuncio del turno, con lo stemma della città: una volta per turno, quando il signore umano ha davanti la sua pagina
     // al primo anno ogni signore umano "pesca" la sua città: la scheda prende il posto dell'annuncio del turno
     if (onTurn && opts.benvenuto !== false && g.state.q === 0 && !ui.benvenutoVisti.has(g.state.current)) {
@@ -541,7 +566,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     }
     // il sottofondo della modalità della partita (gioco base o espansione)
     // Dinastia a vocazioni: le tracce della vocazione del (primo) signore umano, mercante o guerriero
-    const umano = g?.state.players.find(p => !p.bot) ?? g?.state.players[0];
+    const umano = rete ? g?.player : g?.state.players.find(p => !p.bot) ?? g?.state.players[0];
     modalitaMusica(g?.state.expansion === VOCAZIONI_ID ? (umano?.vocazione === 'guerriero' ? 'spade-castelli' : 'vie-mercanti') : g?.state.expansion ?? 'base', umano && FEUDI[umano.feudo]);
     // la traccia breve del momento (un imprevisto, un lutto, la corona...) sopra la musica di base
     const scena = !ui.tutorial && ui.chronicleYear === null && ui.scenes ? ui.scenes.list[ui.scenes.i] : null;
@@ -631,7 +656,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // i dispacci si srotolano una volta sola, quando la Delibera è davvero in vista (non sotto il siparietto)
     if (g && !ui.interlude && !ui.tutorial && !ui.realmReview && ui.chronicleYear === null && !inDialogo(g) && !inColonna) ui.ext.seen = true;
     // salvataggio automatico nello slot della partita; a partita finita lo slot si libera
-    if (ui.game && ui.slot) {
+    if (rete) {
+      if (ui.game) rete.salva(ui.game);
+    } else if (ui.game && ui.slot) {
       if (ui.game.state.phase.kind === 'fine') deleteSave(ui.slot);
       else saveGame(ui.game.state, ui.rngKind, ui.slot);
     }
@@ -793,6 +820,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       }
     }
     switch (a) {
+      case 'rete':
+        return rete?.azione(data);
       case 'confirmYes': {
         const c = ui.confirm;
         ui.confirm = null;
@@ -830,7 +859,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         return;
       case 'start': {
         // un signore solo: prima si chiede se non vuole compagnia
-        if (ui.setup.count === 1 && !ui.setup.soloOk) {
+        if (ui.setup.count === 1 && !ui.setup.soloOk && !rete) {
           ui.setup.soloAsk = true;
           return render();
         }
@@ -855,7 +884,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const exp = findExpansion(ui.setup.obiettivo === 'dinastia' ? VOCAZIONI_ID : ui.setup.expansion);
         const rules = opts.personaggi === false ? { ...GAME_OPTIONS, personaggi: false } : GAME_OPTIONS;
         const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
-        ui.game = Game.create(players, makeRng(ui.rngKind), ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen, exp?.rules ?? null);
+        const options = ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen;
+        if (rete) return rete.crea({ players, options, expansion: exp?.rules.id ?? null, taratura: { ...ui.setup.taratura } });
+        ui.game = Game.create(players, makeRng(ui.rngKind), options, exp?.rules ?? null);
         if (Object.keys(ui.setup.taratura).length) ui.game.state.taratura = { ...ui.setup.taratura };
         ui.slot = newSlotId();
         ui.message = '';
@@ -1039,6 +1070,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.chronicleYear = null;
         return render();
       case 'new':
+        if (rete) return rete.esci();
         ui.yearSnap = null;
         ui.interlude = null;
         ui.scenes = null;
@@ -1449,7 +1481,20 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     }
   };
 
-  render();
+  if (!rete) return render();
+  rete.collega({
+    gioca: (st, finito) => {
+      applicaTaratura(st.taratura);
+      const g = new Game(st, new Mulberry32(st.rngState[0]), findExpansion(st.expansion)?.rules ?? null);
+      g.insieme = 'copia';
+      g.finito = finito;
+      ui.game = g;
+      ui.message = '';
+      ui.notice = ui.confirm = null;
+      render();
+    },
+    disegna: render,
+  });
 }
 
 /** Veduta del reame alla fine dell'anno di un signore. */
@@ -1511,7 +1556,7 @@ function soloDecision(gender: Gender) {
   };
 }
 
-function renderSetup(ui: UiState): string {
+function renderSetup(ui: UiState, insieme = false): string {
   const dinastia = ui.setup.obiettivo === 'dinastia';
   const opt = (v: string, label: string, cur: string) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
   const rows = Array.from({ length: ui.setup.count }, (_, i) => {
@@ -1532,7 +1577,7 @@ function renderSetup(ui: UiState): string {
     <h1>Alto Medioevo</h1>
     <p class="sub">Cronache di un feudo, anno 900 circa. Ricostruzione delle meccaniche dell'originale per Commodore 64.</p>
     ${ui.message ? `<p class="msg">${esc(ui.message)}</p>` : ''}
-    ${renderSaves(listSaves())}
+    ${insieme ? '<p class="hint">Giocate tutti insieme: un «umano» per ciascuna persona (al più tre), ognuna dal suo computer. Gli altri signori li muove il computer. Creata la partita, avrete il collegamento da mandare agli amici.</p>' : renderSaves(listSaves())}
     <form class="setup">
       <label>Signori <select name="count">${Array.from({ length: MAX_PLAYERS }, (_, i) => `<option ${i + 1 === ui.setup.count ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
       <label>Quanto temete la sorte, messere? <select name="sorte">
@@ -1545,7 +1590,7 @@ function renderSetup(ui: UiState): string {
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}
-      <div class="btns setup-btns"><button data-act="start" class="primary">Inizia</button><button type="button" data-act="impostazioni" title="la taratura del gioco: rendita, battaglie, imprevisti">Settings</button>${Object.keys(ui.setup.taratura).length ? `<small class="imp-segno">taratura cambiata per questa partita: ${Object.keys(ui.setup.taratura).length} valori</small>` : ""}</div>
+      <div class="btns setup-btns"><button data-act="start" class="primary">${insieme ? 'Crea la partita' : 'Inizia'}</button><button type="button" data-act="impostazioni" title="la taratura del gioco: rendita, battaglie, imprevisti">Settings</button>${Object.keys(ui.setup.taratura).length ? `<small class="imp-segno">taratura cambiata per questa partita: ${Object.keys(ui.setup.taratura).length} valori</small>` : ""}</div>
     </form>
   </section>`;
 }
@@ -1896,7 +1941,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
     <label class="volume">Musica <input type="range" name="vol-musica" min="0" max="100" step="5" value="${volumeMusica()}" aria-label="volume della musica"><output>${volumeMusica()}</output></label>
     <label class="volume">Suoni <input type="range" name="vol-suoni" min="0" max="100" step="5" value="${volumeSuoni()}" aria-label="volume degli effetti sonori"><output>${volumeSuoni()}</output></label>
     ${moderna ? '' : `<button data-act="theme" class="ghost">Stile: ${theme === 'c64' ? 'C64' : 'pergamena'}</button>`}
-    <button data-act="new" class="ghost">Nuova partita</button>`;
+    <button data-act="new" class="ghost">${g.insieme ? 'Esci dalla stanza' : 'Nuova partita'}</button>`;
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna.
     // Gli imprevisti e i fatti del reame no: la città li recita (src/ui/citta/scene.ts), e la loro vignetta sta nella colonna accanto
@@ -1927,7 +1972,7 @@ const PAINTED_ICONS = {
  * così valgono con qualunque base (sito, pagina singola aperta da disco). Si impostano una volta sola.
  */
 let skinned = false;
-function paintedSkin(): void {
+export function paintedSkin(): void {
   if (skinned) return;
   skinned = true;
   for (const name of UI_PIECES) document.documentElement.style.setProperty(`--ui-${name}`, `url("${uiUrl(name)}")`);

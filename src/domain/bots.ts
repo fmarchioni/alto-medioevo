@@ -828,23 +828,26 @@ function wantsImpresa(g: Game, level: BotLevel, rnd: () => number): boolean {
   return (p.scudi < 0 || last) && rnd() < 0.5;
 }
 
+/** Dinastia: il signore è morto; l'erede resta o si trasferisce, poi comincia il suo primo anno. Negli altri casi non fa niente. */
+export function botSuccessione(g: Game): void {
+  if (g.state.phase.kind !== 'successione') return;
+  const s = g.state.phase.s, p = g.player;
+  if (s.trasferibile && p.bot !== 'facile') {
+    // si trasferisce se la parte dei fratelli vale più di ciò che resterebbe a loro nella città
+    const parte = s.eredita.scudi + s.eredita.grano * Math.max(1, g.state.scalars.prezzo) / 1000;
+    const citta = (p.mercato - 1) * COSTS.mercato + (p.opificio - 1) * COSTS.opificio + p.palazzo * COSTS.palazzo + Math.max(0, p.acri - 500) * 20;
+    if (parte > citta * 1.2) g.trasferisciErede(s.trasferibile[0]);
+  }
+  // Dinastia a vocazioni: l'erede di una casata rimasta indietro può provare l'altra strada
+  const voc = g.rules?.botVocazioneErede?.(g);
+  if (voc) g.scegliVocazione(voc);
+  g.continueAfterSuccessione();
+}
+
 export function playBotTurn(g: Game): BotTurnReport {
   const level = g.player.bot;
   if (!level) throw new Error('il giocatore di turno non è guidato dal computer');
-  // Dinastia: il signore è morto; l'erede resta o si trasferisce, poi comincia il suo primo anno
-  if (g.state.phase.kind === 'successione') {
-    const s = g.state.phase.s, p = g.player;
-    if (s.trasferibile && p.bot !== 'facile') {
-      // si trasferisce se la parte dei fratelli vale più di ciò che resterebbe a loro nella città
-      const parte = s.eredita.scudi + s.eredita.grano * Math.max(1, g.state.scalars.prezzo) / 1000;
-      const citta = (p.mercato - 1) * COSTS.mercato + (p.opificio - 1) * COSTS.opificio + p.palazzo * COSTS.palazzo + Math.max(0, p.acri - 500) * 20;
-      if (parte > citta * 1.2) g.trasferisciErede(s.trasferibile[0]);
-    }
-    // Dinastia a vocazioni: l'erede di una casata rimasta indietro può provare l'altra strada
-    const voc = g.rules?.botVocazioneErede?.(g);
-    if (voc) g.scegliVocazione(voc);
-    g.continueAfterSuccessione();
-  }
+  botSuccessione(g);
   const me = g.player;
   botPersonaggio(g, level);
   // un complice ha parlato: si paga, o il signore finisce in ceppi e il turno passa
