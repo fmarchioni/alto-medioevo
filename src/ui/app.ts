@@ -35,6 +35,7 @@ import type { SceltaPeste } from '../domain/dialoghi';
 import { DEED_MS, makeDeed, renderDeed, type Deed } from './deed';
 import { renderConfirm, renderDecision, renderNotice, renderTrattato, type AvvisoFine, type DebtConfirm, type Decision, type Notice } from './notice';
 import { seizedNotice } from './pignoramenti';
+import { dispatchScrolls } from './scrolls';
 import { hiredLine, renderSensaleOffer, sensaleBadges } from './sensale';
 import { hasSensale, hireSensale, sensaleConsiglio, sensaleCost, sensaleNow } from '../domain/sensale';
 import type { RateBadges } from './rendite';
@@ -235,7 +236,7 @@ function makeRng(kind: RngKind, state?: number[]): Rng {
  */
 export interface Rete {
   /** la pagina è pronta: da qui la rete la comanda */
-  collega(app: { gioca(st: GameState, finito: boolean): void; disegna(): void }): void;
+  collega(app: { gioca(st: GameState, finito: boolean, posta: Game['posta']): void; disegna(): void }): void;
   /** "Inizia" nella schermata iniziale */
   crea(n: { players: NewPlayer[]; options: Options; expansion: string | null; taratura: Valori }): void;
   /** dopo ogni disegno, al posto del salvataggio */
@@ -1483,11 +1484,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
 
   if (!rete) return render();
   rete.collega({
-    gioca: (st, finito) => {
+    gioca: (st, finito, posta) => {
       applicaTaratura(st.taratura);
       const g = new Game(st, new Mulberry32(st.rngState[0]), findExpansion(st.expansion)?.rules ?? null);
       g.insieme = 'copia';
       g.finito = finito;
+      g.posta = posta;
       ui.game = g;
       ui.message = '';
       ui.notice = ui.confirm = null;
@@ -1789,7 +1791,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
         // il rapporto del proprio fellone, insieme agli altri dispacci
-        const segreti = ext.archived || trade.mode !== 'menu' ? '' : dispacciFellone(g, !ext.seen);
+        const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciFellone(g, !ext.seen);
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
         body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
       }

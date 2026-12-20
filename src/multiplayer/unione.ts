@@ -7,11 +7,15 @@
 /** Cose del solo turno in corso, o sorte: ogni copia ha le sue, non si uniscono. */
 const DEL_TURNO = /^\.(phase|scalars|spoiledThisYear|current|rngState)$|\.inbox$|\.rng$/;
 /** Quantità: due signori che le toccano si sommano. */
-const QUANTITA = /\.(scudi|servi|grano|acri|soldati|catapulte|vino|manufatti|vigneti|prestigio|grazie|anime|taglia|vassalli|favore|rancore|beni|legit)(\.[^.]+|\[\d+\])?$/;
+const QUANTITA = /\.(scudi|servi|grano|acri|soldati|catapulte|vino|manufatti|vigneti|prestigio|grazie|anime|taglia|vassalli|favore|rancore|beni|legit|mercato|opificio|palazzo)(\.[^.]+|\[\d+\])?$/;
 /** Elenchi con un posto per signore (o per borgo, per luogo): si uniscono posto per posto. */
 const PER_POSTO = new Set(('players casate seq cantine prestigio mura muraNuove soldati rango catapulte torri lastWar lastDrive spia leve giocata mercenari tregue piani ' +
-  'carte acquisti disonore banchetti feste imprese annacqua sensale consiglieri tesori renditeUltime borghi ultima rendita proposta rancore richiesta spregio epidemie').split(' '));
+  'carte acquisti disonore banchetti feste imprese annacqua sensale consiglieri tesori renditeUltime borghi ultima rendita proposta rancore richiesta spregio epidemie quote esclusi chiamato doni reprimere').split(' '));
+/** Cose senza numero, ma una sola per coppia di signori: se uno la cambia e l'altro la chiude, è chiusa. */
+const COPPIE: Record<string, [string, string]> = { assedi: ['owner', 'target'], alleanze: ['a', 'b'], protezioni: ['m', 'p'] };
 const FELLONE = /^\.felloni\.felloni\.[a-z]+$/;
+/** La pedina dei briganti (Spade e Castelli): chi li manda altrove vale più di chi intanto li scaccia, come se li muovesse dopo. */
+const BRIGANTI = /^\.ext(\.[a-z]+)?\.brigands$/;
 const CONTATORE = /\.(nextId|condotteId)$/;
 
 export interface Scontro { path: string; tipo: 'diverso' | 'contesa' | 'somma'; chi: number[] }
@@ -41,11 +45,20 @@ export class Unione {
       d[k] = Math.max(Number(d[k] ?? 0), Number(c));
       return;
     }
-    // un fellone è tutto d'un pezzo: se lo toccano in due vale chi lo ha preso (non ha più quel padrone), se no il primo
-    if (FELLONE.test(path)) {
-      const prima = this.scritti.get(path), padrone = (x: unknown) => (x as { padrone?: number }).padrone;
+    if (BRIGANTI.test(path)) {
+      if (this.scritti.has(path) && c === null) return;
+      this.scritti.set(path, chi);
+      d[k] = c;
+      return;
+    }
+    // un fellone preso dai gendarmi (non ha più quel padrone) è in prigione, qualunque cosa gli altri gli abbiano fatto intanto; se no si
+    // uniscono le sue voci: il padrone gli dà un ordine nello stesso anno in cui la vittima subisce il colpo
+    if (FELLONE.test(path) && isObj(b) && isObj(c) && isObj(d[k])) {
+      const ora = d[k] as Obj;
+      if (ora.padrone === b.padrone && c.padrone === b.padrone) return this.oggetto(b, c, ora, path, chi);
+      const prima = this.scritti.get(path);
       if (prima !== undefined) this.scontri.push({ path, tipo: 'contesa', chi: [prima, chi] });
-      if (prima === undefined || (padrone(d[k]) === padrone(b) && padrone(c) !== padrone(b))) d[k] = structuredClone(c);
+      if (ora.padrone === b.padrone) d[k] = structuredClone(c);
       this.scritti.set(path, chi);
       return;
     }
@@ -76,7 +89,8 @@ export class Unione {
   }
 
   private elenco(b: unknown[], c: unknown[], r: unknown[], path: string, nome: string, chi: number): void {
-    if (PER_POSTO.has(nome)) {
+    // un elenco di elenchi (le carte e le richieste in mano a ciascuno) ha sempre un posto per signore
+    if (PER_POSTO.has(nome) || [...b, ...c].some(Array.isArray)) {
       for (let i = 0; i < Math.max(b.length, c.length); i++) {
         // un elenco nato quest'anno: i posti degli altri sono solo il valore iniziale, e non coprono quello vero
         if (i >= b.length && i !== chi) {
@@ -93,7 +107,8 @@ export class Unione {
       return;
     }
     // elenchi di cose con un numero proprio: si uniscono una per una
-    const id = (x: unknown) => (isObj(x) && typeof x.id === 'number' ? x.id : undefined);
+    const cosa = COPPIE[nome];
+    const id = (x: unknown) => (!isObj(x) ? undefined : typeof x.id === 'number' ? x.id : cosa ? Number(x[cosa[0]]) * 100 + Number(x[cosa[1]]) : undefined);
     const conId = (xs: unknown[]) => xs.every(x => id(x) !== undefined) && new Set(xs.map(id)).size === xs.length;
     if (conId(b) && conId(c)) {
       for (const x of b) {

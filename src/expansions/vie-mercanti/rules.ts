@@ -277,7 +277,9 @@ function settleLoans(g: Game): void {
  */
 function merchantLoans(g: Game): void {
   const st = ms(g), me = g.state.current, p = g.player, q = g.state.q, rnd = roll(st);
-  for (const o of st.offers.filter(x => x.lender === me)) {
+  // (o.q === q: nel multiplayer gli altri signori leggono l'offerta solo quest'anno, e resta al banco un anno in più)
+  const scadute = st.offers.filter(x => x.lender === me && x.q !== q);
+  for (const o of scadute) {
     if (merchantsTake(o)) {
       const due = loanDue(o.amount, o.rate), dueQ = (o.q ?? q - 1) + o.years;
       (st.prestitiMercanti ??= []).push({ id: st.nextId++, lender: me, principal: o.amount, due, dueQ, years: o.years });
@@ -288,7 +290,7 @@ function merchantLoans(g: Game): void {
       st.inbox.push({ k: 'offerBack', amount: o.amount, ...(o.usura !== undefined ? { usura: o.usura, yearly: Math.round(o.rate / o.years) } : {}) });
     }
   }
-  st.offers = st.offers.filter(x => x.lender !== me);
+  st.offers = st.offers.filter(x => !scadute.includes(x));
   const due = (st.prestitiMercanti ?? []).filter(l => l.lender === me && l.dueQ <= q);
   for (const l of due) {
     const fallito = rnd() < MERCANTI_FALLIMENTO * l.years;

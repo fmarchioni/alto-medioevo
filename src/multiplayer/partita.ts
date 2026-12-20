@@ -1,9 +1,9 @@
 /**
  * La partita comune del multiplayer, com'è nella stanza (stanza.ts): un anno giocato da tutti insieme.
  *  1. `apri`: gli inizi di turno di tutti (morti, raccolti, posta), in fila;
- *  2. ogni persona gioca il suo anno sul suo PC, su una copia (`copiaDi`) con una sorte sua, e la consegna; i signori del computer
- *     giocano qui, quando l'ultima persona ha finito;
- *  3. `chiudi`: le copie si uniscono (unione.ts) e l'anno si chiude con le regole del gioco (guerre, fiera, felloni, re).
+ *  2. ogni persona gioca il suo anno sul suo PC, su una copia (`copiaDi`) con una sorte sua, e la consegna;
+ *  3. `chiudi`: le copie si uniscono (unione.ts), si decide quel che non può valere per due (contese.ts), i signori del computer giocano
+ *     in fila su quel che ne esce, come nel gioco a turni, e l'anno si chiude con le sue regole (guerre, fiera, felloni, re).
  * Niente rete e niente pagina: gira anche nei test.
  */
 import { botSuccessione, playBotTurn } from '../domain/bots';
@@ -15,6 +15,7 @@ import { applica, type Valori } from '../impostazioni/registro';
 import { rules as spade } from '../expansions/spade-castelli/rules';
 import { rules as mercanti } from '../expansions/vie-mercanti/rules';
 import { rules as vocazioni } from '../expansions/vocazioni/rules';
+import { contese, type Avviso } from './contese';
 import { Unione, type Scontro } from './unione';
 
 export const UMANI_MAX = 3;
@@ -55,11 +56,13 @@ function sorteDi(st: GameState, i: number, seme: number): void {
 }
 
 /** Le proposte che l'altro legge soltanto l'anno dopo (tutti giocano insieme) valgono un anno in più. */
-const PROPOSTE = ['proposte', 'proposteAlleanza', 'proposteProtezione', 'richieste'];
+const PROPOSTE = ['proposte', 'proposteAlleanza', 'proposteProtezione', 'richieste', 'offers'];
 
 export class Partita {
   readonly scontri: Scontro[] = [];
   readonly guasti: string[] = [];
+  /** i dispacci della cancelleria dopo `chiudi`: quel che due persone hanno fatto insieme, e come è andata */
+  readonly avvisi: Avviso[] = [];
   private constructor(readonly s: Salvata) {}
 
   static crea(n: Nuova, seme: number): Partita {
@@ -109,7 +112,10 @@ export class Partita {
 
   /** Lo stato con cui il signore `i` gioca il suo anno. A partita finita, quello finale. */
   copiaDi(i: number): GameState {
-    const s = structuredClone(this.stato), t = this.s.turni.find(x => x.i === i);
+    return this.copia(this.stato, i);
+  }
+  private copia(stato: GameState, i: number): GameState {
+    const s = structuredClone(stato), t = this.s.turni.find(x => x.i === i);
     if (this.finita) return s;
     s.current = i;
     if (!t) return s; // è caduto: guarda soltanto
@@ -122,7 +128,10 @@ export class Partita {
   /** L'anno di `i` giocato dal computer: per i suoi signori, o per una persona che non c'è. */
   giocaComputer(i: number): GameState {
     applica(this.stato.taratura);
-    const s = this.copiaDi(i), g = new Game(s, new Mulberry32(s.rngState[0]), this.regole()), p = s.players[i], umano = !p.bot;
+    return this.computer(this.stato, i);
+  }
+  private computer(stato: GameState, i: number): GameState {
+    const s = this.copia(stato, i), g = new Game(s, new Mulberry32(s.rngState[0]), this.regole()), p = s.players[i], umano = !p.bot;
     g.insieme = 'copia';
     if (umano) p.bot = SUPPLENTE;
     playBotTurn(g);
@@ -139,16 +148,22 @@ export class Partita {
   /** Tutti hanno finito: si uniscono le copie (quelle delle persone in `consegnate`), l'anno si chiude e si apre il seguente. */
   chiudi(consegnate: Map<number, GameState>): void {
     applica(this.stato.taratura);
-    const base = this.stato, st = structuredClone(base), unione = new Unione(base as unknown as Ext, st as unknown as Ext), turni = this.s.turni;
+    const base = this.stato, st = structuredClone(base), unione = new Unione(base as unknown as Ext, st as unknown as Ext), umani = this.umani;
     // la precedenza gira di un posto ogni anno
-    for (let k = 0; k < turni.length; k++) {
-      const { i } = turni[(k + base.q) % turni.length];
-      unione.aggiungi((consegnate.get(i) ?? this.giocaComputer(i)) as unknown as Ext, i);
-    }
+    const copie = new Map(umani.map((_, k) => umani[(k + base.q) % umani.length]).map(i => [i, consegnate.get(i) ?? this.giocaComputer(i)]));
+    for (const [i, s] of copie) unione.aggiungi(s as unknown as Ext, i);
     this.scontri.push(...unione.scontri);
-    this.guasti.push(...ripara(st));
     const g = new Game(st, new Mulberry32(st.rngState[0]), this.regole());
     g.insieme = 'stanza';
+    this.avvisi.push(...contese(base, copie, g, parti));
+    this.guasti.push(...ripara(st));
+    // i computer dopo, in fila: vedono quel che hanno fatto le persone, e non si pestano i piedi
+    for (const { i } of this.s.turni) {
+      if (!base.players[i].bot || st.players[i].caduto !== undefined) continue;
+      const qui = structuredClone(st);
+      new Unione(qui as unknown as Ext, st as unknown as Ext).aggiungi(this.computer(qui, i) as unknown as Ext, i);
+    }
+    this.guasti.push(...ripara(st));
     g.chiudiInsieme();
     if (st.phase.kind === 'fine') {
       this.s.stato = json(st);
@@ -183,7 +198,7 @@ function ripara(st: GameState): string[] {
     out.push(`${nome} sotto zero`);
     (o as Record<string, unknown>)[k] = 0;
   };
-  st.players.forEach(p => (['servi', 'grano', 'acri'] as const).forEach(k => su(p as unknown as Ext, k, k)));
+  st.players.forEach(p => (['servi', 'grano', 'acri', 'mercato', 'opificio', 'palazzo'] as const).forEach(k => su(p as unknown as Ext, k, k)));
   for (const x of parti(st)) {
     for (const k of ['soldati', 'catapulte']) (x[k] as number[] | undefined)?.forEach?.((_, i) => su(x[k] as unknown[], i, k));
     (x.cantine as Ext[] | undefined)?.forEach(c => ['vino', 'manufatti'].forEach(k => su(c, k, k)));

@@ -9,7 +9,7 @@ import type { GameState } from '../domain/types';
 import { mountApp, paintedSkin, type Rete } from '../ui/app';
 import { c64ify } from '../ui/theme';
 import { VERSION } from '../version';
-import { comprimi, espandi, type Info, type Signore } from './filo';
+import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type Info, type Lettera, type Signore } from './filo';
 
 const root = document.getElementById('app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -113,7 +113,8 @@ async function carica(): Promise<void> {
   if (leggendo) return;
   leggendo = true;
   try {
-    const r = await chiedi(`${stanza}/turno`);
+    const [r, l] = await Promise.all([chiedi(`${stanza}/turno`), chiedi(`${stanza}/lettere`)]);
+    lettere = await l.json() as Lettera[];
     let state = await espandi(await r.arrayBuffer()), finito = r.headers.get('x-finito') === '1';
     const mio = leggi<InCorso>(TURNO);
     const stesso = mio && mio.stanza === stanza && mio.io === io && mio.state.q === state.q && state.phase.kind !== 'fine';
@@ -122,7 +123,7 @@ async function carica(): Promise<void> {
     else if (finito) state.phase = { kind: 'investimenti' }; // ha già giocato, altrove o il computer per lui: non resta che aspettare
     messaggio = '';
     document.title = finito ? 'Alto Medioevo, insieme' : `${900 + state.q}: tocca a voi`;
-    app.gioca(state, finito);
+    app.gioca(state, finito, dispacci(state.q));
   } catch (e) {
     messaggio = detto(e);
     if (e instanceof Rifiuto && e.status === 403) return esci(messaggio);
@@ -172,6 +173,68 @@ function collegati(): void {
 /** Il filo può cadere senza dirlo (il PC che si addormenta): chi aspetta ogni tanto chiede. */
 const ascolta = () => { if (g?.finito) void chiedi(`${stanza}/info`).then(async r => nuove(await r.json() as Info), () => { /* la prossima volta */ }); };
 
+// ---------------------------------------------------------------- i messaggi fra signori
+
+/** Le lettere che questo signore può leggere; quella che sta scrivendo, e dove (la colonna si ridisegna a ogni notizia). */
+let lettere: Lettera[] = [], inviando = false;
+const bozza = { testo: '', a: 'tutti', scrive: false, inizio: 0, fine: 0 };
+const nome = (i: number) => info?.signori[i]?.nome ?? g?.state.players[i]?.name ?? '';
+const righe = (s: string) => esc(s).replace(/\n/g, '<br>');
+/** I dispacci dell'anno `q`: le lettere scritte l'anno prima. */
+const dispacci = (q: number): Game['posta'] => lettere.filter(l => l.q === q - 1 && l.a.includes(io)).map(l => (l.da === CANCELLERIA
+  ? { titolo: 'Dalla cancelleria', da: "sull'anno passato", firma: 'il cancelliere', testo: righe(l.testo) }
+  : { titolo: 'Un messaggio', da: `da ${esc(nome(l.da))}${l.a.length > 1 ? ', per tutti' : ''}`, firma: esc(nome(l.da)), testo: righe(l.testo) }));
+
+function posta(): string {
+  const altri = info?.signori.filter(s => !s.bot && s.i !== io) ?? [], viste = lettere.filter(l => l.da !== CANCELLERIA).slice(-8);
+  if (!altri.length) return '';
+  return `<h3>Messaggi</h3>
+    ${viste.length ? `<ul class="stanza-posta">${viste.map(l => `<li class="${l.da === io ? 'mia' : ''}"><small>${900 + l.q}, ${l.da === io ? `voi a ${l.a.map(i => esc(nome(i))).join(' e ')}` : esc(nome(l.da))}</small>${righe(l.testo)}</li>`).join('')}</ul>` : ''}
+    <div class="stanza-scrivi">${altri.length > 1 ? `<label>A <select name="lettera-a"><option value="tutti">tutti e ${altri.length === 2 ? 'due' : altri.length}</option>${altri.map(s => `<option value="${s.i}">${esc(s.nome)}</option>`).join('')}</select></label>` : ''}
+      <textarea name="lettera" rows="3" maxlength="${LETTERA_MAX}" aria-label="messaggio" placeholder="Scrivete a ${altri.length > 1 ? 'un altro signore' : esc(altri[0].nome)}"></textarea>
+      <button data-act="rete" data-op="manda">Manda</button></div>
+    <p class="hint">Invio manda, Maiuscole+Invio va a capo. Si legge fra i dispacci, all'inizio dell'anno prossimo.</p>`;
+}
+const campo = () => root.querySelector<HTMLTextAreaElement>('textarea[name=lettera]');
+/** Dopo un ridisegno: il testo com'era (anche con gli accenti, che il font non ha), e il cursore dov'era. */
+function riprendiBozza(): void {
+  const t = campo(), a = root.querySelector<HTMLSelectElement>('select[name=lettera-a]');
+  if (a) a.value = bozza.a;
+  if (!t) return;
+  t.value = bozza.testo;
+  if (!bozza.scrive) return;
+  t.focus({ preventScroll: true });
+  t.setSelectionRange(bozza.inizio, bozza.fine);
+}
+async function manda(): Promise<void> {
+  const testo = bozza.testo.trim(), altri = info!.signori.filter(s => !s.bot && s.i !== io).map(s => s.i);
+  if (!testo || inviando) return;
+  inviando = true;
+  try {
+    lettere = await (await chiedi(`${stanza}/lettere`, JSON.stringify({ a: bozza.a === 'tutti' ? altri : [Number(bozza.a)], testo }))).json() as Lettera[];
+    Object.assign(bozza, { testo: '', inizio: 0, fine: 0 });
+    messaggio = '';
+  } catch (e) {
+    messaggio = detto(e);
+  } finally {
+    inviando = false;
+  }
+  app.disegna();
+}
+const segna = (e: Event) => {
+  const t = campo();
+  if (e.target === t && t) Object.assign(bozza, { testo: t.value, scrive: true, inizio: t.selectionStart, fine: t.selectionEnd });
+  else if (e.type === 'pointerdown') bozza.scrive = false;
+  if ((e.target as HTMLElement).matches?.('select[name=lettera-a]')) bozza.a = (e.target as HTMLSelectElement).value;
+};
+for (const x of ['input', 'keyup', 'pointerup', 'focusin', 'change', 'pointerdown']) root.addEventListener(x, segna);
+root.addEventListener('keydown', e => {
+  if (e.target !== campo() || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  segna(e);
+  void manda();
+});
+
 function stato(s: Signore): string {
   if (s.caduto) return 'fuori dalla partita';
   return s.finito ? 'ha finito' : s.qui ? 'sta giocando' : s.preso ? 'non è collegato' : 'non è ancora arrivato';
@@ -184,6 +247,7 @@ function attesa(): string {
     ${info?.guasto ? `<p class="msg">L'anno non si è potuto chiudere (${esc(info.guasto)}). I turni sono al sicuro nella stanza.</p><div class="btns"><button data-act="rete" data-op="riprova">Riprovate</button></div>` : ''}
     <ul class="stanza-posti">${persone.map(s => `<li><span><b>${esc(s.nome)}</b>${s.i === io ? ' (voi)' : ''}<small>${stato(s)}</small></span>
       ${s.caduto || s.finito || s.i === io ? '' : `<button data-act="rete" data-op="computer" data-i="${s.i}" title="solo per quest'anno: i suoi ordini non contano più">Gioca il computer</button>`}</li>`).join('')}</ul>
+    ${posta()}
     <p>Il collegamento per gli amici:</p><div class="stanza-link"><input readonly value="${esc(invito())}" aria-label="collegamento della stanza"><button data-act="rete" data-op="copia">Copia</button></div>`;
 }
 
@@ -210,13 +274,15 @@ const rete: Rete = {
   },
   salva(x) {
     g = x;
+    riprendiBozza();
     if (x.state.phase.kind === 'fine') return localStorage.removeItem(TURNO);
     scrivi(TURNO, { stanza, io, finito: x.finito, state: x.state } satisfies InCorso);
     if (x.finito) void consegna(x);
   },
   attesa,
   azione(data) {
-    if (data.op === 'copia') void navigator.clipboard.writeText(invito());
+    if (data.op === 'manda') void manda();
+    else if (data.op === 'copia') void navigator.clipboard.writeText(invito());
     else if (data.op === 'riprova') void chiedi(`${stanza}/riprova`, '{}').then(async r => nuove(await r.json() as Info)).catch(() => { /* si vede dal messaggio */ });
     else if (data.op === 'computer') {
       const s = info!.signori[Number(data.i)];

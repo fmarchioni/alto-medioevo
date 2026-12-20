@@ -7,7 +7,7 @@
  */
 import type { GameState } from '../domain/types';
 import { VERSION } from '../version';
-import { comprimi, espandi, type Info } from './filo';
+import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type Info, type Lettera } from './filo';
 import { Partita, type Nuova, type Salvata } from './partita';
 
 type Spina = WebSocket & { serializeAttachment(x: unknown): void; deserializeAttachment(): unknown };
@@ -40,7 +40,7 @@ export default {
       return new Response(null, { status: 303, headers: { location: url.pathname + url.search, 'set-cookie': `insieme=${giusta}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${url.protocol === 'https:' ? '; Secure' : ''}` } });
     }
     if (!dentro) return porta(false, 401);
-    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|info|siedi|turno|computer|riprova|filo)$/.exec(url.pathname);
+    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|info|siedi|turno|computer|riprova|lettere|filo)$/.exec(url.pathname);
     if (op) {
       if ((r.method !== 'GET' || op[2] === 'filo') && r.headers.get('origin') !== url.origin) return errore(403, 'non da qui');
       if ((op[2] === 'crea') === !!op[1]) return errore(404, 'non trovato');
@@ -55,11 +55,14 @@ export default {
 };
 
 const GIORNI = 60;
+/** messaggi l'anno per signore, e quanti se ne tengono in tutto */
+const LETTERE_ANNO = 20, LETTERE_TENUTE = 200;
 interface Tavolo { stanza: string; posti: Record<number, string>; consegnati: number[]; guasto?: string }
 
 export class Stanza {
   private tavolo: Tavolo | undefined;
   private partita: Partita | undefined;
+  private lettere: Lettera[] = [];
   /** una richiesta alla volta: leggere e scrivere la memoria durevole lascerebbe passare le altre a metà */
   private fila: Promise<unknown> = Promise.resolve();
   constructor(private readonly ctx: Contesto) {}
@@ -74,6 +77,7 @@ export class Stanza {
     const url = new URL(r.url), [, nome, op] = url.pathname.split('/');
     if (!this.tavolo) {
       this.tavolo = await this.ctx.storage.get<Tavolo>('tavolo');
+      this.lettere = (await this.ctx.storage.get<Lettera[]>('lettere')) ?? [];
       const s = await this.ctx.storage.get<ArrayBuffer>('partita');
       if (s) this.partita = Partita.riprendi(await espandi<Salvata>(s));
     }
@@ -123,6 +127,18 @@ export class Stanza {
       await this.consegna(io, s);
       return Response.json(this.info());
     }
+    if (op === 'lettere') {
+      if (r.method === 'POST') {
+        const x = await r.json() as { a: number[]; testo: string }, testo = String(x.testo ?? '').trim().slice(0, LETTERA_MAX), q = p.stato.q;
+        const a = [...new Set(x.a)].filter(i => i !== io && p.stato.players[i] && !p.stato.players[i].bot);
+        if (!testo || !a.length) return errore(400, 'Un messaggio vuoto, o per nessuno.');
+        if (this.lettere.filter(l => l.da === io && l.q === q).length >= LETTERE_ANNO) return errore(429, `Al più ${LETTERE_ANNO} messaggi l'anno.`);
+        this.lettere = [...this.lettere, { q, da: io, a, testo }].slice(-LETTERE_TENUTE);
+        await this.ctx.storage.put({ lettere: this.lettere });
+      }
+      // le proprie, e quelle ricevute negli anni passati: chi riceve non sa ancora di quelle di quest'anno
+      return Response.json(this.lettere.filter(l => l.da === io || (l.a.includes(io) && (l.q < p.stato.q || p.finita))));
+    }
     if (op === 'computer') {
       const { posto, q } = await r.json() as { posto: number; q: number };
       if (q === p.stato.q && p.umani.includes(posto) && !t.consegnati.includes(posto)) await this.consegna(posto, p.giocaComputer(posto));
@@ -146,11 +162,12 @@ export class Stanza {
     if (p.umani.every(i => t.consegnati.includes(i))) {
       const copie = new Map<number, GameState>();
       for (const i of t.consegnati) copie.set(i, await espandi<GameState>((await this.ctx.storage.get<ArrayBuffer>(`turno-${i}`))!));
-      const prima = JSON.stringify(p.s);
+      const prima = JSON.stringify(p.s), anno = p.stato.q;
       try {
         p.chiudi(copie);
         for (const x of p.scontri.splice(0)) console.log(`${t.stanza} anno ${p.stato.q - 1}: ${x.tipo} ${x.path} fra ${x.chi.join(' e ')}`);
         for (const x of p.guasti.splice(0)) console.warn(`${t.stanza} anno ${p.stato.q - 1}: ${x}`);
+        this.lettere = [...this.lettere, ...p.avvisi.splice(0).map(x => ({ q: anno, da: CANCELLERIA, a: [x.a], testo: x.testo }))].slice(-LETTERE_TENUTE);
         const via = t.consegnati.map(i => `turno-${i}`);
         t.consegnati = [];
         delete t.guasto;
@@ -168,13 +185,14 @@ export class Stanza {
   }
 
   private async salva(): Promise<void> {
-    await this.ctx.storage.put({ partita: await comprimi(this.partita!.s), tavolo: this.tavolo });
+    await this.ctx.storage.put({ partita: await comprimi(this.partita!.s), tavolo: this.tavolo, lettere: this.lettere });
     await this.ctx.storage.setAlarm(Date.now() + GIORNI * 86_400_000);
   }
   /** Una partita che nessuno tocca da due mesi si cancella. */
   async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
     this.tavolo = this.partita = undefined;
+    this.lettere = [];
   }
 
   private info(): Info {

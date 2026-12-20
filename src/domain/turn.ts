@@ -251,6 +251,8 @@ export class Game {
   insieme?: 'stanza' | 'copia';
   /** nella 'copia': il signore ha chiuso l'anno (o è uscito dalla partita) */
   finito = false;
+  /** nella 'copia': i messaggi degli altri signori, da mostrare fra i dispacci d'inizio anno. Non fanno parte della partita */
+  posta: { titolo: string; da: string; firma: string; testo: string }[] = [];
 
   /** 'stanza': l'inizio del turno del signore `i`. */
   apriTurno(i: number): void {
@@ -1307,7 +1309,7 @@ export class Game {
     if (f?.arrivo === st.q && !this.player.bot) {
       const mio = f.avvisi[st.current]?.find(a => a.k === 'arrivo')?.id;
       // con più persone allo schermo la carta chiusa compare a tutte: così non dice da chi è andato
-      if (mio || st.players.filter(p => !p.bot && p.caduto === undefined).length > 1) st.scalars.felloneArrivo = mio ?? null;
+      if (mio || (!this.insieme && st.players.filter(p => !p.bot && p.caduto === undefined).length > 1)) st.scalars.felloneArrivo = mio ?? null;
     }
     if (!f?.avvisi[st.current]?.length) return;
     spiaFiera(st, st.current, v => this.rules?.offerteFiera?.(this, v) ?? [],

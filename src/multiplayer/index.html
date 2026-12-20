@@ -16,6 +16,13 @@
       .stanza-posti small { display: block; }
       .stanza-link { display: flex; gap: 8px; }
       .stanza-link input { flex: 1; min-width: 0; }
+      .stanza-posta { list-style: none; padding: 0; margin: 8px 0; max-height: 230px; overflow-y: auto; }
+      .stanza-posta li { margin: 6px 24px 6px 0; padding: 6px 8px; background: rgba(90, 60, 30, .12); overflow-wrap: anywhere; line-height: 1.5; }
+      .stanza-posta li.mia { margin: 6px 0 6px 24px; background: rgba(90, 60, 30, .22); }
+      .stanza-posta small { display: block; opacity: .75; }
+      .stanza-scrivi { display: grid; gap: 8px; }
+      .stanza-scrivi textarea { font: inherit; padding: 8px; resize: vertical; width: 100%; box-sizing: border-box; }
+      .stanza-scrivi button { justify-self: end; }
     </style>
     <link rel="stylesheet" href="../ui/style.css" />
   </head>

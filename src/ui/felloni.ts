@@ -115,7 +115,7 @@ export const deveAccogliere = (g: Game) => g.state.scalars.felloneArrivo !== und
 
 /** La carta del fellone appena arrivato, come quella dei personaggi ma senza scelta. `chiusa`: più persone allo schermo, e nessuno ha ancora aperto. */
 export function renderArrivo(g: Game, aperta: boolean): string {
-  const id = g.state.scalars.felloneArrivo, soli = g.state.players.filter(p => !p.bot && p.caduto === undefined).length < 2;
+  const id = g.state.scalars.felloneArrivo, soli = daSolo(g);
   if (!soli && !aperta) {
     return `<div class="scelta-personaggio fellone-arrivo"><h2>Qualcuno bussa alla porta</h2><p>È notte, e non ha detto il suo nome. Potrebbe essere un fellone in cerca di padrone, o soltanto il vento.</p>
       <p><b>Guardate da soli:</b> gli altri signori non devono vedere.</p><div class="btns"><button data-act="felloneApri" class="primary">Aprite la porta</button></div></div>`;
@@ -173,8 +173,8 @@ function notaTesto(g: Game, x: Nota): string {
 /** Il rapporto del fellone dopo la missione, con le sue parole. */
 const rapporto = (g: Game, a: AvvisoMissione) => (a.k === 'fatto' ? `«Signore, tutto fatto! ${FATTO[a.id]}»` : `«Signore, ${SOPRASSEDUTO[a.perche]} ${a.nota ? `${notaTesto(g, a.nota)} ` : ''}Ci riproverò.»`).replace('%', FEUDI[a.citta]);
 
-/** Un signore solo davanti allo schermo: i segreti si possono mostrare anche fuori dalla pagina dei felloni. */
-const daSolo = (g: Game) => g.state.players.filter(p => !p.bot && p.caduto === undefined).length < 2;
+/** Un signore solo davanti allo schermo (nel multiplayer ognuno ha il suo): i segreti si possono mostrare anche fuori dalla pagina dei felloni. */
+const daSolo = (g: Game) => !!g.insieme || g.state.players.filter(p => !p.bot && p.caduto === undefined).length < 2;
 
 /**
  * Il dispaccio d'inizio anno del proprio fellone, insieme agli altri (Delibera). Con più persone allo schermo direbbe a tutti di chi è:
@@ -304,7 +304,7 @@ export function arrestiNuovi(g: Game): { player: number; fact: NotiziaFellone }[
   return (g.state.chronicle ?? []).flatMap(e => {
     if (e.fact.t !== 'fellone') return [];
     const nuovo = e.fact.k === 'venduto' ? e.year === g.year - 1
-      : e.fact.k === 'preso' && (e.year === g.year ? e.player < me : e.year === g.year - 1 && e.player > me);
+      : e.fact.k === 'preso' && (g.insieme ? e.year === g.year - 1 && e.player !== me : e.year === g.year ? e.player < me : e.year === g.year - 1 && e.player > me);
     return nuovo ? [{ player: e.player, fact: e.fact }] : [];
   });
 }
