@@ -22,21 +22,25 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const fmt = (v: number) => Math.round(v).toLocaleString('it-IT');
 const oa = (g: Gender) => (g === 1 ? 'o' : 'a');
 
+/** Le regole in breve nella schermata iniziale: chiuse finché non si clicca su "Regole" (app.ts le tiene aperte fra un ridisegno e l'altro). */
+export const regolePiegate = (id: string, righe: string[]) =>
+  `<details class="ext-info exp-regole" data-piega="regole-${id}"><summary>Regole</summary><ul class="exp-rules">${righe.map(r => `<li>${r}</li>`).join('')}</ul></details>`;
+
 /** Pannello in fondo alla schermata iniziale: la partita finisce sul trono o nel 962. */
 export function renderObiettivi(selected: Obiettivo): string {
   const tile = (id: Obiettivo, mini: string, title: string, motto: string) =>
     `<button type="button" class="exp-tile goal-tile" data-act="obiettivo" data-id="${id}" aria-pressed="${selected === id}">
       <img class="exp-mini dipinta" src="${miniatureUrl(mini)}" alt="miniatura: ${title}"><span class="exp-name">${title}</span><span class="exp-motto">${motto}</span></button>`;
   const rules = selected === 'dinastia'
-    ? `<ul class="exp-rules">
-        <li>La partita non finisce sul trono: finisce nel ${ANNO_FINE}, quando Ottone I è incoronato imperatore a Roma e il Regno d'Italia passa all'Impero.</li>
-        <li>I signori invecchiano e muoiono: di malattia, di vecchiaia, per le ferite di una battaglia, negli scontri di una rivolta o per una congiura di palazzo, se il popolo è scontento. Regna allora l'erede.</li>
-        <li>Nascono figli finché il signore è sposato. Eredita il primogenito; gli altri figli rimasti in casa prendono parte del tesoro, del grano e delle terre. La città, le botteghe e i debiti restano all'erede. Più la casata è ricca rispetto alle altre, più i fratelli pretendono. Un erede bambino regna sotto reggenza.</li>
-        <li>I figli si sposano con le altre casate (niente tributi fra parenti, appoggio all'elezione, niente guerra fra loro), con Franchi, Longobardi e Bizantini (la fazione non vi attacca più, ma le sue rivali sì) o con la nobiltà del luogo. Il ripudio scioglie le nozze, ma dà all'offeso un casus belli.</li>
-        <li>La corona d'Italia non si eredita. Chi raggiunge le condizioni del trono (ricchezza e palazzo completo) non vince: si candida, e con il trono vacante tutti i signori votano, ciascuno con il peso del suo rango. Alla morte del re si vota di nuovo. Ogni corona vale prestigio.</li>
-        <li>Si gioca con Le vie dei mercanti e Spade e Castelli insieme: ogni casata è di mercanti o di guerrieri, e la vocazione decide se andare alla fiera o muovere guerra.</li>
-        <li>Vince la casata con più prestigio: i titoli di ogni generazione, le corone, i matrimoni illustri e la ricchezza dell'ultimo signore.</li>
-      </ul>`
+    ? regolePiegate('dinastia', [
+        `La partita non finisce sul trono: finisce nel ${ANNO_FINE}, quando Ottone I è incoronato imperatore a Roma e il Regno d'Italia passa all'Impero.`,
+        "I signori invecchiano e muoiono: di malattia, di vecchiaia, per le ferite di una battaglia, negli scontri di una rivolta o per una congiura di palazzo, se il popolo è scontento. Regna allora l'erede.",
+        "Nascono figli finché il signore è sposato. Eredita il primogenito; gli altri figli rimasti in casa prendono parte del tesoro, del grano e delle terre. La città, le botteghe e i debiti restano all'erede. Più la casata è ricca rispetto alle altre, più i fratelli pretendono. Un erede bambino regna sotto reggenza.",
+        "I figli si sposano con le altre casate (niente tributi fra parenti, appoggio all'elezione, niente guerra fra loro), con Franchi, Longobardi e Bizantini (la fazione non vi attacca più, ma le sue rivali sì) o con la nobiltà del luogo. Il ripudio scioglie le nozze, ma dà all'offeso un casus belli.",
+        "La corona d'Italia non si eredita. Chi raggiunge le condizioni del trono (ricchezza e palazzo completo) non vince: si candida, e con il trono vacante tutti i signori votano, ciascuno con il peso del suo rango. Alla morte del re si vota di nuovo. Ogni corona vale prestigio.",
+        "Si gioca con Le vie dei mercanti e Spade e Castelli insieme: ogni casata è di mercanti o di guerrieri, e la vocazione decide se andare alla fiera o muovere guerra.",
+        "Vince la casata con più prestigio: i titoli di ogni generazione, le corone, i matrimoni illustri e la ricchezza dell'ultimo signore.",
+      ])
     : '<p class="hint">Vince chi sale per primo al trono, come nel gioco originale.</p>';
   return `<fieldset class="expansions goals"><legend>Obiettivo</legend>
     <div class="exp-tiles">

@@ -23,7 +23,7 @@ import { VOCAZIONI_ID, type Vocazione } from '../domain/vocazioni';
 import { serviLiberi } from '../domain/citta';
 import { annunciaTurno } from './turno';
 import { renderBenvenuto } from './benvenuto';
-import { dinastiaAside, renderDinastiaEnd, renderObiettivi, renderSuccessione, type Obiettivo } from './dinastia';
+import { dinastiaAside, renderDinastiaEnd, renderObiettivi, renderSuccessione, regolePiegate, type Obiettivo } from './dinastia';
 import { nozzeDecision, renderCasata, type CasataUi } from './casata';
 import { esitoRichiestaText, prestitoDecision } from './prestiti';
 import { PRESTITO_ANNI, quantoBene, type BeneCasata } from '../domain/prestiti';
@@ -101,6 +101,8 @@ interface UiState {
   game: Game | null;
   /** slot di salvataggio della partita in corso */
   slot: string | null;
+  /** l'ultimo salvataggio è riuscito: a fine anno si può dire che è il momento buono per smettere */
+  salvata?: boolean;
   rngKind: RngKind;
   message: string;
   setup: { count: number; sorte: Sorte; rngKind: RngKind; names: string[]; genders: Gender[]; kinds: PlayerKind[]; levels: BotLevel[]; vocazioni: (Vocazione | '')[]; expansion: string | null; obiettivo: Obiettivo;
@@ -434,7 +436,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       // la città resta sempre in vista: le pagine a sé (insegnamento, cronache) diventano finestre, la veduta di fine anno va nella colonna
       const over: ModernOver | undefined = ui.tutorial ? { window: renderTutorial(ui.tutorial.page, ui.tutorial.inGame) }
         : ui.realmReview ? { column: renderRealmReviewColumn(ui.realmReview), player: ui.realmReview.player }
-        : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null) }
+        : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null, rete ? 'stanza' : ui.salvata ? 'browser' : null) }
         : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? {}
         : rete && g.finito && g.state.phase.kind !== 'fine' ? { column: rete.attesa() }
         : undefined;
@@ -443,7 +445,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       : ui.screen === 'welcome' ? `<section class="card setup-card">${renderWelcome(ui.welcome)}</section>` : renderSetup(ui, !!rete)}</div>`;
     else if (ui.tutorial) page = renderTutorial(ui.tutorial.page, ui.tutorial.inGame);
     else if (ui.realmReview) page = renderRealmReview(ui.realmReview);
-    else if (ui.chronicleYear !== null) page = renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null);
+    else if (ui.chronicleYear !== null) page = renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null, rete ? 'stanza' : ui.salvata ? 'browser' : null);
     // sotto il sipario e le scene di fine anno non si vede nulla: l'anno nuovo (e le sue notizie) comincia dopo la cronaca
     else if ((ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine') page = '';
     else page = renderGame(g, ui.message, ui.trade, ui.rendite, ui.comic, ui.cantiere, ui.theme, ui.realmText.text, exp, ui.ext, ui.casata, 'classica', undefined, ui.ombra?.key === turnKey(g) ? ui.ombra : null);
@@ -541,7 +543,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     }
     const modal = inColonna ? '' : !g && ui.setup.soloAsk ? renderDecision(soloDecision(ui.setup.genders[0] ?? 1)) : !g || ui.tutorial ? '' : ui.confirm ? renderConfirm(ui.confirm) : ui.benvenuto !== null ? renderBenvenuto(g.state, ui.benvenuto, !!ui.benvenutoRivista) : ui.notice ? renderNotice(ui.notice) : ui.trade.compra && g.state.phase.kind === 'commercio' ? renderCompraBorgo(g, ui.trade.compra) : decision ? renderDecision(decision) : '';
     // vista moderna: colonna e finestra scorrono per conto loro; il ridisegno non deve riportarle in cima finché la schermata è la stessa
-    const screen = moderna && g ? [turnKey(g), g.state.phase.kind, inColonna && `${ambasceria}-${ui.udienza?.pronta}`, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
+    const screen = moderna && g ? [turnKey(g), g.state.phase.kind, inColonna && `${ambasceria}-${ui.udienza?.pronta}`, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : g ? '' : `avvio-${ui.screen}`;
     const scrolled = ['.m-col', '.m-window'].map(sel => (screen && screen === lastScreen ? root.querySelector(sel)?.scrollTop ?? 0 : 0));
     const aperte = screen && screen === lastScreen ? [...root.querySelectorAll<HTMLElement>('details[data-piega][open]')].map(d => d.dataset.piega) : [];
     lastScreen = screen;
@@ -661,7 +663,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       if (ui.game) rete.salva(ui.game);
     } else if (ui.game && ui.slot) {
       if (ui.game.state.phase.kind === 'fine') deleteSave(ui.slot);
-      else saveGame(ui.game.state, ui.rngKind, ui.slot);
+      else ui.salvata = saveGame(ui.game.state, ui.rngKind, ui.slot);
     }
   };
 
@@ -1640,7 +1642,7 @@ function renderVocazioniSetup(): string {
   const voc = findExpansion(VOCAZIONI_ID);
   return `<fieldset class="expansions"><legend>Vocazioni</legend>
     <p class="hint">In Dinastia si gioca sempre con <b>Le vie dei mercanti</b> e <b>Spade e Castelli</b> insieme: ogni casata sceglie nella tabella se essere di mercanti o di guerrieri.</p>
-    ${voc ? `<ul class="exp-rules">${voc.view.summary.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}</fieldset>`;
+    ${voc ? regolePiegate(VOCAZIONI_ID, voc.view.summary) : ''}</fieldset>`;
 }
 
 /** Tessere delle espansioni trovate: se ne sceglie una sola, o il gioco base. */
@@ -1650,7 +1652,7 @@ function renderExpansions(selected: string | null): string {
       ${COPERTINE[id] ? `<img class="exp-mini dipinta" src="${miniatureUrl(COPERTINE[id])}" alt="miniatura: ${title}">` : mini}<span class="exp-name">${title}</span><span class="exp-motto">${motto}</span></button>`;
   const chosen: Expansion | null = findExpansion(selected);
   const rules = chosen
-    ? `<ul class="exp-rules">${chosen.view.summary.map(r => `<li>${r}</li>`).join('')}</ul>`
+    ? regolePiegate(chosen.rules.id, chosen.view.summary)
     : '<p class="hint">Le regole del gioco originale, senza aggiunte.</p>';
   return `<fieldset class="expansions"><legend>Espansioni</legend>
     <div class="exp-tiles">

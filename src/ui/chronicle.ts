@@ -560,13 +560,19 @@ function articolo(a: Articolo, players: Player[], cls: string, mini: boolean, ta
   return `<article class="chr-entry gz-articolo${cls}"><h3 class="gz-rubrica">${titolo}</h3>${mini ? miniatura(a) : ''}<p class="gz-attacco">${lead}</p>${corpo}</article>`;
 }
 
+/** Il momento buono per smettere: dove resta la partita (nel browser, o nella stanza del multiplayer) e come la si ritrova. */
+const SOSTA = {
+  browser: (anno: number) => `La partita è salvata. Se volete smettere, questo è il momento giusto: la ritroverete fra le partite da riprendere, all'inizio dell'anno ${anno}.`,
+  stanza: (anno: number) => `La partita è al sicuro nella stanza. Se volete smettere, questo è il momento giusto: mettetevi d'accordo con gli altri, perché l'anno ${anno} si chiude solo quando avrete giocato tutti. Per riprendere, tornate nella stanza dallo stesso collegamento.`,
+};
+
 /**
  * Il giornale di fine anno: una pagina di cronaca miniata che si srotola. Testata in gotico, anno in
  * numeri romani, capolettera; poi i fatti salienti come articoli, il più importante in apertura a
  * tutta pagina; le notizie del regno in breve; in fondo il trafiletto della vita dei feudi.
  * Le miniature sono tanto più grandi quanto meno sono i fatti dell'anno.
  */
-export function renderChronicle(state: GameState, year: number, view: ExpansionView | null = null): string {
+export function renderChronicle(state: GameState, year: number, view: ExpansionView | null = null, salvata: keyof typeof SOSTA | null = null): string {
   const pys = playerYears(state, year);
   const { articoli, vita } = cronaca(pys, state.players, view);
   let restanti = MAX_MINIATURE;
@@ -605,7 +611,8 @@ export function renderChronicle(state: GameState, year: number, view: ExpansionV
       </section>
       <p class="gz-explicit">Explicit. Deo gratias.</p>
     </div>
-    <div class="btns gz-nav"><button data-act="chronicleClose" class="primary">Inizia l'anno ${year + 1}</button></div>
+    <div class="btns gz-nav"><button data-act="chronicleClose" class="primary">Inizia l'anno ${year + 1}</button>${salvata ? '<button data-act="new">Smetti per oggi</button>' : ''}</div>
+    ${salvata ? `<p class="gz-sosta">${SOSTA[salvata](year + 1)}</p>` : ''}
   </div>
   <span class="map-rod gz-rullo top" aria-hidden="true"></span><span class="map-rod gz-rullo bottom" aria-hidden="true"></span></div>`;
 }
