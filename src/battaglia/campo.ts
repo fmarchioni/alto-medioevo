@@ -7,7 +7,7 @@ import { BATTAGLIA } from './percorsi';
 import { Assets, SPRITES } from '../ui/citta/assets';
 import { Effects } from '../ui/citta/effects';
 import { depthOf, TH, toGrid, toWorld, TW } from '../ui/citta/iso';
-import { C, hash, tileKey, wildAt, type CityObject } from '../ui/citta/layout';
+import { C, hash, ROAD_X, tileKey, wildAt, type CityObject } from '../ui/citta/layout';
 import { drawStatic, K, makeLayer, PEOPLE, place, SS, VENTO, ventoMercato, WORLD, type Placed } from '../ui/citta/render';
 import { facing, stepOf } from '../ui/citta/walkers';
 import { c64ify } from '../ui/theme';
@@ -18,6 +18,7 @@ import { breveResa, PAGAMENTI, testoResa, type ModoFazioni } from './fazioni';
 import type { FactionOption } from '../domain/fazioni';
 import { consiglio, type Consiglio, type Memoria } from './consigliere';
 import { quantoResa, type CondizioniGuerra } from '../domain/resa';
+import type { Duello } from './duello';
 import { AI, NOMI, SU } from './regista';
 import { TABELLA, type Reparto as RepartoTabella } from './tabella';
 import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, SCHERMAGLIA, sgombro, type Gruppo, type Struttura, type Unita } from './sim';
@@ -49,6 +50,8 @@ export interface Config {
   titolo?: string;
   /** il consigliere di guerra in alto a sinistra (consigliere.ts): l'opzione "Aiuto battaglie", che fa anche lampeggiare nella pulsantiera i comandi consigliati; nelle prove ?aiuto=0 lo spegne */
   aiuto?: boolean;
+  /** l'altra parte la guida una persona su un altro PC (duello.ts, prova del multiplayer): gli ordini passano di lì */
+  duello?: Duello;
   /** le pagine di prova: i parametri dell'indirizzo (pannello degli eserciti, Riprova, auto, zoom, cx, cy, provaaudio) */
   prova?: URLSearchParams;
 }
@@ -72,6 +75,7 @@ const q = cfg.prova ?? new URLSearchParams(), num = (k: string, d: number) => (q
 // arcieri e rango, se mancano, come li intende la simulazione: 45 su cento, medi
 const setup: Setup & { arcieri: number; rango: { att: number; dif: number } } = { arcieri: Math.round(cfg.setup.soldati * 0.45), rango: { att: 1, dif: 1 }, ...cfg.setup } as never;
 const DIFENDO = cfg.ruolo === 'difesa';
+const DUELLO = cfg.duello;
 /** la battaglia in campo aperto (i briganti): niente saccheggio né resa, solo la linea e la carica */
 const CAMPALE = !!cfg.setup.campale;
 preparaGrafica(cfg.tinte);
@@ -92,6 +96,7 @@ function nuovo(x: Setup): Assalto {
   // chi assale guidato dal computer combatte a modo suo: la fazione e i briganti hanno la loro strategia, i signori questa
   // chi difende combatte alla maniera dei signori (senza mura, metà della guarnigione con l'arco a terra); non in campo aperto
   const y = CAMPALE || x.strategiaDif ? x : { ...x, strategiaDif: STRATEGIA_SIGNORI };
+  if (DUELLO) return duellanti(y);
   const b = new Assalto(DIFENDO && !y.strategia ? { ...y, strategia: STRATEGIA_SIGNORI } : y);
   b.difesaAuto = !DIFENDO;
   // chi gioca e difende sceglie su chi tirano i suoi arcieri: all'inizio sui trabucchi, o sugli arieti se non ne hanno (mireDif)
@@ -104,6 +109,18 @@ function nuovo(x: Setup): Assalto {
     b.schemaFormazione(st.formazione);
     b.schemaArcieri(st.arcieri);
   }
+  return b;
+}
+
+/** Il campo di un duello: guidano tutti e due delle persone, e dev'essere identico sui due PC, da qualunque parte si stia. */
+function duellanti(x: Setup): Assalto {
+  const b = new Assalto(x), st = STRATEGIA_SIGNORI;
+  b.difesaAuto = false;
+  b.miraDif = conArieti(b) ? 'arieti' : 'trabucchi';
+  b.schema = { arcieri: st.arcieri, fanti: 'fermi', formazione: st.formazione };
+  b.mirino = 'mura';
+  b.schemaFormazione(st.formazione);
+  b.schemaArcieri(st.arcieri);
   return b;
 }
 
@@ -633,7 +650,7 @@ const mireDif = (): typeof MIRE_DIF => conArieti(a) ? [{ m: 'arieti', nome: 'Sug
 function comandiDifesa(): string {
   if (CAMPALE) {
     const p = a.postura;
-    return `<button data-c="via" class="via">${inCorso ? 'Pausa' : a.t ? 'Riprendi' : 'Si combatte!'}<small>spazio</small></button><button data-c="veloce">${veloce}x<small>velocità</small></button>`
+    return `<button data-c="via" class="via" ${uscita?.avanti != null ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : 'Si combatte!'}<small>${uscita?.avanti != null ? 'escono...' : 'spazio'}</small></button><button data-c="veloce">${veloce}x<small>velocità</small></button>`
       + `<button data-c="linea" class="${p === 'linea' ? 'scelto' : ''}">1 Tenete la linea<small>aspettano, gli arcieri tirano</small></button>`
       + `<button data-c="carica" class="${p === 'carica' ? 'scelto via' : ''}">2 Carica!<small>tutti addosso al nemico</small></button>`;
   }
@@ -641,7 +658,7 @@ function comandiDifesa(): string {
   const perche = !durante ? 'solo durante il saccheggio' : a.ricarica > 0 ? `pronti fra ${Math.ceil(a.ricarica)} s` : a.restanti() < a.costoSchermaglia() ? 'non resta nessuno' : `ultima difesa -${a.costoSchermaglia() * a.per}`;
   const tuttiFuori = !!k && !a.vita && !a.fine && a.restanti() > 0;
   // contro un altro signore, prima del via: "Pronti" (quando il suo esercito è arrivato sotto le mura)
-  return `<button data-c="via" class="via" ${arrivo ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : FAZ ? 'Si combatte!' : 'Pronti'}<small>${arrivo ? 'arrivano...' : 'spazio'}</small></button><button data-c="veloce">${veloce}x<small>velocità</small></button>`
+  return `<button data-c="via" class="via" ${arrivo ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : FAZ ? 'Si combatte!' : 'Pronti'}<small>${arrivo ? 'arrivano...' : 'spazio'}</small></button>${DUELLO ? '' : `<button data-c="veloce">${veloce}x<small>velocità</small></button>`}`
     // la schermaglia e l'ultima difesa servono solo quando il nemico ha preso la piazza (il saccheggio)
     + (!k ? '' : `<button data-c="schermaglia" ${a.schermagliaPronta ? '' : 'disabled'}>S Schermaglia: ${SCHERMAGLIA.arcieri * a.per} arcieri e ${SCHERMAGLIA.fanti * a.per} uomini<small>${perche}</small></button>`
     + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`)
@@ -699,7 +716,7 @@ function comandiAssalto(inizio: (g: Gruppo) => number): string {
     + (tutto ? '<button data-c="fortino" class="via">Assalta il fortino<small>o tutto o niente</small></button>' : '')
     + (tutto && cfg.fuoco ? `<button data-c="fuoco" ${a.setup.incendio ? 'disabled' : ''}>${a.setup.incendio ? 'La città brucia<small>guerra di distruzione</small>' : 'Fuoco alla città<small>distruzione e assedio</small>'}</button>` : '')
     + (nel ? '' : `<button data-c="ritirata" class="${tutto ? 'via' : ''}">${tutto ? 'Torna a casa<small>con tutto il bottino</small>' : 'Ritirata!<small>al campo</small>'}</button>`)
-    + `<button data-c="veloce">${veloce}x vel</button>`;
+    + (DUELLO ? (a.t ? `<button data-c="via">${inCorso ? 'Pausa' : 'Riprendi'}<small>per tutti e due</small></button>` : '') : `<button data-c="veloce">${veloce}x vel</button>`);
   return `<div class="b-ordini">${ordini}</div><div class="b-reparti">${barra}</div>`;
 }
 
@@ -741,15 +758,15 @@ const TESTO_CONSIGLIERE = false;
  */
 function consigliere(): void {
   const el = $('consigliere');
-  // con la vignetta aperta si sceglie lì: il consigliere tace
-  consigliato = !AIUTO || !$('vignetta').hidden ? null
+  // con la vignetta aperta si sceglie lì, e finché i tuoi escono dalla porta non c'è niente da ordinare: il consigliere tace
+  consigliato = !AIUTO || !$('vignetta').hidden || uscita ? null
     // con la tabella consiglia le sue risposte (regista.ts)
     : a.regista?.attiva && !DIFENDO ? a.regista.consiglio(inCorso)
     : consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria);
   // l'apertura, attaccando o difendendo: appena l'audio va (al primo clic). Se la battaglia è già andata avanti, non si dice più
   // con la vignetta della fazione e il suo messaggero non si combatte ancora: la battuta aspetta il via
   // chi difende la dice al via (Pronti, o la scelta di combattere); chi assale appena aperto il campo
-  if (AIUTO && !aperto && $('vignetta').hidden && !mess && !congedo && !arrivo && (!DIFENDO || inCorso)) {
+  if (AIUTO && !aperto && $('vignetta').hidden && !mess && !congedo && !arrivo && !uscita && (!DIFENDO || inCorso)) {
     const d = suoni.apri();
     if (d > 0) preparo = clock + d;
     aperto = d > 0 || a.t > 0;
@@ -798,7 +815,7 @@ function pannelli(): void {
   else scrivi($('basso'), comandiAssalto(inizio));
   lampeggia();
   if (a.resa) scrivi($('avviso'), DIFENDO ? `Hai chiesto la resa: la battaglia si ferma, e il nemico decide.${FAZ?.condizioni ? ` ${testoResa(FAZ.condizioni(a), 'gli assalitori')}` : ''}` : 'Il signore della città chiede la resa! La battaglia si ferma finché non rispondi.');
-  else scrivi($('avviso'), avviso || (a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : '' : ''));
+  else scrivi($('avviso'), attendendo() || avviso || (uscita ? uscita.avanti === null ? 'I tuoi aspettano dietro la porta, i briganti vi sfidano dal prato.' : 'La porta si apre e i tuoi escono a schierarsi: i briganti li aspettano sul prato.' : a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : '' : ''));
 }
 
 /** Il rango dopo la battaglia (rangoDopo), come sarebbe nel gioco per un guerriero e per un mercante. */
@@ -885,10 +902,44 @@ function mostraFine(): void {
 
 // ---------------------------------------------------------------- comandi
 
+/** Nel duello questi comandi restano qui: scelgono che cosa mostrare, non muovono nessuno. Gli altri vanno all'altro PC. */
+const DI_QUI = (c: string) => c.startsWith('reparto-') || c === 'trabucco' || c === 'chiudi';
+
+/** Gli ordini del duello appena eseguiti, di tutti e due: quel che va detto a chi gioca. */
+function eco(parte: 'att' | 'dif', c: string, ok: boolean): void {
+  const mio = (parte === 'dif') === DIFENDO;
+  const detto = c === 'via' && a.t > 1 ? (inCorso ? 'Si riprende a combattere.' : mio ? 'Pausa, per tutti e due.' : "L'avversario ha chiesto una pausa.")
+    : c === 'rifiuta' && DIFENDO ? 'Il nemico rifiuta la resa: si combatte fino in fondo!'
+    : c === 'fuoco' && DIFENDO ? 'Il nemico dà fuoco alla città!'
+    : mio && !ok && c === 'cavalleria' ? (inCorso ? 'Nessun nemico a portata della cavalleria: dietro le mura non si arriva.' : 'La cavalleria carica solo a battaglia cominciata.')
+    : mio && !ok && c.startsWith('bersaglio-') ? 'Troppo lontano: i trabucchi non entrano in città.' : '';
+  if (!detto) return;
+  avviso = detto;
+  scade = clock + 5;
+}
+
+/** Nel duello, quel che si legge in alto quando non si combatte: chi si aspetta, e perché. */
+function attendendo(): string {
+  if (!DUELLO || a.fine) return '';
+  if (DUELLO.diverse !== null) return 'Le due battaglie non coincidono più: quello che vedete non è quello che vede l\'altro. Meglio ricominciare.';
+  if (DUELLO.aspetta > 0.7) return "Aspettiamo l'altro signore: la sua linea tace...";
+  if (DUELLO.iniziata) return '';
+  return DUELLO.pronti[DIFENDO ? 'dif' : 'att'] ? "Siete pronto. Si comincia quando lo è anche l'altro." : DUELLO.pronti[DIFENDO ? 'att' : 'dif'] ? `L'altro è pronto e vi aspetta: ${DIFENDO ? 'premete Pronti' : 'premete lo spazio, o subito Attacco'}.` : '';
+}
+
 function comando(c: string): void {
+  if (DUELLO && !DI_QUI(c)) {
+    if (c === 'attacco' && consigliato?.c === 'attacco-cavalleria') c = 'attacco-cavalleria';
+    if (c === 'trab-unita') mira = false;
+    // durante il saccheggio non si torna indietro (come sotto)
+    if (c === 'ritirata' && a.sacco && !a.vita && a.sacco.ondata < ONDATE.length) return;
+    return DUELLO.ordina(c);
+  }
   if (c === 'via') {
     // con la vignetta aperta si sceglie lì (anche la battaglia): lo spazio non fa partire niente
     if (!$('vignetta').hidden || mess || congedo || arrivo) return;
+    // in campo aperto i tuoi escono dalla porta, e si combatte quando sono schierati
+    if (uscita) return marcia();
     inCorso = !inCorso && !a.fine;
     if (inCorso && a.t === 0) {
       suoni.corno();
@@ -910,7 +961,7 @@ function comando(c: string): void {
   else if (c === 'linea' || c === 'carica') a.posta(c);
   else if (c === 'trabucco' && !a.fine && a.di('catapulte').length) {
     mira = !mira;
-    a.mirino = 'mura';
+    if (!DUELLO) a.mirino = 'mura';
     if (mira) {
       avviso = 'Clicca le mura, una torre, la porta o una casa: il trabucco tira lì.';
       scade = clock + 6;
@@ -1008,7 +1059,10 @@ function ricomincia(): void {
  * il pulsante Pronti.
  */
 function avvio(): void {
+  // nel duello nessuno marcia prima del via: il campo resta identico sui due PC
+  if (DUELLO) return;
   arrivo = null;
+  uscita = CAMPALE && DIFENDO && !q.get('auto') ? raduna() : null;
   marciaSuona = !!cfg.arrivoMuto;
   re = null;
   annuncio = cfg.arrivoMuto ? null : FAZ?.messaggero ? 'visite' : DIFENDO && !CAMPALE ? 'nemici' : null;
@@ -1054,6 +1108,110 @@ function muoviArrivo(dt: number): void {
     arrivo = null;
     schierati();
   }
+}
+
+/**
+ * In campo aperto (i briganti): i tuoi aspettano in colonna dentro le mura, dietro la porta, e i briganti fuori, rivolti alla città.
+ * Scelto di combattere, le porte si aprono e la colonna esce marciando (il suono della marcia c'è coi soldati, non coi soli
+ * servi); ognuno va al suo posto nella schiera (Unita.linea), con le spalle alla città, e allora la battaglia comincia. La
+ * simulazione sta ferma fino ad allora e ritrova tutti dove li aveva messi. Se si paga il riscatto non esce nessuno.
+ */
+const USCITA = { passo: 2, passoFila: 0.5, affianco: 0.22, dallaPorta: 1.4 };
+/** `avanti`: le tessere percorse dalla colonna (null: aspetta la scelta); `da`: il posto di ognuno lungo la strada; `porte`: il centro delle porte da passare */
+interface Uscita { strada: [number, number][]; fila: { u: Unita; da: number; lato: number; meta: [number, number] }[]; porte: { x: number; y: number }[]; avanti: number | null; suona: boolean }
+let uscita: Uscita | null = null;
+
+/** Il punto a `d` tessere dall'inizio della strada, e la direzione lì. */
+function lungo(strada: [number, number][], d: number): { p: [number, number]; v: number[] } {
+  let i = 0, resto = Math.max(0, d);
+  for (; ; i++) {
+    const [x0, y0] = strada[i], [x1, y1] = strada[i + 1], l = Math.hypot(x1 - x0, y1 - y0);
+    if (resto <= l || i === strada.length - 2) {
+      const v = versore(x1 - x0, y1 - y0), k = Math.min(resto, l);
+      return { p: [x0 + v[0] * k, y0 + v[1] * k], v };
+    }
+    resto -= l;
+  }
+}
+const lunghezza = (strada: [number, number][]) => strada.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - strada[i][0], p[1] - strada[i][1]), 0);
+
+/** Mette i tuoi in colonna per due dalla porta verso la piazza; null se non c'è strada per uscire (allora restano già schierati). */
+function raduna(): Uscita | null {
+  const miei = a.unita.filter(u => u.parte === 'dif' && u.linea);
+  if (!miei.length) return null;
+  // dalla piazza davanti al palazzo fin subito fuori dalla porta, davanti al mezzo della schiera
+  const cx = miei.reduce((t, u) => t + u.linea![0], 0) / miei.length, y1 = Math.min(...miei.map(u => u.linea![1]));
+  const porta = a.strutture.filter(s => s.o.kind === 'porta' && !s.giu && s.giro >= 0).sort((p, r) => Math.hypot(p.o.gx - cx, p.o.gy - y1) - Math.hypot(r.o.gx - cx, r.o.gy - y1))[0];
+  const fine: [number, number] = porta ? [porta.o.gx + 0.5, porta.o.gy + 1.5] : [ROAD_X + 0.5, Math.floor(y1) + 0.5];
+  // la strada maestra, dritta: si risale dalla porta verso la piazza finché è libera (le porte della cerchia interna si passano)
+  const strada: [number, number][] = [fine];
+  for (let gy = Math.floor(fine[1]) - 1; gy >= C && strada.length < 9; gy--) {
+    if (a.strutturaA(Math.floor(fine[0]), gy)?.o.kind !== 'porta' && !a.percorribile(fine[0], gy)) break;
+    strada.unshift([fine[0], gy + 0.5]);
+  }
+  if (strada.length < 4) return null;
+  const tutta = lunghezza(strada), nellaPorta = (p: [number, number]) => a.strutturaA(Math.floor(p[0]), Math.floor(p[1]))?.o.kind === 'porta';
+  const porte = strada.filter(nellaPorta).map(([x, y]) => ({ x, y }));
+  // in testa chi va più lontano (la prima fila, e le ali), così nessuno attraversa chi è già al suo posto
+  const ordine = [...miei].sort((u, v) => Math.round((v.linea![1] - u.linea![1]) * 10) || Math.abs(v.linea![0] - fine[0]) - Math.abs(u.linea![0] - fine[0]));
+  // i posti, dalla testa in giù, saltando la soglia delle porte; se la colonna è più lunga della strada, si stringe
+  const posti = (passo: number) => {
+    const out: number[] = [];
+    for (let d = tutta - 1 - USCITA.dallaPorta; d >= 0 && out.length < Math.ceil(ordine.length / 2); d -= passo)
+      if (!porte.some(p => { const [x, y] = lungo(strada, d).p; return Math.hypot(x - p.x, y - p.y) < 0.8; })) out.push(d);
+    return out;
+  };
+  let passo = USCITA.passoFila, coppie = posti(passo);
+  while (coppie.length < Math.ceil(ordine.length / 2) && passo > 0.05) coppie = posti((passo *= 0.85));
+  const fila = ordine.map((u, i) => ({ u, da: coppie[Math.min(coppie.length - 1, Math.floor(i / 2))] ?? 0, lato: i % 2 ? 1 : -1, meta: u.linea! }));
+  const x: Uscita = { strada, fila, porte, avanti: null, suona: false };
+  disponi(x, 0);
+  return x;
+}
+
+/** Ognuno al suo punto dopo `avanti` tessere: in colonna lungo la strada, poi dritto al suo posto nella schiera. True se ci sono tutti. */
+function disponi(x: Uscita, avanti: number): boolean {
+  const tutta = lunghezza(x.strada), lato = (d: number, l: number): { p: [number, number]; v: number[] } => {
+    const { p, v } = lungo(x.strada, d);
+    return { p: [p[0] - v[1] * l * USCITA.affianco, p[1] + v[0] * l * USCITA.affianco], v };
+  };
+  let tutti = true;
+  for (const { u, da, lato: l, meta } of x.fila) {
+    const d = da + avanti, prima = [u.x, u.y];
+    if (d <= tutta) {
+      const { p, v } = lato(d, l);
+      [u.x, u.y] = p;
+      [u.fx, u.fy] = v;
+      u.va = avanti > 0;
+    } else {
+      const { p } = lato(tutta, l), via = Math.hypot(meta[0] - p[0], meta[1] - p[1]), k = Math.min(1, (d - tutta) / Math.max(0.01, via));
+      [u.x, u.y] = k < 1 ? [p[0] + (meta[0] - p[0]) * k, p[1] + (meta[1] - p[1]) * k] : meta;
+      [u.fx, u.fy] = k < 1 ? versore(meta[0] - p[0], meta[1] - p[1]) : [0, 1];
+      u.va = k < 1;
+    }
+    if (u.va) u.passo += Math.min(0.5, Math.hypot(u.x - prima[0], u.y - prima[1]));
+    tutti &&= d > tutta && !u.va;
+  }
+  return tutti;
+}
+
+/** Si combatte: la porta si apre, e la colonna parte appena la grata è su. */
+function marcia(): void {
+  if (uscita) uscita.avanti ??= 0;
+}
+
+function muoviUscita(dt: number): void {
+  const x = uscita;
+  if (!x || x.avanti === null) return;
+  if (!x.porte.every(p => passa(p.x, p.y))) return;
+  if (!x.suona && a.setup.difensori > 0) {
+    const tutta = lunghezza(x.strada), resta = Math.max(...x.fila.map(f => tutta - f.da + Math.hypot(f.meta[0] - x.strada[x.strada.length - 1][0], f.meta[1] - x.strada[x.strada.length - 1][1]))) - x.avanti;
+    x.suona = suoni.marcia(resta / USCITA.passo + 0.6);
+  }
+  x.avanti += USCITA.passo * dt;
+  if (!disponi(x, x.avanti)) return;
+  uscita = null;
+  comando('via');
 }
 
 /**
@@ -1216,6 +1374,7 @@ function vanno(poi: () => void): void {
 if (cfg.prova) Object.assign(window, { __campo: {
   messaggero: () => mess && { x: +mess.u.x.toFixed(2), y: +mess.u.y.toFixed(2), strada: mess.strada.length, entra: mess.entra, congedo: !!congedo, t: +a.t.toFixed(1), inCorso, vignetta: !$('vignetta').hidden },
   re: () => re && { x: +re.u.x.toFixed(2), y: +re.u.y.toFixed(2), meta: !!re.meta, via: re.via },
+  uscita: () => uscita && { avanti: uscita.avanti, suona: uscita.suona, fuori: uscita.fila.filter(x => x.u.y > C + 9).length, uomini: uscita.fila.length, porte: uscita.porte.length },
   porte: () => a.strutture.filter(s => s.o.kind === 'porta').map(s => [s.o.gx, s.o.gy, +(s.aperta ?? 0).toFixed(2)]),
 } });
 
@@ -1235,7 +1394,7 @@ function passoVerso(u: Unita, [x, y]: [number, number], velocita: number, dt: nu
 /** A ogni fotogramma: il messaggero cammina per la sua strada (le porte gli si aprono davanti), il re, e l'esercito che se ne va. */
 function muoviMessaggero(dt: number): void {
   const m = mess, corre = !!m && (m.entra || !!m.poi);
-  cancelli(dt, corre ? [m!.u] : []);
+  cancelli(dt, corre ? [m!.u] : uscita?.avanti != null ? uscita.porte : []);
   if (m && corre) {
     const u = m.u, p = m.strada[0];
     u.va = false;
@@ -1401,7 +1560,8 @@ canvas.addEventListener('pointerup', e => {
     scade = clock + 4;
     return;
   }
-  if (!a.ordina('catapulte', m.gx, m.gy)) {
+  if (DUELLO) comando(`bersaglio-${m.gx},${m.gy}`);
+  else if (!a.ordina('catapulte', m.gx, m.gy)) {
     avviso = 'Troppo lontano: i trabucchi non entrano in città.';
     scade = clock + 4;
     return;
@@ -1409,7 +1569,7 @@ canvas.addEventListener('pointerup', e => {
   mira = false;
   segni.push({ gx: m.gx, gy: m.gy, t: 1, attacco: true });
   // il bersaglio dato prima del via fa cominciare la battaglia: tirano i trabucchi, i soldati restano fermi fino ad Attacco!
-  if (!a.t && !inCorso) comando('via');
+  if (!a.t && !inCorso && !DUELLO) comando('via');
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -1523,8 +1683,8 @@ function tempo(dt: number): void {
   }
   if (avviso && clock > scade) avviso = '';
   // la resa: il computer che difende la chiede quando non ha più forze; quello che assale ci pensa un poco e risponde
-  if (inCorso && !DIFENDO && a.vuoleArrendersi()) a.chiediResa();
-  if (DIFENDO && a.resa && (pensa += dt) >= RESA.pensa) {
+  if (inCorso && !DIFENDO && !DUELLO && a.vuoleArrendersi()) a.chiediResa();
+  if (DIFENDO && !DUELLO && a.resa && (pensa += dt) >= RESA.pensa) {
     const si = a.accettaResa();
     a.rispondiResa(si);
     if (!si) {
@@ -1535,8 +1695,22 @@ function tempo(dt: number): void {
   // la battaglia aspetta l'apertura: finché il consigliere la dice, o un attimo che l'audio parta
   if (inCorso && attesa < 0) attesa = clock;
   const apertura = AIUTO && (clock < preparo || (!aperto && a.t === 0 && attesa >= 0 && clock - attesa < ATTESA_APERTURA));
-  const fermo = !inCorso || !!a.resa || apertura;
-  if (!fermo && !a.fine) {
+  if (DUELLO) {
+    const corre = DUELLO.rincorre;
+    for (const x of DUELLO.avanza(a, dt)) {
+      inCorso = DUELLO.inCorso;
+      if (x.c === 'via' && DUELLO.iniziata && a.t < 1) suoni.corno();
+      eco(x.parte, x.c, x.ok);
+    }
+    inCorso = DUELLO.inCorso;
+    // chi ha ricaricato la pagina rivede la battaglia di corsa, senza suoni
+    if (corre) {
+      a.eventi = [];
+      sporco = true;
+    }
+  }
+  const fermo = !inCorso || !!a.resa || (apertura && !DUELLO);
+  if (!fermo && !DUELLO && !a.fine) {
     if (FAZ) FAZ.comanda(a);
     else if (DIFENDO) COMANDANTI.nemico(a);
     a.avanza(dt * veloce);
@@ -1546,6 +1720,7 @@ function tempo(dt: number): void {
   // "Mio signore! Abbiamo visite" (una fazione) o "Signore, abbiamo nemici alla porta!": appena l'audio va e la voce è caricata
   if (annuncio && (suoni.annuncia(annuncio) || clock > 5 || a.t > 0)) annuncio = null;
   muoviArrivo(dt);
+  muoviUscita(dt);
   muoviMessaggero(dt);
   eventi();
   effects.update(dt);
@@ -1556,6 +1731,18 @@ function tempo(dt: number): void {
 }
 
 let last = 0;
+// nel duello la finestra coperta o in secondo piano non si ferma (fermerebbe anche l'altro): il browser non la ridisegna più, e il
+// tempo lo batte un Worker
+if (DUELLO) {
+  const batte = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 100)'], { type: 'text/javascript' })));
+  batte.onmessage = () => {
+    if (chiusa) return batte.terminate();
+    const ora = performance.now(), dt = (ora - last) / 1000;
+    if (!last || dt < 0.25 && !document.hidden) return;
+    last = ora;
+    tempo(Math.min(0.3, dt));
+  };
+}
 function ciclo(now: number): void {
   if (chiusa) return;
   const dt = Math.min(0.1, last ? (now - last) / 1000 : 0);

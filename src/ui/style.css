@@ -822,6 +822,9 @@ b, strong { color: var(--gold); }
 .ext-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .ext-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
 .ext-form input { width: 9em; }
+/* quanti uomini: il cursore e il numero esatto, allineati da app.ts */
+.ext-form .con-cursore { flex: 1 1 280px; align-items: stretch; }
+.ext-form .con-cursore input[type="number"] { width: 6em; }
 .ext-ledger { margin: 4px 0; padding-left: 1.4em; }
 .good { color: var(--gold); }
 .dispatches { margin-bottom: 14px; }
@@ -1432,6 +1435,8 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .comic-caption:has(> .busto, > .in-cella) { display: flow-root; }
 .comic-caption:has(> .busto, > .in-cella) b { color: inherit; }
 .comic-caption .in-cella { float: left; width: 96px; margin: 0 12px 6px 0; }
+.dispatch .busto { float: left; width: 64px; margin: 2px 10px 4px 0; }
+.dispatch .deed-body:has(> .busto) { display: flow-root; }
 .comic-caption > .busto { float: left; width: 84px; margin: 0 12px 4px 0; }
 .fellone-bersagli, .fellone-altro { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .fellone-bersagli button small { display: block; font-size: 11px; max-width: 260px; white-space: normal; }
@@ -1440,6 +1445,7 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .ext-table.taccuino td { padding: 3px; }
 .taccuino .luogo { display: flex; gap: 6px; align-items: center; width: 100%; min-height: 34px; padding: 4px 6px; font-size: 12px; text-align: left; line-height: 1.2; box-sizing: border-box; border-radius: 4px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
 .taccuino .luogo i { flex: none; width: 14px; font-style: normal; font-weight: bold; }
+.taccuino .luogo small { display: block; font-size: 11px; font-weight: normal; }
 .taccuino .luogo.escluso { opacity: .55; text-decoration: line-through; }
 .taccuino .luogo.escluso i { color: var(--red); }
 .taccuino .luogo.indicato { border: 2px solid var(--gold); font-weight: bold; }

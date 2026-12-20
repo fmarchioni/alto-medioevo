@@ -44,7 +44,7 @@ const TESTI: Record<PersonaggioId, Testo> = {
   },
   zappaterra: {
     wh: [223, 208], torna: true, mestiere: 'monaco bonificatore', battuta: 'Ho fatto crescere le rape nella palude. Il miracolo è che poi le hanno mangiate.',
-    effetto: () => `La terra seminata ogni anno si stanca la metà: rende il <b>${pct(1 - (1 - SEMINA.terra[1]) * (1 - C.zappaterra.riposo))}</b> e poi il <b>${pct(1 - (1 - SEMINA.terra[2]) * (1 - C.zappaterra.riposo))}</b>, invece del ${pct(SEMINA.terra[1])} e del ${pct(SEMINA.terra[2])}.`,
+    effetto: () => `La terra seminata ogni anno si stanca molto meno: rende il <b>${pct(1 - (1 - SEMINA.terra[1]) * (1 - C.zappaterra.riposo))}</b> e poi il <b>${pct(1 - (1 - SEMINA.terra[2]) * (1 - C.zappaterra.riposo))}</b>, invece del ${pct(SEMINA.terra[1])} e del ${pct(SEMINA.terra[2])}.`,
   },
   abbondanzio: {
     wh: [269, 210], mestiere: 'dispensiere del papa', battuta: 'Il Santo Padre non vuole che la gente digiuni. E nemmeno io.',

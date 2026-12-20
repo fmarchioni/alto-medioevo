@@ -20,7 +20,7 @@ import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
 import { bottinoLadri, favore, ha, misureDiFavore, prigioniero, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
-import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, spiaFiera, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
+import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, spiaFiera, traslocato, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
 import type { ExpansionRules, MacinaRule } from './expansion';
 import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, CLOACA, CLOACA_LISTATO, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
@@ -436,6 +436,7 @@ export class Game {
     if (!ph.s.trasferibile?.includes(citta) || !cittaLibere(st, st.current).includes(citta)) return { ok: false, reason: 'scegliete una delle città libere vicine' };
     const t = trasferisci(st, ph.s, st.current, citta);
     nuovoSignore(st, st.current);
+    traslocato(st, st.current, t.da);
     if (this.player.offerta) this.player.offerta[0] = PERSONAGGIO_DEL_FEUDO[citta];
     this.rules?.onTrasferimento?.(this, st.current, t.da);
     this.record({ t: 'famiglia', k: 'trasferimento', chi: this.player.name, citta, da: t.da });

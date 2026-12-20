@@ -517,9 +517,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // vista moderna: colonna e finestra scorrono per conto loro; il ridisegno non deve riportarle in cima finché la schermata è la stessa
     const screen = moderna && g ? [turnKey(g), g.state.phase.kind, inColonna && `${ambasceria}-${ui.udienza?.pronta}`, ui.tutorial?.page, ui.chronicleYear, !!ui.realmReview, ui.ext.panel, ui.ext.step, ui.ext.menu, ui.ext.signori, ui.casata.open, ui.trade.mode].join('|') : '';
     const scrolled = ['.m-col', '.m-window'].map(sel => (screen && screen === lastScreen ? root.querySelector(sel)?.scrollTop ?? 0 : 0));
+    const aperte = screen && screen === lastScreen ? [...root.querySelectorAll<HTMLElement>('details[data-piega][open]')].map(d => d.dataset.piega) : [];
     lastScreen = screen;
     chiudiTip();
     root.innerHTML = c64ify(page + deed + overlay + modal);
+    for (const id of aperte) root.querySelector(`details[data-piega="${id}"]`)?.setAttribute('open', '');
     // il tema di guerra dura fino alla fine dell'anno della battaglia
     annoMusica(g && g.state.phase.kind !== 'fine' ? g.state.q : null);
     // la fazione alle porte: il suo tema, da quando appare la vignetta a quando si è combattuto o pagato
@@ -720,6 +722,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     }
     const g = ui.game;
     if (!g) return rememberSetup(t);
+    // i cursori dei pannelli delle espansioni: muovono il loro campo numerico, e viceversa
+    const gemello = root.querySelector<HTMLInputElement>(t.dataset.per ? `input[name="${t.dataset.per}"]` : `input[data-per="${t.name}"]`);
+    if (gemello) {
+      gemello.value = String(Math.floor(Number(t.value) || 0));
+      return;
+    }
     if (t.name?.startsWith('r-') && g.state.phase.kind === 'rendite') {
       const kind = t.name.slice(2) as (typeof KINDS)[number];
       ui.rendite.draft = { ...ui.rendite.draft, [kind]: Math.max(0, Math.min(99, Math.floor(Number(t.value) || 0))) };
@@ -1000,7 +1008,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.message = '';
         render();
         // la risposta del consigliere sta in cima al pannello: se il modulo l'ha spinta fuori schermo, la si riporta in vista
-        const box = root.querySelector('.ext-panel')?.previousElementSibling;
+        // (con un avviso aperto no: dice già tutto lui, e poi si continua da dove si era)
+        const box = r.notice ? null : root.querySelector('.ext-panel')?.previousElementSibling;
         if (box?.classList.contains('advisor') && box.getBoundingClientRect().top < 0) {
           const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
           box.scrollIntoView?.({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });

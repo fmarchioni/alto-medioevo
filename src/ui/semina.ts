@@ -5,7 +5,7 @@
 import { ANNATA_LABEL } from '../domain/annate';
 import { ANNATE_TUTTE, quotaTerra, resaSemina, SEMINA, semeNecessario, terraDi, type TipoSemina } from '../domain/semina';
 import type { Game } from '../domain/turn';
-import type { AnnataKind } from '../domain/types';
+import type { AnnataKind, Player } from '../domain/types';
 import { notiziePersonaggio } from './personaggi';
 import { PERSONAGGI } from '../domain/personaggi';
 import { pick } from './speaker';
@@ -14,6 +14,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 
 export const NOME_TERRA = ['fresca', 'stanca', 'sfinita'];
+/** Il nome della terra di un signore: con Fra' Zappaterra si stanca così poco che è solo «lavorata». */
+const nomeTerra = (p: Player) => (terraDi(p) && p.personaggio === 'zappaterra' ? 'lavorata' : NOME_TERRA[terraDi(p)]);
 const ANNATA_BREVE: Record<AnnataKind, string> = { buona: 'abbondanza', media: 'annata media', carestia: 'carestia' };
 
 const campo = (zolle: string, spighe: string, label: string) => `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="true" data-label="${label}">
@@ -35,7 +37,7 @@ const FRASE: Record<TipoSemina, string> = {
 export function seminaCard(g: Game): string {
   if (!g.state.options.semina) return '';
   const decisa = g.seminaDecisa, pre = g.state.scalars.presagio;
-  const sub = decisa ? `per l'anno prossimo: <b>${NOME[decisa].toLowerCase()}</b>` : `terra ${NOME_TERRA[terraDi(g.player)]}${pre ? ` · presagio: ${ANNATA_BREVE[pre.annata]}` : ''}`;
+  const sub = decisa ? `per l'anno prossimo: <b>${NOME[decisa].toLowerCase()}</b>` : `terra ${nomeTerra(g.player)}${pre ? ` · presagio: ${ANNATA_BREVE[pre.annata]}` : ''}`;
   return `<button class="action-card larga semina-card" data-act="tradeMode" data-mode="semina">${ART[decisa ?? 'frumento']}<span class="card-title">La semina</span><span class="card-sub">${sub}</span></button>`;
 }
 
@@ -48,7 +50,8 @@ const PRESAGI: Record<AnnataKind, string[]> = {
 /** Che cosa dice Frate Anselmo aprendo la pagina. */
 export function seminaQuestion(g: Game): string {
   const pre = g.state.scalars.presagio, t = terraDi(g.player);
-  const terra = ['La terra è fresca, e darà il meglio di sé.', 'La terra è stanca: ha già lavorato l\'anno scorso.', 'La terra è sfinita: se non riposa renderà molto meno.'][t];
+  const terra = t && g.player.personaggio === 'zappaterra' ? 'Fra\' Zappaterra tiene viva la terra: anche senza riposo rende quasi come fresca.'
+    : ['La terra è fresca, e darà il meglio di sé.', 'La terra è stanca: ha già lavorato l\'anno scorso.', 'La terra è sfinita: se non riposa renderà molto meno.'][t];
   if (!pre) return `${terra} Che cosa seminiamo?`;
   const certo = pre.giusto > SEMINA.presagio;
   const dice = certo ? `Zia Malocchia non ha dubbi: l'anno prossimo sarà ${{ buona: 'di abbondanza', media: 'un anno medio', carestia: 'di carestia' }[pre.annata]}.` : pick(PRESAGI[pre.annata]);
@@ -74,7 +77,7 @@ export function renderSemina(g: Game, say: string): string {
   };
   const su10 = pre ? Math.round(pre.giusto * 10) : 0;
   return `${say}
-    <p class="semina-stato">Terra <b class="terra-${t}">${NOME_TERRA[t]}</b>${t ? ` (rende il ${Math.round(quotaTerra(t, p.personaggio) * 100)}%)` : ''} · semente <b>${n(seme)}</b> misure · nel granaio <b>${n(p.grano)}</b>${pre ? ` · presagio: <b>${ANNATA_LABEL[pre.annata]}</b>, giusto ${su10} volte su 10` : ''}</p>
+    <p class="semina-stato">Terra <b class="terra-${t && p.personaggio === 'zappaterra' ? 0 : t}">${nomeTerra(p)}</b>${t ? ` (rende il ${Math.round(quotaTerra(t, p.personaggio) * 100)}%)` : ''} · semente <b>${n(seme)}</b> misure · nel granaio <b>${n(p.grano)}</b>${pre ? ` · presagio: <b>${ANNATA_LABEL[pre.annata]}</b>, giusto ${su10} volte su 10` : ''}</p>
     <div class="action-cards semina-scelte">${(['frumento', 'segale', 'maggese'] as const).map(carta).join('')}</div>
     <p class="hint">Sono le misure che entreranno nel vostro granaio all'inizio dell'anno prossimo, se ci sono abbastanza contadini. A ogni semina di fila la terra si stanca: rende il ${Math.round(quotaTerra(1, p.personaggio) * 100)}%, poi il ${Math.round(quotaTerra(2, p.personaggio) * 100)}%; un anno di maggese la rinfresca.</p>
     <div class="btns"><button data-act="tradeBack" class="ghost">Torna indietro</button></div>`;

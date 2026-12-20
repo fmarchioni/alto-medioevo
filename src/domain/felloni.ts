@@ -212,6 +212,20 @@ export function nuovoSignore(st: GameState, i: number): void {
   if (!f.luoghi.includes(c)) f.luoghi = [...f.luoghi, c].sort((a, b) => a - b);
 }
 
+/**
+ * Il signore `i` si è trasferito dalla città `da` (nuovoSignore) col colpo già deciso in viaggio. Se la tana del fellone è proprio nella
+ * città nuova, il colpo salta: nessuno colpisce dove si nasconde, e i taccuini ci contano (cittaEsclusa).
+ */
+export function traslocato(st: GameState, i: number, da: number): void {
+  const f = st.felloni;
+  if (!f) return;
+  for (const { id } of f.attesi.filter(a => a.vittima === i && f.felloni[a.id].tana?.citta === st.players[i].feudo)) {
+    f.attesi = f.attesi.filter(a => a.id !== id);
+    delete f.protetti[i];
+    avvisa(f, f.felloni[id].padrone!, { k: 'rinuncia', id, citta: da });
+  }
+}
+
 // ---------------------------------------------------------------- domande
 
 /** La sua disgrazia non capita più per caso: il fellone ha un padrone, o è in prigione. */

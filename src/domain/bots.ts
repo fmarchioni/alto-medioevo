@@ -236,7 +236,8 @@ function botFelloni(g: Game, level: BotLevel): void {
   for (const k of FELLONI_ID) {
     if (bloccoGendarmi(st, i, k) || p.scudi < 2 * speseLegali(f.felloni[k])) continue;
     const ss = sospetti(st, i, k);
-    if (ss.length <= 2) g.mandaGendarmi(k, ss[Math.floor(rnd() * ss.length)]);
+    // nelle partite salvate fino alla 1.32 un fellone può aver colpito la città della sua tana, e non resta nessun luogo
+    if (ss.length && ss.length <= 2) g.mandaGendarmi(k, ss[Math.floor(rnd() * ss.length)]);
   }
 }
 

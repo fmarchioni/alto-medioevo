@@ -34,6 +34,13 @@ export const GUERRA: Record<Committente, string> = {
   bizantini: 'lo stratego di Bari cerca uomini contro i Saraceni di Puglia e di Sicilia',
   longobardi: 'i principi di Benevento e di Salerno cercano spade contro i Bizantini',
 };
+/** Dove marciano i soldati presi a servizio. */
+const META: Record<Committente, string> = { franchi: 'il Reno', bizantini: 'la Puglia', longobardi: 'Benevento' };
+/** L'avviso della partenza: appare sopra la pagina, che resta dov'era. */
+export const partenzaNotice = (o: OffertaCondotta, k: number, anticipo: number) => ({
+  title: `Soldati in marcia verso ${META[o.chi]}`,
+  body: `<b>${plural(k, 'soldato parte', 'soldati partono')}</b> al servizio ${DEI[o.chi]}, per ${plural(o.anni, 'anno', 'anni')}. Avete avuto <b>${n(anticipo)} scudi</b> d'anticipo.`,
+});
 const GRADO: Record<GradoFavore, string> = { ostile: 'ostili', diffidente: 'diffidenti', neutrale: 'indifferenti', conosciuto: 'vi conoscono', amico: 'amici', alleato: 'alleati' };
 
 /** I dipinti delle condotte (grafica/condotte.jpeg): la compagnia che parte, i veterani che tornano con il sigillo della potenza. */
@@ -52,6 +59,9 @@ function favoriTabella(g: Game, me: number): string {
   return `<table class="ext-table"><thead><tr><th>Potenza</th><th>Favore</th><th>Effetto</th></tr></thead><tbody>${righe}</tbody></table>`;
 }
 
+/** Una parte della pagina chiusa finché non si clicca; resta aperta da un ridisegno all'altro (app.ts, data-piega). Il «!» avverte di un pericolo. */
+const piega = (id: string, titolo: string, html: string) => `<details class="ext-info" data-piega="${id}"><summary>${titolo}${html.includes('<li class="warn">') ? ' <b class="warn">!</b>' : ''}</summary>${html}</details>`;
+
 export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }): string {
   const me = g.state.current, q = g.state.q, fortino = st.soldati[me];
   if (vietato(g.player, 'condotte')) return `<div class="fiera-pagina">${quadro(true)}<ul class="ext-ledger" style="overflow:hidden">
@@ -64,6 +74,8 @@ export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }
   const bando = bandoAperto(st, q);
   const intro = `<ul class="ext-ledger" style="overflow:hidden">
       <li>Ogni tre anni, l'anno dopo la fiera, i Franchi, i Bizantini e i Longobardi cercano soldati per le loro guerre.</li>
+      ${COMMITTENTI.map(c => `<li>${GUERRA[c][0].toUpperCase()}${GUERRA[c].slice(1)}.</li>`).join('')}
+      <li>Ciascuna condotta si prende una volta, con quanti soldati volete fino a quelli chiesti: il favore cresce con la parte mandata. La condotta speciale (★) la vede solo chi ha almeno ${FAVORE_SPECIALE} di favore presso il committente.</li>
       <li>La paga è per soldato e per anno: ${pct(ANTICIPO)} alla partenza, il resto al ritorno. Il soldo lo paga il committente. Le condotte più ricche sono le più rischiose.</li>
       <li><b>Il favore conta più della paga.</b> Chi serve una potenza ne guadagna il favore: con ${FAVORE_CONOSCIUTO} punti visita il feudo la metà delle volte, con ${FAVORE_AMICO} non lo visita più e apre la condotta speciale. Il nemico contro cui si combatte se ne ricorda (${pct(FAVORE_NEMICO)} del favore guadagnato, in meno). Il favore cala di poco ogni anno.</li>
       <li>I soldati in condotta non difendono il feudo. Si possono richiamare prima del tempo: tornano l'anno dopo, senza il resto della paga, e la potenza perde ${-FAVORE_RICHIAMO} punti di favore verso di voi.</li>
@@ -78,16 +90,17 @@ export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }
     };
     const perPotenza = COMMITTENTI.map(chi => {
       const sue = vis.filter(o => o.chi === chi);
-      return `<h4>${Popolo(chi)} <small>· favore: ${favoreTesto(favoreDi(g, me, chi))}</small></h4><p class="hint">${GUERRA[chi][0].toUpperCase()}${GUERRA[chi].slice(1)}.</p>
+      return `<h4>${Popolo(chi)} <small>· favore: ${favoreTesto(favoreDi(g, me, chi))}</small></h4>
         <table class="ext-table"><thead><tr><th>Condotta</th><th>Soldati chiesti</th><th>Paga intera</th><th>Morti</th><th>Favore</th><th></th></tr></thead><tbody>${sue.map(riga).join('')}</tbody></table>`;
     }).join('');
     offerte = `<h3>Le condotte del ${900 + q}</h3>
-      ${block ? `<p class="hint">${block}.</p>` : `<p class="hint">Nel fortino avete <b>${n(fortino)}</b> soldati. Ciascuna condotta si prende una volta, con quanti soldati volete fino a quelli chiesti: il favore cresce con la parte mandata. La condotta speciale (★) la vede solo chi ha almeno ${FAVORE_SPECIALE} di favore presso il committente.</p>`}
+      ${block ? `<p class="hint">${block}.</p>` : `<p class="hint">Nel fortino avete <b>${n(fortino)}</b> soldati.</p>`}
       ${perPotenza}`;
   } else {
     offerte = `<p class="hint">Le potenze cercheranno soldati nel <b>${900 + nextCondotte(q + 1)}</b>.</p>`;
   }
-  return `<div class="fiera-pagina">${quadro(!bando)}${intro}</div>${giogoSezione(g, st as never)}${fuori ? `<h3>I vostri soldati al servizio delle potenze</h3><ul class="ext-ledger">${fuori}</ul>` : ''}${offerte}<h3>Il favore delle potenze</h3>${favoriTabella(g, me)}`;
+  // in vista solo le offerte: il resto si apre con un clic
+  return `${offerte}${fuori ? piega('fuori', `I vostri soldati al servizio delle potenze (${n(ingaggiOf(st, me).reduce((a, x) => a + x.n, 0))})`, `<ul class="ext-ledger">${fuori}</ul>`) : ''}${piega('potenze', 'Chiamare una potenza, e i doni', giogoSezione(g, st as never))}${piega('favore', 'Il favore delle potenze', favoriTabella(g, me))}${piega('regole', 'Come funzionano le condotte', `<div class="fiera-pagina">${quadro(!bando)}${intro}</div>`)}`;
 }
 
 /** Sottotitolo della scheda nel menu Guerra. */

@@ -40,8 +40,8 @@ import {
 } from './rules';
 import { mercsOf, TRADITORE_MURA } from './carte';
 import { cardChronicle, cardsAside } from './carte-view';
-import { condottaDispatchItem, condottePanel, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
-import { condotteMancate, nextCondotte } from './condotte';
+import { condottaDispatchItem, condottePanel, partenzaNotice, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
+import { condotteMancate, condotteVisibili, nextCondotte } from './condotte';
 import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
 import { answerProtection, askProtection, cancelProtection, playProtectionCard, revenge } from './rules';
 import { protezioneDi, quotaSuggerita, PROTEZIONE_SOLDATI } from './protezione';
@@ -498,6 +498,11 @@ function aidSection(g: Game, st: SpadeState): string {
 /** Le spiegazioni di un'azione del pannello Esercito, chiuse finché non si aprono. */
 const informazioni = (righe: string) => `<details class="ext-info"><summary>Informazioni</summary><ul class="ext-ledger">${righe}</ul></details>`;
 
+/** Quanti uomini: il cursore e il numero esatto (li tiene allineati app.ts, con data-per). */
+const quanti = (etichetta: string, name: string, max: number, value: number) => `<label class="con-cursore">${etichetta}<span class="qty-row">
+        <input type="range" data-per="${name}" min="0" max="${Math.max(0, max)}" step="1" value="${value}" aria-label="${etichetta}: quanti" ${max <= 0 ? 'disabled' : ''}>
+        <input type="number" name="${name}" min="1" max="${max}" value="${value}" inputmode="numeric" aria-label="${etichetta}: numero esatto"></span></label>`;
+
 /** Le reclute dei borghi amici: solo con i borghi in gioco. */
 function recluteSection(g: Game): string {
   const p = g.player;
@@ -509,7 +514,7 @@ function recluteSection(g: Game): string {
     : `<li class="warn">Nessun borgo vi manda reclute: vengono solo dai borghi <b>riconoscenti</b> o <b>devoti</b>, e non con la peste.</li>`;
   return `<h3>Reclute dai borghi</h3>
     <div class="ext-form">
-      <label>Chiamare <input type="number" name="borghi-n" min="1" max="${room}" value="${canPay}" inputmode="numeric"></label>
+      ${quanti('Chiamare', 'borghi-n', room, canPay)}
       <button data-act="ext" data-op="recruitBorghi" ${room <= 0 ? 'disabled' : ''}>Chiama dai borghi</button>
     </div>
     ${informazioni(`${elenco}
@@ -534,8 +539,10 @@ function eserPanel(g: Game, st: SpadeState): string {
       ${looms ? `<li class="warn"><b>Corre voce di guerra</b>: pochi servi vogliono imbracciare le armi, e chi si arruola ora è una leva inesperta che quest'anno in battaglia vale metà di un soldato.</li>` : ''}</ul>` : ''}
     <h3>Arruolare</h3>
     <div class="ext-form with-art">${soldiersArt}
-      <label>Arruolare <input type="number" name="recruit-n" min="1" max="${room}" value="${canArm}" inputmode="numeric"></label>
+      ${quanti('Arruolare', 'recruit-n', room, canArm)}
       <button data-act="ext" data-op="recruit" ${room <= 0 ? 'disabled' : ''}>Arruola</button>
+    </div>
+    <div class="ext-form">
       <label>Congedare <input type="number" name="disband-n" min="1" max="${s}" value="${s}" inputmode="numeric"></label>
       <button data-act="ext" data-op="disband" ${s === 0 ? 'disabled' : ''}>Congeda</button>
     </div>
@@ -1061,11 +1068,12 @@ export const view: ExpansionView = {
     const p = g.player, st = ss(g), me = g.state.current;
     switch (op) {
       case 'condotta': {
-        const id = Number(data.id), k = field(`condotta-${id}`);
+        const id = Number(data.id), k = field(`condotta-${id}`), o = condotteVisibili(g, st, me).find(x => x.id === id);
         const r = takeCondotta(g, id, k);
         return {
           say: reaction(r, `${n(k)} soldati partono al servizio della potenza, ${h(p)}. Hanno avuto ${n(r.anticipo ?? 0)} scudi d'anticipo.`, p),
           suono: r.ok ? 'metallo' : undefined,
+          notice: r.ok && o ? partenzaNotice(o, k, r.anticipo ?? 0) : undefined,
         };
       }
       case 'dono': {

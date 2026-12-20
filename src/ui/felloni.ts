@@ -182,7 +182,7 @@ const daSolo = (g: Game) => g.state.players.filter(p => !p.bot && p.caduto === u
  */
 export function dispacciFellone(g: Game, animate: boolean): string {
   if (!daSolo(g)) return '';
-  return (g.state.scalars.avvisiFelloni ?? []).filter(missione).map(a => dispatchScrolls([{ title: a.k === 'fatto' ? 'Missione compiuta' : 'Missione rimandata', from: 'in gran segreto', body: rapporto(g, a) }], animate, NOME_FELLONE[a.id])).join('');
+  return (g.state.scalars.avvisiFelloni ?? []).filter(missione).map(a => dispatchScrolls([{ title: a.k === 'fatto' ? 'Missione compiuta' : 'Missione rimandata', from: 'in gran segreto', body: `${bustoFellone(a.id)}${rapporto(g, a)}` }], animate, NOME_FELLONE[a.id])).join('');
 }
 
 function avvisoTesto(g: Game, a: Avviso): string {
@@ -257,10 +257,11 @@ function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
   const noB = bloccoBargello(st, i, id), noG = bloccoGendarmi(st, i, id), armati = gendarmi && !noG;
   const indicati = new Set((p?.risposte ?? []).flatMap(r => (r.coppia ?? []).map(chiave)));
   const voci = vociSu(f, i, id);
+  const signore = (c: number) => { const p = st.players.find(y => y.feudo === c && y.caduto === undefined); return p ? esc(p.name) : 'senza signore'; };
   const cella = (l: Luogo) => {
     const no = escluso(st, i, id, l), indicato = indicati.has(chiave(l)), classe = `luogo ${no ? 'escluso' : indicato ? 'indicato' : ''}`;
     const voce = !no && !indicato && l.posto ? voci.find(v => v.citta === l.citta) : undefined, perche = no ? PERCHE[no] : voce && `Una voce del ${anno(voce.q)}, non è sicura`;
-    const testo = `<i>${no ? '✗' : indicato ? '?' : voce ? '~' : ''}</i>${nomeLuogo(l)}`;
+    const testo = `<i>${no ? '✗' : indicato ? '?' : voce ? '~' : ''}</i>${l.posto ? nomeLuogo(l) : `<span>${nomeLuogo(l)}<small>${signore(l.citta)}</small></span>`}`;
     return `<td>${armati && !no ? `<button class="${classe}" data-act="felloneGendarmi" data-citta="${l.citta}" data-posto="${l.posto}" title="Mandate qui i gendarmi">${testo}</button>` : `<span class="${classe}"${perche ? ` title="${perche}"` : ''}>${testo}</span>`}</td>`;
   };
   const righe = f.luoghi.map(c => {
@@ -272,6 +273,7 @@ function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
   return `<div class="fellone-testa">${bustoFellone(id)}<p>${maiusc(TESTI[id].mestiere)}. Ha colpito ${x.colpi.map(c => `${FEUDI[c.citta]} (${anno(c.q)})`).join(', ')}. Taglia: <b>${n(x.taglia)} scudi</b>.${x.vendita !== undefined ? ' <b class="warn">Qualcuno tratta col re per la sua testa.</b>' : ''}</p></div>
     ${detto ? `<ul class="felloni-detto">${detto}</ul>` : ''}
     <table class="ext-table taccuino"><thead><tr><th>Città</th>${posti(st).length > 1 ? '<th colspan="3">I suoi borghi</th>' : ''}<th>Bargello: ${n(costoBargello(x))} scudi</th></tr></thead><tbody>${righe}</tbody></table>
+    <p class="hint">Un fellone sceglie la tana quando arriva, e non la cambia più: dal suo padrone, o in una città senza signore.</p>
     ${armati ? `<p class="big warn">Cliccate il luogo da perquisire. Se è lì, la taglia è vostra; se no pagate ${n(speseLegali(x))} scudi.</p>` : noB ? `<p class="hint">${maiusc(noB)}.</p>` : ''}
     <div class="btns"><button data-act="felloneArma" ${spento(noG)} class="${armati ? 'ghost' : 'primary'}">${armati ? 'Fermate i gendarmi' : 'Mandate i gendarmi…'}</button></div>`;
 }
