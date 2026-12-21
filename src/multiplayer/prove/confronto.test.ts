@@ -1,6 +1,7 @@
 /**
  * Il gioco base non deve cambiare: partite intere fra computer, con lo stato di ogni anno ridotto a un'impronta, confrontate con quelle
- * registrate il 2026-12-20 alla versione 1.33.0, prima del multiplayer (confronto.json).
+ * registrate il 2026-12-20 alla versione 1.33.0, prima del multiplayer, e di nuovo il 2026-12-21 dopo i ritocchi d'equilibrio della
+ * 1.36.1 (anni di magra, aiuto dei borghi, vedette), con le modifiche del multiplayer tolte (confronto.json).
  *   npx vitest run src/multiplayer          $env:CONFRONTO_REGISTRA=1 le registra da capo (solo quando il gioco base cambia apposta)
  */
 import { createHash } from 'node:crypto';

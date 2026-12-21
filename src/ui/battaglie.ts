@@ -10,12 +10,12 @@ import type { Assalto, Fine } from '../battaglia/sim';
 import type { VignettaGioco } from '../battaglia/fazioni';
 import type { GiocoBriganti } from '../battaglia/briganti';
 import type { PugnaCombattuta } from '../domain/events';
-import type { AssaltoCombattuto } from '../domain/borghi';
+import { BORGHI, soccorsoBorghi, type AssaltoCombattuto } from '../domain/borghi';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
 import { CAMPI_MAX, CAMPO_BRUCIATO, uominiInCampo } from '../domain/fazioni';
 import { condizioniGuerra, type CondizioniGuerra } from '../domain/resa';
 import type { Game } from '../domain/turn';
-import type { EsitoScontro, Scontro } from '../domain/types';
+import type { CadutiSoccorso, EsitoScontro, Player, Scontro } from '../domain/types';
 import { SPADE_ID, subExt } from '../domain/vocazioni';
 import { RANGO } from '../domain/ranghi';
 import { haTema, musicaGuerra } from './musica';
@@ -45,6 +45,32 @@ function caduti(a: Assalto, soldati: number): { soldati: number; servi: number }
   return { soldati: s, servi: Math.max(0, morti - s) };
 }
 
+/**
+ * L'aiuto dei borghi amici, per chi difende la città (il pulsante "Chiedi aiuto ai borghi"): chi manderebbero (soccorsoBorghi),
+ * per il campo; nessuno, niente pulsante. Dipende solo dalla partita: nel duello è lo stesso sui due PC.
+ */
+function soccorsoDi(g: Game, p: Player): { setup: { soldati: number; servi: number }; da: CadutiSoccorso['da'] } | undefined {
+  const s = soccorsoBorghi(p, g.state.q);
+  return s.soldati + s.servi > 0 ? { setup: { soldati: s.soldati, servi: s.servi }, da: s.da } : undefined;
+}
+
+/** Il soccorso dei borghi, se è arrivato, per l'esito: consuma le reclute dell'anno, e i caduti li perdono i borghi (perdeSoccorso). */
+function cadutiSoccorso(a: Assalto, da: CadutiSoccorso['da'] | undefined): { soccorso?: CadutiSoccorso } {
+  const k = a.soccorsoPerso(), s = a.setup.soccorso;
+  return da && s && a.aiuto?.stato === 'arrivato' ? { soccorso: { reclute: s.soldati, caduti: k.soldati + k.servi, da } } : {};
+}
+
+/**
+ * Il computer che difende chiede aiuto ai borghi: battaglia per battaglia, con la probabilità del suo
+ * livello (BORGHI.soccorso.computer), tirata dal seme della battaglia (uguale ogni volta che la si riapre). Nelle prove ?aiutobot=1 lo fa chiedere sempre.
+ */
+function chiedeIlComputer(p: Player, seme: number): boolean {
+  if (!p.bot) return false;
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('aiutobot') === '1') return true;
+  const x = (Math.imul(seme ^ 0x5bd1e995, 0x27d4eb2d) >>> 0) / 2 ** 32;
+  return x < BORGHI.soccorso.computer[p.bot];
+}
+
 /** Le distruzioni del campo, per voce di danni(). */
 function rovine(a: Assalto): { mercati: number; opifici: number; restauro: number } {
   const d = a.danni(), voce = (v: string) => d.find(x => x.voce === v);
@@ -70,6 +96,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
   FAZ.gioco = { ...vignetta, soldati };
   // le condizioni della resa, a battaglia in corso: sul signore di prima della battaglia e su quel che hanno già caricato
   const sc = g.state.scalars, prezzo = sc.prezzoBase ?? sc.prezzo, giogo = g.state.phase.kind === 'evento' && (!!g.state.phase.cigno || !!g.state.phase.chiamata);
+  const aiuto = soccorsoDi(g, p);
   FAZ.condizioni = x => {
     const b = x.bottino();
     return condizioniResa(p, f, { scudi: b.scudi, grano: b.grano }, x.conti().caduti, prezzo, giogo);
@@ -84,6 +111,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
       // il rango dei soldati di chi difende; l'orda della fazione, media
       rango: { att: 1, dif: rangoDi(g, i) },
       vigore: vigoreDifesa(p),
+      ...(aiuto ? { soccorso: aiuto.setup } : {}),
     },
     ruolo: 'difesa', fazione: FAZ,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
@@ -102,6 +130,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
     mercati: r.mercati, opifici: r.opifici,
     restauro: r.restauro, campi: a.campiBruciati,
     ...(a.fine === 'resa' ? { resa: true, caduti: a.conti().caduti } : {}),
+    ...cadutiSoccorso(a, aiuto?.da),
   } };
 }
 
@@ -198,11 +227,14 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
   const ruolo = duello?.ruolo ?? (!att.bot || (s.alleato !== undefined && !ps[s.alleato].bot) ? 'attacco' : 'difesa');
   const extra = { ...cityExtra(g.state, s.target, 'estate'), breccia: false, accampamento: false };
   const difensori = Math.max(0, Math.round(s.difensori));
+  const seme = (g.state.q * 7919 + s.attacker * 131 + s.target * 17 + s.round) >>> 0;
+  // chi difende manda a chiamare i borghi amici: una persona col pulsante, il computer da sé se se la sente (chiedeIlComputer)
+  const aiuto = !d.bot || chiedeIlComputer(d, seme) ? soccorsoDi(g, d) : undefined;
   musicaGuerra(ruolo, g.state.q);
   const a = await apriBattaglia({
     setup: {
       soldati: Math.max(1, Math.round(s.n)), catapulte: s.cat, difensori, servi: s.servi, mura: s.mura, feudo: d.feudo,
-      seme: (g.state.q * 7919 + s.attacker * 131 + s.target * 17 + s.round) >>> 0,
+      seme,
       scudi: s.scudi, grano: s.grano, acri: Math.max(0, d.acri),
       citta: { signore: d, extra },
       ...(s.goal === 'distruzione' ? { incendio: true } : {}),
@@ -213,6 +245,8 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
       vigore: vigoreDifesa(d),
       // senza mura, quando assale chi gioca: la battaglia a tabella (in prova)
       ...(!duello && ruolo === 'attacco' && s.mura <= 0 && motoreTabella() ? { tabella: true } : {}),
+      // chi difende può chiedere aiuto ai borghi amici; il computer lo chiede da sé
+      ...(aiuto ? { soccorso: { ...aiuto.setup, ...(d.bot ? { computer: true as const } : {}) } } : {}),
     },
     // chi difende vede arrivare il nemico ("nemici alla porta!") e dà il via con Pronti; chi assale schiera i suoi e dà il via
     ruolo,
@@ -232,6 +266,7 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
     ...r, campi: a.campiBruciati,
     ...(a.fine === 'resa' ? { resa: a.condizioni ?? { in: 'scudi' as const, qty: 0, valore: 0 } } : {}),
     ...(s.fuoco && a.setup.incendio ? { distruzione: true } : {}),
+    ...cadutiSoccorso(a, aiuto?.da),
   };
 }
 

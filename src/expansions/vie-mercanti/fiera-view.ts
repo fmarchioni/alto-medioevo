@@ -65,7 +65,7 @@ export function fairDispatchText(d: FieraDispatch, st: GameState): string {
     case 'consoleScoperto': return `Si è saputo che avevate comprato il console per il contratto di ${contractLine(d.c)}! Niente contratto, prestigio mercantile ${signed(d.prestigio)}, e alle fiere non vi vogliono fino al ${yearOf(d.fino)}.`;
     case 'consoleFatto': return `Il console ha fatto il suo lavoro: il contratto di ${contractLine(d.c)} è vostro al prezzo base.`;
     case 'divisioneOfferta': return `${P(d.da)}, vostro parente, ha vinto il contratto di ${contractLine(d.c)} che chiedevate anche voi, e vi offre di dividerlo: ${qtyOf(d.c.good, d.qty)} a testa.`;
-    case 'divisioneFatta': return `Il contratto di ${committente(d.c)} è diviso con ${P(d.con)}: a voi ${qtyOf(d.c.good, d.qty)}, da spedire entro la fine del ${yearOf(d.entro)}.`;
+    case 'divisioneFatta': return `Il contratto di ${committente(d.c)} è diviso con ${P(d.con)}: a voi ${qtyOf(d.c.good, d.qty)}, da spedire entro la fine del ${yearOf(d.entro)}.${d.rimborso ? ` Della penale per la merce mancante vi tornano ${d.rimborso.toLocaleString('it-IT')} scudi.` : ''}`;
     case 'divisioneRifiutata': return `${P(d.da)} non ha voluto dividere con voi il contratto di ${contractLine(d.c)}: lo spedite tutto voi.`;
     case 'fieraMancata': return `Non avete consegnato ${qtyOf(d.c.good, d.manca)} promessi a ${committente(d.c)}: pagate una penale di <b>${n(d.penale)} scudi</b>. Prestigio mercantile ${signed(d.prestigio)}.`;
   }

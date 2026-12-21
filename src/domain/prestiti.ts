@@ -131,7 +131,7 @@ export function limiteRichiesta(g: Game, chi: number, a: number, bene: BeneCasat
 /** Quanto `chi` può chiedere ad `a`: il limite, se `a` ne ha abbastanza. */
 export const massimoRichiesta = (g: Game, chi: number, a: number, bene: BeneCasata) => Math.min(limiteRichiesta(g, chi, a, bene), haBene(g, a, bene));
 
-function sposta(g: Game, da: number, a: number, bene: BeneCasata, qty: number): void {
+export function sposta(g: Game, da: number, a: number, bene: BeneCasata, qty: number): void {
   if (!qty) return;
   if (bene === 'scudi') {
     g.state.players[da].scudi -= qty;

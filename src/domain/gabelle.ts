@@ -241,15 +241,29 @@ export const DEBT_SPOIL_MAX = 0.1;
 
 // ---------------------------------------------------------------- granai
 
-/** Capienza dei granai: misure per acro. A fine anno il grano oltre la capienza marcisce. */
-export const GRANARY_PER_ACRE = 50;
+/**
+ * I granai e il mercato del grano (opzione `granai`), tarati perché in una partita al Regno capitino in media due anni di
+ * magra: anni in cui il grano dei granai e tutto quello in vendita non bastano per il popolo e per i borghi affamati
+ * insieme, e si deve scegliere chi sfamare (tools/taratura/carestia.run.ts, docs/equilibrio.md).
+ * - `perAcro`: capienza dei granai, misure per acro (50 fino al 2026-12-21). Con meno grano in vendita e granai più grandi
+ *   l'economia rallentava molto (la crescita del popolo vive del grano comprato): per questo i granai sono piccoli e la
+ *   rendita è maggiorata (RENDITA in economy.ts). A fine anno il grano oltre la capienza marcisce.
+ * - `offerta`: quota del raccolto che arriva sul mercato, da `inizio` nel 900 a `fine` dopo `anni` anni (poi resta lì).
+ *   Il prezzo non cambia: è quello dell'annata. Con meno grano in vendita i granai si riempiono più piano dopo una carestia.
+ */
+export const GRANO = { perAcro: 10, offerta: { inizio: 0.8, fine: 0.8, anni: 20 } };
+/** Quota del raccolto in vendita nell'anno 900 + q (GRANO.offerta). */
+export function offertaGrano(q: number): number {
+  const o = GRANO.offerta, t = o.anni > 0 ? Math.min(1, Math.max(0, q) / o.anni) : 1;
+  return o.inizio + (o.fine - o.inizio) * t;
+}
 /** Quota del grano conservato che ogni anno va comunque perduta (ratti e muffa). */
 export const STORAGE_ROT = 0.02;
 
 /** Misure in più per ogni granaio costruito. */
 export const GRANAIO_CAPACITY = 20000;
 
-export const granaryCapacity = (p: Player) => Math.floor((p.acri * GRANARY_PER_ACRE + (p.granai ?? 0) * GRANAIO_CAPACITY) * (ha(p, 'gattone') ? 1 + PERSONAGGI.gattone.capienza : 1));
+export const granaryCapacity = (p: Player) => Math.floor((p.acri * GRANO.perAcro + (p.granai ?? 0) * GRANAIO_CAPACITY) * (ha(p, 'gattone') ? 1 + PERSONAGGI.gattone.capienza : 1));
 
 // ---------------------------------------------------------------- commercio del grano
 

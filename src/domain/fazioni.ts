@@ -14,7 +14,8 @@ import { INT } from './economy';
 import { Mulberry32 } from './rng';
 import { MAX_PALAZZO } from './investments';
 import type { Rng } from './rng';
-import type { EventOutcome, Player } from './types';
+import type { CadutiSoccorso, EventOutcome, Player } from './types';
+import { perdeSoccorso } from './borghi';
 
 export type FactionId = 'franchi' | 'ungari' | 'longobardi' | 'bizantini' | 'saraceni';
 export const FACTIONS: FactionId[] = ['franchi', 'ungari', 'longobardi', 'bizantini', 'saraceni'];
@@ -455,6 +456,8 @@ export interface Combattuta {
   uomini?: { nemici: number; difesa: number };
   /** il prezzo del grano dell'anno, per pesare scudi e grano nella resa (lo mette Game.chooseFaction) */
   prezzo?: number;
+  /** l'aiuto dei borghi amici chiesto sul campo: i suoi caduti li perdono i borghi (perdeSoccorso) */
+  soccorso?: CadutiSoccorso;
 }
 /** il grano perduto per ogni zolla di campo bruciata (sul grano del signore), fino a CAMPI_MAX */
 export const CAMPO_BRUCIATO = 0.03, CAMPI_MAX = 0.3;
@@ -543,6 +546,8 @@ function combattutaSul(p: Player, f: FactionId, q: number, out: FactionOutcome, 
   const servi = Math.min(Math.max(0, p.servi), INT(c.servi));
   p.servi -= servi;
   out.servi -= servi;
+  // chi è venuto dai borghi e non torna: lo piangono i borghi, non la città
+  if (c.soccorso) perdeSoccorso(p, q, c.soccorso);
   if (c.restauro > 0) k.scudi(-c.restauro);
   if (c.campi > 0) k.grano(Math.min(CAMPI_MAX, c.campi * CAMPO_BRUCIATO));
   if (resa) {

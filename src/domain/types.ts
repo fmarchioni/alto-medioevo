@@ -248,7 +248,7 @@ export interface Options {
   gabelle?: boolean;
   /** fazioni storiche regionali al posto del tributo longobardo; città assegnate a sorte (src/domain/fazioni.ts) */
   fazioni?: boolean;
-  /** granai limitati (50 misure per acro) e 2% di grano perduto ogni anno (src/domain/gabelle.ts) */
+  /** granai limitati (GRANO.perAcro misure per acro), 2% di grano perduto ogni anno e solo una parte del raccolto in vendita (GRANO in src/domain/gabelle.ts) */
   granai?: boolean;
   /** fatti del reame a inizio turno: quanto il signore teme la sorte (src/domain/fatti.ts) */
   fatti?: Sorte;
@@ -435,6 +435,18 @@ export interface EsitoScontro {
   distruzione?: boolean;
   /** chi difende si è arreso: come paga le condizioni (src/domain/resa.ts). L'esercito torna a casa, senza assedio */
   resa?: import('./resa').PagamentoResa;
+  /** l'aiuto dei borghi amici chiesto sul campo: i suoi caduti li perdono i borghi (perdeSoccorso) */
+  soccorso?: CadutiSoccorso;
+}
+
+/**
+ * Il soccorso dei borghi arrivato in una battaglia (soccorsoBorghi in src/domain/borghi.ts): `reclute`, i soldati mandati (sono
+ * le reclute dell'anno, e non si possono più arruolare); i caduti, e quanti uomini aveva mandato ciascun borgo.
+ */
+export interface CadutiSoccorso {
+  reclute: number;
+  caduti: number;
+  da: { borgo: number; n: number }[];
 }
 
 export interface RenditePreview {

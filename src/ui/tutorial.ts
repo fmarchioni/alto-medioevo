@@ -9,6 +9,7 @@ import { CITTA } from '../domain/citta';
 import { OPERE } from '../domain/ere';
 import { PALAZZO_SERVI, palazzoServiMin, THRONE_THRESHOLD } from '../domain/rank';
 import { GAME_OPTIONS } from '../domain/types';
+import { GRANO } from '../domain/gabelle';
 import { merchantPortrait } from './art';
 import { bubble, coin, helmet, hood, person, shield } from './comics';
 import { realmScene } from './realm';
@@ -114,7 +115,7 @@ const PAGES: Page[] = [
       'Il grano però non entra da solo nei granai. Si compra dal raccolto dell\'anno, e mai più di quanto ne sia nato. Quando il raccolto è abbondante costa poco; quando è scarso, il prezzo sale.',
       'Ogni trent\'anni ciascun signore ha dieci annate abbondanti (grano da 1 a 15 scudi ogni mille), dieci medie (da 16 a 40) e dieci di carestia (da 41 a 60), mai più di tre uguali di fila.',
       'Prima di chiudere l\'anno si decide la semina per l\'anno prossimo. Il frumento rende molto con l\'abbondanza e quasi niente in carestia; la segale rende poco ma sempre; col maggese i campi riposano. La terra seminata ogni anno si stanca. Frate Anselmo vi dirà che annata prevede, ma ogni tanto sbaglia. All\'inizio sceglierete anche un uomo di fiducia fra due, quello della vostra città e uno di passaggio: il suo aiuto vale ogni anno.',
-      'I granai tengono 50 misure per ogni acro, e potete costruirne di nuovi: a fine anno il grano in più marcisce, e anche quello conservato perde un poco ogni anno per ratti e muffa.',
+      `I granai tengono ${GRANO.perAcro} misure per ogni acro, e potete costruirne di nuovi: a fine anno il grano in più marcisce, e anche quello conservato perde un poco ogni anno per ratti e muffa. E al mercato non arriva tutto il raccolto: una parte se la tengono i contadini, e dopo una carestia ci vogliono anni per riempire di nuovo i granai.`,
       'Due vie portano al trono. Si può dare al popolo molto grano, che fa nascere servi e rende con la macina. Oppure si può fare i mercanti: comprare nelle annate buone, riempire i granai e vendere le scorte quando i vicini patiscono la fame. Le famiglie affamate verranno allora a stabilirsi nelle vostre terre: tante quante ne nascerebbero dando lo stesso grano al popolo, ma in più incassate gli scudi. Nelle annate buone conviene dare, in carestia vendere.',
     ],
     quip: 'Comprate quando i contadini cantano, vendete quando piangono!',

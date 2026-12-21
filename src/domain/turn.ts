@@ -10,7 +10,7 @@ import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
 import { saldoMigratorio, vociBase, type VoceMigrazione } from './migrazioni';
 import { annataOf, initAnnate, setAnnata } from './annate';
-import { granaryCapacity, SETTLER_MEDIA_PRICE, settlersFor, storeGrain } from './gabelle';
+import { granaryCapacity, offertaGrano, SETTLER_MEDIA_PRICE, settlersFor, storeGrain } from './gabelle';
 import {
   CIAMBELLANO_THEFT_CHANCE, DECIMA, expireEffetti, fattiHarvestFactor, fattiRandom, fattoOptionOk, fattoOptions, hasEffetto, initFatti, pickFatto,
   INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
@@ -282,6 +282,8 @@ export class Game {
     delete st.scalars.usuraPiena;
     // la città: senza abbastanza contadini il raccolto resta in parte nei campi (il prezzo non cambia)
     if (this.player.citta) st.scalars.raccolto = INT(st.scalars.raccolto * fattoreRaccolto(this.player));
+    // con i granai, sul mercato arriva solo una parte del raccolto (GRANO.offerta): il prezzo resta quello dell'annata
+    if (st.options.granai) st.scalars.raccolto = INT(st.scalars.raccolto * offertaGrano(st.q));
     // la guerra rincara il denaro, la pace lo fa scendere: l'usura del raccolto più quella dell'espansione, mai sotto il minimo
     const base = st.scalars.usura, extra = this.rules?.usuryExtra?.(this) ?? 0;
     const usura = Math.max(st.options.usuraMinima ? USURA_MIN : 0, base + extra);

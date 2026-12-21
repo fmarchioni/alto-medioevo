@@ -21,12 +21,14 @@
  *   vincitore, nel suo primo turno dopo la fiera, può offrire metà della
  *   commessa a un parente che l'aveva chiesta; l'offerta vale solo se il
  *   parente gioca dopo di lui (così fa in tempo a spedire), e va accettata.
+ *   Nel multiplayer, tutti insieme (`Game.insieme`), l'offerta va a ogni parente che l'aveva chiesto e la risposta arriva
+ *   l'anno dopo; il vincitore la legge quello dopo ancora: il termine per spedire si allunga fino a quell'anno.
  */
 import { pesteCitta } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
-import type { ActionResult } from '../../domain/types';
+import type { ActionResult, GameState } from '../../domain/types';
 import { vietato } from '../../domain/vocazioni';
 import { late, rollJourney, type EventoViaggio } from './carovane';
 import { PEDAGGIO, PIAZZE, STRADA_DI, travelYears, type PiazzaId } from './geografia';
@@ -140,7 +142,11 @@ export interface Impegno {
   /** Dinastia: parenti (che giocano dopo il vincitore) con cui si può dividere il contratto, finché il vincitore non decide */
   divisibile?: number[];
   /** la carovana partita */
-  spedito?: { q: number; qty: number; arrive: number; previsti: number; perse: number; evento?: EventoViaggio; annacquato?: boolean };
+  spedito?: {
+    q: number; qty: number; arrive: number; previsti: number; perse: number; evento?: EventoViaggio; annacquato?: boolean;
+    /** tutti insieme: la penale e il prestigio (la variazione vera) pagati per la merce mancante, da rendere se il parente accetta la divisione */
+    multa?: { penale: number; prestigio: number };
+  };
 }
 
 export interface FieraState extends MerciState {
@@ -211,7 +217,7 @@ export type FieraDispatch =
   | { k: 'consoleFatto'; c: Contratto }
   /** Dinastia: un parente offre di dividere il contratto; la divisione accettata o rifiutata */
   | { k: 'divisioneOfferta'; c: Contratto; da: number; qty: number }
-  | { k: 'divisioneFatta'; c: Contratto; con: number; qty: number; entro: number }
+  | { k: 'divisioneFatta'; c: Contratto; con: number; qty: number; entro: number; rimborso?: number }
   | { k: 'divisioneRifiutata'; c: Contratto; da: number };
 
 /** Ciò che la fiera chiede alle regole dell'espansione. */
@@ -402,7 +408,7 @@ export function resolveFair(c: FairCtx, nextId: () => number): Impegno[] {
     const soci = wins.map(w => w.player);
     // Dinastia: conteso solo fra parenti, il contratto si potrà dividere con chi gioca dopo il vincitore
     const others = bids.filter(b => !wins.includes(b)).map(b => b.player);
-    const kin = wins.length === 1 && others.length && others.every(j => g.parenti(wins[0].player, j)) ? [...new Set(others.filter(j => j > wins[0].player))] : [];
+    const kin = wins.length === 1 && others.length && others.every(j => g.parenti(wins[0].player, j)) ? [...new Set(others.filter(j => g.insieme || j > wins[0].player))] : [];
     for (const win of wins) {
       const imp: Impegno = { id: nextId(), player: win.player, c: share === k ? k : { ...share }, price: win.price, entro: f.q + k.tempo, ...(kin.length ? { divisibile: kin } : {}) };
       out.push(imp);
@@ -458,7 +464,10 @@ export function ship(c: FairCtx, id: number, qty: number, auto = false): ActionR
   imp.spedito = { q: g.state.q, qty, arrive: g.state.q + v.anni, previsti, perse: v.perse, ...(v.evento ? { evento: v.evento } : {}), ...(watered ? { annacquato: true } : {}) };
   if (auto) c.tell(me, { k: 'fieraSpedita', c: imp.c, qty, arrive: imp.spedito.arrive });
   c.note(me, 'fairShip', { good: MERCI.indexOf(imp.c.good), qty, piazza: PIAZZE.findIndex(x => x.id === imp.c.piazza), arrive: 900 + imp.spedito.arrive });
-  if (qty < imp.c.qty) shortfall(c, imp, imp.c.qty - qty, PRESTIGIO_FIERA.parziale);
+  if (qty < imp.c.qty) {
+    const multa = shortfall(c, imp, imp.c.qty - qty, PRESTIGIO_FIERA.parziale);
+    if (g.insieme) imp.spedito.multa = multa;
+  }
   return { ok: true };
 }
 
@@ -487,6 +496,8 @@ export function offerSplit(c: FairCtx, id: number, to: number | null, accetta?: 
   if (!imp.divisibile!.includes(to) || g.state.players[to].caduto !== undefined || !g.parenti(me, to)) return { ok: false, reason: 'si divide solo con un parente che aveva chiesto il contratto' };
   delete imp.divisibile;
   const d: Divisione = { impegno: imp.id, da: me, a: to, q: g.state.q };
+  // tutti insieme: il parente risponde l'anno dopo, il vincitore lo legge l'anno dopo ancora e spedisce allora
+  if (g.insieme && !accetta) imp.entro = Math.max(imp.entro, g.state.q + 2);
   if (accetta) {
     settleSplit(c, d, accetta(d, imp));
     return { ok: true, answered: true, accepted: st.impegni.some(x => x.player === to && x.c.id === imp.c.id) };
@@ -509,17 +520,22 @@ function settleSplit(c: FairCtx, d: Divisione, yes: boolean): void {
   const { g, st } = c;
   st.divisioni = (st.divisioni ?? []).filter(x => x !== d);
   const imp = st.impegni.find(x => x.id === d.impegno);
-  // la carovana del vincitore è già partita, o l'anno è finito: non c'è più nulla da dividere
-  if (!imp || imp.spedito || g.state.q !== d.q) return;
+  // la carovana del vincitore è già partita, o l'anno è finito (tutti insieme: quello dopo): non c'è più nulla da dividere.
+  // Tutti insieme il vincitore, in attesa della risposta, può aver già spedito la sua metà: si divide quel che resta
+  const mezza = !!g.insieme && !!imp?.spedito && imp.spedito.qty <= metaDi(imp.c.qty);
+  if (!imp || (imp.spedito && !mezza) || (g.state.q !== d.q && !(g.insieme && g.state.q === d.q + 1))) return;
   if (!yes) {
     c.tell(d.da, { k: 'divisioneRifiutata', c: imp.c, da: d.a });
     return;
   }
   const qty = metaDi(imp.c.qty);
   imp.c = { ...imp.c, qty };
-  const mine: Impegno = { id: Math.max(0, ...st.impegni.map(x => x.id)) + 1, player: d.a, c: { ...imp.c }, price: imp.price, entro: imp.entro };
+  // la penale pagata per la metà che ora spedisce il parente torna al vincitore
+  const rimborso = rimborsaDivisione(g.state.players, st.prestigio, imp);
+  // tutti insieme le copie numerano ciascuna per conto suo (nextId è già scostato per ogni copia)
+  const mine: Impegno = { id: g.insieme ? st.nextId++ : Math.max(0, ...st.impegni.map(x => x.id)) + 1, player: d.a, c: { ...imp.c }, price: imp.price, entro: imp.entro };
   st.impegni.push(mine);
-  c.tell(d.da, { k: 'divisioneFatta', c: imp.c, con: d.a, qty, entro: imp.entro });
+  c.tell(d.da, { k: 'divisioneFatta', c: imp.c, con: d.a, qty, entro: imp.entro, ...(rimborso ? { rimborso } : {}) });
   c.tell(d.a, { k: 'divisioneFatta', c: mine.c, con: d.da, qty, entro: mine.entro });
   c.note(d.da, 'fairSplit', { qty, other: d.a, gave: 1 });
   c.note(d.a, 'fairSplit', { qty, other: d.da, gave: 0 });
@@ -535,15 +551,33 @@ export const deliveryPrestige = (k: Contratto) => PRESTIGIO_FIERA.consegna[k.spe
 
 /** Penale per la merce non spedita. */
 export const penaltyOf = (imp: Impegno, manca: number) => INT(manca * imp.price * PENALE);
+/**
+ * Tutti insieme: il vincitore aveva già spedito una parte, pagando la penale sul resto (`spedito.multa`); diviso il contratto
+ * (`imp.c.qty` è ormai la sua metà) gli torna la penale della merce che spedisce il parente, e con la sua metà intera il
+ * prestigio perduto e la voce dei mercanti. Ritorna gli scudi resi.
+ */
+export function rimborsaDivisione(ps: GameState['players'], prestigio: number[], imp: Impegno): number {
+  const s = imp.spedito, m = s?.multa;
+  if (!s || !m) return 0;
+  delete s.multa;
+  const resta = Math.max(0, imp.c.qty - s.qty), scudi = Math.max(0, m.penale - penaltyOf(imp, resta)), p = ps[imp.player];
+  p.scudi += scudi;
+  if (!resta) {
+    prestigio[imp.player] = Math.round(((prestigio[imp.player] ?? 0) - m.prestigio) * 10) / 10;
+    if (p.fiducia !== undefined) p.vociMercanti = (p.vociMercanti ?? 0) - VOCI_MERCANTI.mancato;
+  }
+  return scudi;
+}
 
 /** Merce promessa e non spedita: penale e prestigio perduto. */
-function shortfall(c: FairCtx, imp: Impegno, manca: number, delta: number): void {
+function shortfall(c: FairCtx, imp: Impegno, manca: number, delta: number): { penale: number; prestigio: number } {
   const me = imp.player, penale = penaltyOf(imp, manca);
   c.g.state.players[me].scudi -= penale;
   const prestigio = c.prestige(me, delta);
   c.tell(me, { k: 'fieraMancata', c: imp.c, manca, penale, prestigio });
   c.note(me, 'fairFail', { good: MERCI.indexOf(imp.c.good), manca, penale });
   voceMercanti(c.g, me, VOCI_MERCANTI.mancato);
+  return { penale, prestigio };
 }
 
 /**

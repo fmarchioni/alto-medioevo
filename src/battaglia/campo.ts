@@ -21,7 +21,7 @@ import { quantoResa, type CondizioniGuerra } from '../domain/resa';
 import type { Duello } from './duello';
 import { AI, NOMI, SU } from './regista';
 import { TABELLA, type Reparto as RepartoTabella } from './tabella';
-import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, SCHERMAGLIA, sgombro, type Gruppo, type Struttura, type Unita } from './sim';
+import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, SCHERMAGLIA, SOCCORSO, sgombro, type StatoAiuto, type Gruppo, type Struttura, type Unita } from './sim';
 
 import './battaglia.css';
 
@@ -293,6 +293,8 @@ function ridisegna(): void {
 // ---------------------------------------------------------------- disegno
 
 const ALTEZZA: Record<string, number> = { mura: 37, porta: 34, torre: 46 };
+/** px di mondo dell'arciere di vedetta sopra il piede della torre di guardia di AoE: alla balconata, sotto il tetto */
+const QUOTA_GUARDIA = 72;
 /** Chi sta sul cancello (lato 0) o sulle sue torrette, che occupano le tessere accanto (-1 quella dietro, 1 quella davanti). */
 function alCancello(u: Unita): { s: Struttura; lato: number } | undefined {
   if (u.posto === undefined) return undefined;
@@ -305,6 +307,8 @@ function alCancello(u: Unita): { s: Struttura; lato: number } | undefined {
 }
 /** quota in pixel di mondo di chi sta su una tessera di mura */
 const quota = (u: Unita) => {
+  // l'arciere di vedetta, in cima alla torre di guardia (finché non crolla con lei)
+  if (u.vedetta) return u.morto === undefined ? (AOE ? QUOTA_GUARDIA : 60) : 0;
   if (u.posto === undefined) return 0;
   const p = alCancello(u);
   // con le mura di AoE (?grafica=aoe) il camminamento è più alto, e la porta sta fra due torri
@@ -337,7 +341,7 @@ function omino(u: Unita): void {
   if (alfa <= 0) return;
   ctx.globalAlpha = alfa;
   const sx = u.fx - u.fy;
-  if (u.morto === undefined && u.posto === undefined) {
+  if (u.morto === undefined && u.posto === undefined && !u.vedetta) {
     ctx.fillStyle = 'rgba(20, 30, 10, .3)';
     ctx.beginPath();
     // il trabucco di AoE (?grafica=aoe) ha la base più larga della catapulta
@@ -551,9 +555,9 @@ function disegna(): void {
     }
   }
   for (const s of a.strutture) if (s.o.kind === 'porta' && !(AOE && edificioAoe(ctx, s, vicino, a.t, cose))) portale(s, presidiate.has(s), cose);
-  for (const u of a.unita) {
+  for (const u of [...a.unita, ...a.vedette]) {
     const porta = alCancello(u)?.s.o;
-    const t = porta ? depthOf(porta.gx, porta.gy, 1) + 2.2 : u.posto !== undefined ? depthOf(Math.floor(u.x), Math.floor(u.y), 1) + 0.6 : u.x + u.y;
+    const t = porta ? depthOf(porta.gx, porta.gy, 1) + 2.2 : u.posto !== undefined || u.vedetta ? depthOf(Math.floor(u.x), Math.floor(u.y), 1) + 0.6 : u.x + u.y;
     cose.push({ d: u.morto !== undefined ? t - 0.4 : t, f: () => omino(u) });
   }
   for (const u of [mess?.u, re?.u]) if (u) cose.push({ d: u.x + u.y, f: () => omino(u) });
@@ -631,6 +635,38 @@ function palazzo(): string {
 }
 
 /** I comandi di chi difende: la schermaglia (che costa all'ultima difesa) e il tutto per tutto. */
+
+/** L'aiuto dei borghi (Assalto.chiediAiuto), sotto il pulsante: chi verrebbe, o a che punto è il messaggero. */
+function statoAiuto(): string {
+  const s = a.setup.soccorso, k = a.aiuto;
+  if (!s) return '';
+  if (!k) return a.fine ? 'la battaglia è finita' : a.vita ? 'si combatte per la vita' : a.t ? `${n(s.soldati)} soldati e ${n(s.servi)} servi` : 'a battaglia cominciata';
+  return k.stato === 'corre' ? 'il messaggero galoppa...' : k.stato === 'preso' ? 'il messaggero è caduto'
+    : k.stato === 'passato' ? `arrivano fra ${Math.max(0, Math.ceil((k.arriva ?? 0) - a.t))} s` : 'sono arrivati';
+}
+type Soccorso = NonNullable<Setup['soccorso']>;
+/** Gli avvisi del messaggero ai borghi, per chi difende e per chi assale (nel duello li vedono tutti e due). */
+const AIUTO_DIF: Record<StatoAiuto, (s: Soccorso) => string> = {
+  corre: () => "Il messaggero esce al galoppo verso i borghi: se il nemico non lo prende, arriva l'aiuto!",
+  preso: () => 'Hanno preso il messaggero: ai borghi non arriverà nessuna notizia.',
+  passato: () => `Il messaggero è passato! I borghi arrivano fra ${SOCCORSO.ritardo} secondi.`,
+  arrivato: s => `Arrivano i borghi: ${n(s.soldati)} soldati e ${n(s.servi)} servi vanno addosso al nemico!`,
+};
+const AIUTO_ATT: Record<StatoAiuto, (s: Soccorso) => string> = {
+  corre: () => 'Un cavaliere esce dalla città al galoppo: va a chiamare aiuto. Fermatelo!',
+  preso: () => 'Il messaggero è caduto: dalla campagna non verrà nessuno.',
+  passato: () => 'Il messaggero è scappato: presto arriverà gente dai borghi.',
+  arrivato: () => 'Arriva gente dai borghi, alle vostre spalle!',
+};
+/** Com'è andato l'aiuto dei borghi, per il riepilogo. */
+function esitoAiuto(): string {
+  const k = a.aiuto, s = a.setup.soccorso;
+  if (!k || !s) return '';
+  if (k.stato === 'preso') return 'il messaggero è stato preso';
+  if (k.stato !== 'arrivato') return 'non è arrivato in tempo';
+  const p = a.soccorsoPerso();
+  return `caduti ${n(p.soldati)} soldati su ${n(s.soldati)} e ${n(p.servi)} servi su ${n(s.servi)}`;
+}
 /** su chi tirano gli arcieri di chi difende (Assalto.miraDif): i tasti 1-5 */
 const MIRE_DIF: { m: MiraDif; nome: string }[] = [
   { m: 'trabucchi', nome: 'Sui trabucchi' },
@@ -663,6 +699,8 @@ function comandiDifesa(): string {
     + (!k ? '' : `<button data-c="schermaglia" ${a.schermagliaPronta ? '' : 'disabled'}>S Schermaglia: ${SCHERMAGLIA.arcieri * a.per} arcieri e ${SCHERMAGLIA.fanti * a.per} uomini<small>${perche}</small></button>`
     + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`)
     + (a.unita.some(u => u.parte === 'dif' && u.squadrone) ? `<button data-c="cavalleria" class="${a.cavalleria.dif?.fase !== 'pronta' ? 'scelto' : ''}" ${a.squadrone('dif').length && a.cavalleria.dif?.fase === 'pronta' && !a.fine ? '' : 'disabled'}>C Carica cavalleria: ${a.squadrone('dif').length * a.per}<small>${cavallo('dif', false)}</small></button>` : '')
+    // l'aiuto dei borghi amici: un messaggero a cavallo, una volta sola
+    + (a.setup.soccorso ? `<button data-c="aiuto" class="${a.aiuto ? 'scelto' : ''}" ${a.aiutoPossibile ? '' : 'disabled'}>A Chiedi aiuto ai borghi<small>${statoAiuto()}</small></button>` : '')
     + `<button data-c="resa" ${a.resaPossibile ? '' : 'disabled'}>Resa<small>${a.resa ? 'il nemico ci pensa' : a.resaPossibile ? FAZ?.condizioni ? breveResa(FAZ.condizioni(a)) : 'si ferma tutto' :a.t ? 'rifiutata da poco' : 'a battaglia cominciata'}</small></button>`
     // gli arcieri: su chi tirano, nella seconda riga
     + `<div class="b-mire"><span class="b-gruppo">Arcieri:</span>` + mireDif().map((o, i) => `<button data-c="mira-dif-${o.m}" class="${a.miraDif === o.m ? 'scelto' : ''}">${i + 1} ${o.nome}</button>`).join('') + '</div>';
@@ -897,7 +935,7 @@ function mostraFine(): void {
   const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = (a.condizioni ? testoPatti() : DUELLO && DIFENDO && a.fine === 'resa' ? 'Le condizioni le detta il vincitore: le saprete coi dispacci.' : testo0) + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
   $('fine').hidden = false;
   if (!FAZ && VITTORIE[DIFENDO ? 'difesa' : 'attacco'].includes(a.fine!)) suoni.grida('t-vittoria');
-  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${a.condizioni?.qty ? r('Condizioni della resa', quantoResa(a.condizioni.in, a.condizioni.qty)) : ''}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
+  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${a.condizioni?.qty ? r('Condizioni della resa', quantoResa(a.condizioni.in, a.condizioni.qty)) : ''}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${a.aiuto ? r('Aiuto dei borghi', esitoAiuto()) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
 }
 
 // ---------------------------------------------------------------- comandi
@@ -949,6 +987,10 @@ function comando(c: string): void {
     if (inCorso && !DIFENDO) a.assaltoGenerale();
   }
   else if (c === 'schermaglia') a.schermaglia();
+  else if (c === 'aiuto' && DIFENDO && !a.chiediAiuto() && a.setup.soccorso && !a.aiuto && !a.t) {
+    avviso = "L'aiuto ai borghi si chiede a battaglia cominciata.";
+    scade = clock + 4;
+  }
   else if (c.startsWith('mira-dif-') && DIFENDO && !CAMPALE && !a.fine) a.miraDif = c.slice(9) as MiraDif;
   else if (c === 'cavalleria' && a.cavalleria[DIFENDO ? 'dif' : 'att']?.fase === 'pronta' && !(inCorso && a.caricaCavalleria(DIFENDO ? 'dif' : 'att'))) {
     avviso = inCorso ? 'Nessun nemico a portata della cavalleria: dietro le mura non si arriva.' : 'La cavalleria carica solo a battaglia cominciata.';
@@ -1395,7 +1437,9 @@ function passoVerso(u: Unita, [x, y]: [number, number], velocita: number, dt: nu
 /** A ogni fotogramma: il messaggero cammina per la sua strada (le porte gli si aprono davanti), il re, e l'esercito che se ne va. */
 function muoviMessaggero(dt: number): void {
   const m = mess, corre = !!m && (m.entra || !!m.poi);
-  cancelli(dt, corre ? [m!.u] : uscita?.avanti != null ? uscita.porte : []);
+  // anche il messaggero ai borghi (Assalto.chiediAiuto), finché corre
+  const aiuto = a.aiuto?.stato === 'corre' ? [a.unita[a.aiuto.messo]] : [];
+  cancelli(dt, corre ? [m!.u, ...aiuto] : uscita?.avanti != null ? uscita.porte : aiuto);
   if (m && corre) {
     const u = m.u, p = m.strada[0];
     u.va = false;
@@ -1502,6 +1546,7 @@ ascolta(window, 'keydown', ev => {
     if (DIFENDO) comando('schermaglia');
   }
   else if ((e.key === 'c' || e.key === 'C') && DIFENDO && !CAMPALE) comando('cavalleria');
+  else if ((e.key === 'a' || e.key === 'A') && DIFENDO && !CAMPALE && a.setup.soccorso) comando('aiuto');
   else if (DIFENDO && CAMPALE && (n === 1 || n === 2)) comando(n === 1 ? 'linea' : 'carica');
   else if (DIFENDO && n >= 1 && n <= MIRE_DIF.length) comando(`mira-dif-${mireDif()[n - 1].m}`);
   else if (!DIFENDO && !CAMPALE && n >= 1 && n <= REPARTI.length) comando(`reparto-${REPARTI[n - 1]}`);
@@ -1617,6 +1662,12 @@ function eventi(): void {
     if (e.tipo === 'incursione') {
       avviso = DIFENDO ? 'Le macchine tirano sulle case: i tuoi escono dalla porta a bruciarle!' : 'Tiri sulle case: i difensori escono dalla porta contro le tue macchine!';
       scade = clock + 5;
+      continue;
+    }
+    if (e.tipo === 'aiuto' && e.aiuto) {
+      avviso = (DIFENDO ? AIUTO_DIF : AIUTO_ATT)[e.aiuto](a.setup.soccorso ?? { soldati: 0, servi: 0 });
+      scade = clock + 7;
+      if (e.aiuto === 'arrivato' || e.aiuto === 'corre') suoni.corno();
       continue;
     }
     if (e.tipo === 'schermaglia') {

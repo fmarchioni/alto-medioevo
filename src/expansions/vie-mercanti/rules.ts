@@ -872,7 +872,8 @@ export const rules: ExpansionRules = {
   // fine dell'anno di tutti: si chiude la fiera e si bandisce la prossima
   onYearClose(g) {
     const st = ms(g);
-    expireSplits(st, g.state.q);
+    // tutti insieme il parente risponde l'anno dopo
+    expireSplits(st, g.state.q - (g.insieme ? 1 : 0));
     resolveFair(fairCtx(g), () => st.nextId++);
     if (isFairYear(g.state.q + 1)) st.fiera = makeFair(roll(st), g.state.q + 1, () => st.nextId++, g.state.players.length);
   },

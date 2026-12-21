@@ -20,6 +20,7 @@ import { PERSONAGGI } from '../domain/personaggi';
 import { FELLONI } from '../domain/felloni';
 import { SEMINA } from '../domain/semina';
 import { RENDITA } from '../domain/economy';
+import { GRANO } from '../domain/gabelle';
 import { ABILITA, EVENTS, REGOLABILI as EVENTI } from '../domain/events';
 import { REGOLABILI as FATTI } from '../domain/fatti';
 import { CAMPO, CAMPO_FAZIONE, FACTION_STRENGTH, PACT_YEARS, REGOLABILI as FAZ } from '../domain/fazioni';
@@ -102,6 +103,9 @@ const pick = <T extends Record<string, number>>(_acc: T, ...k: (keyof T)[]) => k
 apriSezione('economia', 'Economia');
 tabella(gruppo('rendita', 'Rendita maggiorata', "Per un avvio più svelto: moltiplica tutte le voci della rendita annua (bevere, macina, mercati, opifici) e il grano venduto. 1 = come nel listato originale. Non vale con le regole del listato (ORIGINAL_OPTIONS)."), 'RENDITA', RENDITA, {
   moltiplicatore: '1 = la rendita del listato; 1.1 = +10%',
+});
+tabella(gruppo('grano', 'Granai e mercato del grano', 'Tarati perché in una partita al Regno capitino in media due anni di magra, in cui non c\'è grano per il popolo e per i borghi affamati insieme. Non vale con le regole del listato (ORIGINAL_OPTIONS).'), 'GRANO', GRANO, {
+  perAcro: 'capienza dei granai, misure per acro (50 fino al 2026-12-21)', 'offerta.inizio': 'quota del raccolto in vendita nel 900 (1 = tutto)', 'offerta.fine': 'quota del raccolto in vendita dopo gli anni qui sotto', 'offerta.anni': 'anni in cui la quota passa dall\'inizio alla fine',
 });
 tabella(gruppo('semina', 'La semina', 'Quanta semente va nei campi, quanto rende ogni misura nelle tre annate, quanto si stanca la terra e quante volte Frate Anselmo indovina.'), 'SEMINA', SEMINA, {
   base: 'misure di semente fisse, qualunque siano gli acri', perAcro: 'misure di semente in più per acro', alPiu: 'al più tante misure di semente per acro (conta solo nei feudi piccolissimi)', presagio: 'quante volte il presagio è giusto (0.6 = 60%)',

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Economia: trascrizione letterale delle righe 120-690 e 860-1180 del listato.
  * Ogni funzione indica le righe BASIC di riferimento.
  */
@@ -23,12 +23,14 @@ export const INT = Math.floor;
  * comprare e rivendere subito sarebbe un guadagno sicuro). Non tocca il tributo dei vassalli e le battaglie. Così
  * l'economia corre più svelta senza che una voce diventi più conveniente delle altre.
  * 1 = la rendita del listato; 1.1 = +10% (dal 2026-12-08 al 2026-12-15: in Spade e Castelli l'economia ristagnava per dieci anni intorno
- * ai 2000 scudi l'anno); di nuovo 1 dal 2026-12-15, perché la semina e i personaggi fanno già correre l'economia. Si cambia qui, e vale da subito, anche per le partite salvate.
+ * ai 2000 scudi l'anno); di nuovo 1 dal 2026-12-15, perché la semina e i personaggi fanno già correre l'economia; 1.3 dal 2026-12-21, per
+ * compensare i granai piccoli e il grano in vendita ridotto (GRANO in gabelle.ts): così la ricchezza dei bot al venticinquesimo anno torna
+ * quella di prima (tools/taratura/carestia.run.ts, docs/equilibrio.md). Si cambia qui, e vale da subito, anche per le partite salvate.
  * Si cambia anche dal pulsante Settings della pagina iniziale (src/impostazioni): per una partita, o su disco in
  * src/impostazioni/impostazioni.json, che vale sopra questo numero.
  * Per controllare l'equilibrio con le partite fra bot: $env:TARATURA_RENDITA=1.2; npm run taratura
  */
-export const RENDITA = { moltiplicatore: 1 };
+export const RENDITA = { moltiplicatore: 1.3 };
 
 /**
  * Righe 120 e 180: raccolto, prezzo, domanda e usura di inizio turno. Consuma 2 RND.

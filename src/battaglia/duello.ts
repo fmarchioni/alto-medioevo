@@ -158,6 +158,7 @@ export class Duello {
     if (c === 'cavalleria') return this.inCorso && a.cavalleria[p]?.fase === 'pronta' && a.caricaCavalleria(p);
     if (p === 'dif') {
       if (c === 'schermaglia') return a.schermaglia();
+      if (c === 'aiuto') return a.chiediAiuto();
       if (c === 'vita') a.combatti();
       else if (c === 'resa') return this.inCorso && a.chiediResa();
       else if (c.startsWith('mira-dif-')) a.miraDif = c.slice(9) as MiraDif;

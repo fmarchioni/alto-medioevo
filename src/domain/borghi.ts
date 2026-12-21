@@ -21,7 +21,7 @@ import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
 import { INT, natiMediPerMisura } from './economy';
 import { winChance } from './fazioni';
 import { Mulberry32 } from './rng';
-import type { ActionResult, AnnataKind, Player, Scalars } from './types';
+import type { ActionResult, AnnataKind, CadutiSoccorso, Player, Scalars } from './types';
 
 export const BORGHI = {
   /** abitanti di ciascun borgo nel 900: piccole cittadine, che contano molto per un feudo piccolo e poco per uno grande */
@@ -107,6 +107,15 @@ export const BORGHI = {
    * consuma, in misure (mandare i figli in guerra pesa al borgo). Non tolgono servi alla città.
    */
   reclute: { riconoscente: 0.03, devoto: 0.06, ingaggio: 3, grazie: 2 },
+  /**
+   * l'aiuto dei borghi amici a chi difende la città (le battaglie animate, "Chiedi aiuto ai borghi"): mandano le reclute che
+   * accetterebbero quest'anno (recluteBorghi) e `servi` servi armati per ognuna. Chi cade lo perdono gli abitanti del borgo.
+   */
+  soccorso: {
+    servi: 3,
+    /** la probabilità che il computer che difende chieda aiuto ai borghi, battaglia per battaglia, per livello (src/ui/battaglie.ts) */
+    computer: { facile: 0.3, medio: 0.6, difficile: 1 },
+  },
   /** peso che ogni covo aggiunge alle decime dell'abate: i complici sono i suoi briganti */
   decime: 2,
   /**
@@ -593,6 +602,39 @@ export function arruolaDaiBorghi(p: Player, q: number, n: number): { nome: strin
     manca -= k;
   }
   return out;
+}
+
+// ---------------------------------------------------------------- l'aiuto dei borghi in battaglia
+
+/**
+ * Chi mandano i borghi amici in aiuto a chi difende la città, se il messaggero passa: le reclute di quest'anno (recluteBorghi)
+ * come soldati, e BORGHI.soccorso.servi servi armati per ognuna; `da`: quanti uomini in tutto da ciascun borgo.
+ * Le reclute (e la gratitudine che costano) le consuma perdeSoccorso, se il soccorso arriva.
+ */
+export function soccorsoBorghi(p: Player, q: number): { soldati: number; servi: number; da: { borgo: number; n: number }[] } {
+  const rr = recluteBorghi(p, q), k = BORGHI.soccorso.servi;
+  const soldati = rr.reduce((a, r) => a + r.resta, 0);
+  return { soldati, servi: soldati * k, da: rr.map(r => ({ borgo: r.i, n: r.resta * (1 + k) })) };
+}
+
+/**
+ * Dopo la battaglia, se il soccorso dei borghi è arrivato: i soldati mandati erano le reclute dell'anno (le consuma, con la
+ * gratitudine, come arruolaDaiBorghi); i caduti li perdono gli abitanti di ciascun borgo, secondo quanti uomini aveva mandato.
+ * Ritorna quanti abitanti ha perso ciascun borgo.
+ */
+export function perdeSoccorso(p: Player, q: number, s: CadutiSoccorso): { borgo: number; n: number }[] {
+  if (s.reclute > 0) arruolaDaiBorghi(p, q, s.reclute);
+  const tot = s.da.reduce((a, d) => a + d.n, 0), caduti = Math.min(Math.max(0, Math.round(s.caduti)), tot);
+  let resto = caduti;
+  return s.da.flatMap((d, j) => {
+    const b = p.borghi?.[d.borgo];
+    const k = j === s.da.length - 1 ? resto : Math.min(resto, Math.round((caduti * d.n) / Math.max(1, tot)));
+    resto -= k;
+    if (!b || k <= 0) return [];
+    const ora = abitantiDi(b, d.borgo, q), inizio = BORGHI.abitanti[d.borgo % BORGHI.abitanti.length];
+    b.anime = Math.max(Math.round(inizio * BORGHI.anime.min), ora - k);
+    return [{ borgo: d.borgo, n: ora - b.anime }];
+  });
 }
 
 // ---------------------------------------------------------------- la crescita e il vassallaggio

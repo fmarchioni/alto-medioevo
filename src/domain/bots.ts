@@ -349,7 +349,9 @@ function trade(c: Ctx, level: BotLevel): void {
   if (c.svista === 'fame') feed = Math.min(feed, sc.domanda * between(rnd, 0.7, 0.9));
   // le ere: con le botteghe pronte per l'opera si mette da parte il grano che chiede (comprandolo, se serve)
   const opera = prossimaOpera(p, g.cerchieOpera());
+  let perOpera = 0;
   if (opera && level !== 'facile' && botteghe(p) >= opera.requisito && (g.cerchieOpera() ?? 0) >= opera.mura) {
+    perOpera = opera.grano;
     const manca = opera.grano - (p.grano - feed);
     if (manca > 0) buy(manca);
     feed = Math.max(Math.min(feed, sc.domanda), Math.min(feed, p.grano - opera.grano));
@@ -359,8 +361,9 @@ function trade(c: Ctx, level: BotLevel): void {
   feed = Math.max(0, Math.min(p.grano, Math.round(feed)));
   g.rules?.botBeforeFeed?.(ext, feed);
   feed = Math.min(feed, p.grano);
-  // granai limitati: quel che non entra nei granai marcirebbe a fine anno, meglio venderlo
-  if (g.state.options.granai && level !== 'facile') sell(p.grano - feed - granaryCapacity(p));
+  // granai limitati: quel che non entra nei granai marcirebbe a fine anno, meglio venderlo. Non il grano dell'opera: si spende
+  // quest'anno, nei dispendimenti (dal 2026-12-21, con i granai piccoli l'ultima opera non entrava più e si rivendeva)
+  if (g.state.options.granai && level !== 'facile') sell(p.grano - feed - Math.max(granaryCapacity(p), perOpera));
   botFavore(c, level);
   if (g.feed(feed).ok) {
     const f = sc.natiMorti;
