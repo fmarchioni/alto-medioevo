@@ -7,7 +7,7 @@ import { rankOf } from '../domain/rank';
 import type { Game } from '../domain/turn';
 import { honorific } from './advisor';
 import { consigliButtons, consiglioLine, SENSALE_SPEAKERS } from './sensale';
-import { speechBox, type Speaker } from './speaker';
+import { portraitOf, speechBox, type Speaker } from './speaker';
 
 const n = (v: number) => Math.round(v).toLocaleString('it-IT');
 
@@ -25,10 +25,17 @@ export const SERVIZI: Record<GradoConsigliere, string> = {
   3: `la lettera, tre mosse a fine anno, il consiglio sulle gabelle (sente anche gli umori di piazza di quest'anno, al più 5 punti di errore; ma che cosa è successo durante l'anno lo sapete voi), e durante l\'anno vi dice prima che cosa farebbe, nella delibera e nei dispendimenti`,
 };
 
+/** Che cosa dà ciascun consigliere, in una riga (il resto nel suggerimento al passaggio del mouse). */
+export const SERVIZI_BREVI: Record<GradoConsigliere, string> = {
+  1: 'una lettera a fine anno e una mossa consigliata',
+  2: 'la lettera, due mosse e il giudizio sulle gabelle',
+  3: 'la lettera, tre mosse, le gabelle; e vi consiglia prima di decidere',
+};
+
 /** Il consigliere alle rendite: la scelta, o il suo giudizio sulle gabelle. */
 export function renderConsigliereRendite(g: Game, say?: string): string {
   const p = g.player, h = honorific(p), grado = consigliereDi(g), rango = rankOf(p);
-  const tabella = `<table class="ext-table sensali"><thead><tr><th>Consigliere</th><th>Che cosa fa</th><th>Compenso l'anno</th><th></th></tr></thead><tbody>${GRADI.map(x => `<tr class="${x === grado ? 'cur' : ''}"><td>${CONSIGLIERI[x].nome}<br><small>${CONSIGLIERI[x].ruolo}</small></td><td>${SERVIZI[x]}</td><td>${n(costoConsigliere(rango, x, p))} scudi</td><td>${x === grado ? '<i>al vostro servizio</i>' : `<button data-act="consigliere" data-grado="${x}">${grado ? 'Prendete lui' : 'Assumete'}</button>`}</td></tr>`).join('')}</tbody></table>
+  const tabella = `<table class="ext-table sensali"><thead><tr><th></th><th>Consigliere</th><th>Che cosa fa</th><th>Compenso l'anno</th><th></th></tr></thead><tbody>${GRADI.map(x => `<tr class="${x === grado ? 'cur' : ''}"><td class="cons-ico">${portraitOf(CONSIGLIERE_SPEAKERS[x])}</td><td>${CONSIGLIERI[x].nome}<br><small>${CONSIGLIERI[x].ruolo}</small></td><td title="${SERVIZI[x].replace(/"/g, '&quot;')}">${SERVIZI_BREVI[x]}</td><td>${n(costoConsigliere(rango, x, p))} scudi</td><td>${x === grado ? '<i>al vostro servizio</i>' : `<button data-act="consigliere" data-grado="${x}">${grado ? 'Prendete lui' : 'Assumete'}</button>`}</td></tr>`).join('')}</tbody></table>
     <p class="hint">Il compenso si paga a fine anno e raddoppia a ogni rango. Il consigliere resta finché non lo congedate.</p>`;
   // finché non è assunto, il consigliere non parla: ne parla Ser Bonifacio, e qui c'è solo la tabella per sceglierlo
   if (!grado) {

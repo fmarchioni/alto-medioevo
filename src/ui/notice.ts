@@ -30,6 +30,10 @@ export interface AvvisoFine {
   avviso: string;
   /** i pulsanti, se non sono quelli dei dispendimenti; `prudente`: quello in evidenza è tornare indietro */
   pulsanti?: { torna: string; chiudi: string; prudente?: boolean };
+  /** il titolo del cartiglio, se non è «Prima di chiudere l'anno» */
+  titolo?: string;
+  /** che cosa fa il primo pulsante, se non solo tornare indietro */
+  torna?: () => void;
   run: () => void;
 }
 
@@ -83,7 +87,7 @@ export function renderConfirm(c: DebtConfirm | AvvisoFine): string {
   if ('avviso' in c) {
     const b = c.pulsanti ?? { torna: 'Torna ai dispendimenti', chiudi: 'Fine anno comunque' }, primo = ' class="primary"';
     return scroll(
-      'Prima di chiudere l\'anno',
+      c.titolo ?? 'Prima di chiudere l\'anno',
       c.avviso,
       `<button data-act="confirmNo"${b.prudente ? primo : ''}>${b.torna}</button><button data-act="confirmYes"${b.prudente ? '' : primo}>${b.chiudi}</button>`,
       'notice-notaio',

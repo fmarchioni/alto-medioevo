@@ -17,6 +17,8 @@ export interface ExtCard {
   disabled?: boolean;
   /** nei dispendimenti: la carta sta nel menu Guerra, che segue il cantiere; 'signori': nella pagina "Fra signori" (Delibera e dispendimenti) */
   menu?: 'guerra' | 'signori';
+  /** la scelta dell'anno è fatta: una spunta verde sulla carta */
+  fatta?: boolean;
 }
 
 /** Stato dell'interfaccia dell'espansione durante un turno. */

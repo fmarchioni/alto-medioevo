@@ -4,7 +4,7 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { allineaPrezzi, assaltaCovo, BORGHI, chiedonoUomini, crescitaBorghi, disoccupati, mandaUomini, tornanoUomini, vassallaggioBorghi, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, compraDalBorgo, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
+import { allineaPrezzi, assaltaCovo, BORGHI, chiamaUomini, chiedonoUomini, offronoUomini, partonoUomini, serviMancanti, crescitaBorghi, disoccupati, mandaUomini, tornanoUomini, vassallaggioBorghi, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, compraDalBorgo, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, granoMaggiorato, INT, type RateKind, RENDITA, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -2129,6 +2129,8 @@ export class Game {
     // è passato un anno: gli uomini mandati ai borghi tornano in città
     const p = this.player, tornati = tornanoUomini(p, this.state.q);
     if (tornati.length) this.state.scalars.uominiTornati = tornati;
+    // e quelli dei borghi chiamati l'anno scorso tornano a casa, dopo il raccolto
+    for (const u of partonoUomini(p, this.state.q)) if (u.n) this.log(`${u.n} uomini tornano a ${p.borghi?.[u.borgo]?.nome ?? 'casa'}`);
     for (const u of tornati) this.record({ t: 'uomini', nome: p.borghi?.[u.borgo]?.nome ?? '', n: u.n, ...(u.morti ? { morti: u.morti } : {}) });
     this.enterInvestments();
   }
@@ -2190,6 +2192,24 @@ export class Game {
     if (!c) return null;
     const no = (this.rules?.arruolati?.(this) ?? 0) > 0 ? 'avete già arruolato soldati: chi voleva partire è al fortino' : disoccupati(this.player) <= 0 ? 'non avete servi senza lavoro' : undefined;
     return { ...c, max: no ? 0 : Math.min(c.resta, disoccupati(this.player)), ...(no && c.resta ? { no } : {}) };
+  }
+
+  /** Gli uomini che il borgo i manda in città per un anno, se mancano braccia (null: non ne manda, o non servono). */
+  uominiDalBorgo(i: number): { max: number; resta: number; paga: number } | null {
+    const r = this.state.scalars.borghi?.[i];
+    if (!r || serviMancanti(this.player) === null) return null;
+    return offronoUomini(this.player, i, r, this.state.q);
+  }
+
+  /** Chiama `n` uomini dal borgo i per un anno, quando mancano braccia (nei dispendimenti). */
+  chiamaUomini(i: number, n: number): ActionResult & { scudi?: number } {
+    this.expect('investimenti');
+    const r = this.state.scalars.borghi?.[i];
+    if (!r || !this.uominiDalBorgo(i)) return { ok: false, reason: 'il borgo non vi manda uomini' };
+    const e = chiamaUomini(this.player, i, r, n, this.state.q);
+    if (!e.ok) return e;
+    this.log(`chiama ${n} uomini da ${this.player.borghi![i].nome}: ${e.scudi} scudi`);
+    return e;
   }
 
   /** Manda `n` servi senza lavoro al borgo i per un anno (nei dispendimenti, prima di arruolare soldati). */

@@ -71,7 +71,7 @@ import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderEx
 import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
-import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
+import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloneOzioso, missioneDaLeggere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
 import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { seminaQuestion, seminaReaction } from './semina';
@@ -434,10 +434,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     let page: string;
     if (moderna && g) {
       // la città resta sempre in vista: le pagine a sé (insegnamento, cronache) diventano finestre, la veduta di fine anno va nella colonna
+      // a fine anno il signore "di turno" può essere del computer (il primo della lista): in testa va chi gioca
+      const chiGioca = rete ? g.player : g.state.players.find(x => !x.bot && x.caduto === undefined) ?? g.player;
       const over: ModernOver | undefined = ui.tutorial ? { window: renderTutorial(ui.tutorial.page, ui.tutorial.inGame) }
         : ui.realmReview ? { column: renderRealmReviewColumn(ui.realmReview), player: ui.realmReview.player }
-        : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null, rete ? 'stanza' : ui.salvata ? 'browser' : null) }
-        : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? {}
+        : ui.chronicleYear !== null ? { window: renderChronicle(g.state, ui.chronicleYear, exp?.view ?? null, rete ? 'stanza' : ui.salvata ? 'browser' : null), ...(chiGioca !== g.player ? { player: chiGioca } : {}) }
+        : (ui.interlude || ui.scenes) && g.state.phase.kind !== 'fine' ? (chiGioca !== g.player ? { player: chiGioca } : {})
         : rete && g.finito && g.state.phase.kind !== 'fine' ? { column: rete.attesa() }
         : undefined;
       page = paginaModerna(g, over);
@@ -500,8 +502,10 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     // un fellone preso da un altro signore, o dal re: la vignetta arriva a tutti, all'inizio del loro turno (in qualunque fase si apra)
     if (onTurn && !ui.notice && !ui.confirm && !ui.tutorial && ui.benvenuto === null) {
       if (ui.arresti?.key !== turnKey(g)) ui.arresti = { key: turnKey(g), coda: arrestiNuovi(g) };
-      const a = ui.arresti.coda.shift();
-      if (a) ui.notice = arrestoNotice(g, a);
+      // prima il dispaccio del colpo compiuto, poi la vignetta dell'arresto (il Bargello lo aveva cercato prima del colpo):
+      // la vignetta aspetta che le notizie del turno siano state viste
+      const a = ui.arresti.coda[0];
+      if (a && (ui.ext.seen || !missioneDaLeggere(g, a.fact.id))) ui.notice = arrestoNotice(g, ui.arresti.coda.shift()!);
     }
     // dispendimenti: l'ultima occasione per qualcosa che l'espansione ricorda (es. la merce da spedire)
     if (onTurn && g.state.phase.kind === 'investimenti' && ui.reminderKey !== turnKey(g)) {
@@ -583,7 +587,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       // lo stemma d'apertura ha il jingle della città; le buone notizie la festa di tutti
       const stemma = ui.benvenuto !== null && !ui.benvenutoRivista;
       const s = staccoDi(g, stemma ? 'festa' : ui.notice?.musica ?? (g.state.phase.kind === 'investimenti' && ui.cantiere.opera ? 'gloria' : null), ui.ext.seen || inColonna || inDialogo(g) ? null : exp?.view.musicaDispacci?.(g) ?? null);
-      if (s) suonaStacco(s.tipo, s.key, stemma ? FEUDI[g.player.feudo] : undefined);
+      // due avvisi con la stessa traccia nella stessa fase (es. due felloni presi) suonano tutti e due
+      if (s) suonaStacco(s.tipo, !stemma && ui.notice?.musica ? `${s.key}-${ui.notice.title}` : s.key, stemma ? FEUDI[g.player.feudo] : undefined);
       else lasciaStacco();
     } else if (!ui.tutorial && ui.chronicleYear === null) lasciaStacco();
     // (cronaca e guida aperte sopra il momento: la traccia continua)
@@ -832,9 +837,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         else render();
         return;
       }
-      case 'confirmNo':
+      case 'confirmNo': {
+        const c = ui.confirm;
         ui.confirm = null;
+        if (c && 'torna' in c && c.torna) return c.torna();
         return render();
+      }
       case 'udienza':
         return apriTrattato();
       case 'noticeClose':
@@ -1408,6 +1416,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.message = '';
         return render();
       }
+      case 'chiamaUomini': {
+        const i = Number(btn.dataset.i), k = num(`chiama-${i}`), r = g!.chiamaUomini(i, k), h = g!.player.gender === 1 ? 'Messere' : 'Madonna';
+        ui.cantiere.advisor = r.ok ? `${k === 1 ? 'Un uomo arriva' : `${k.toLocaleString('it-IT')} uomini arrivano`} da ${g!.player.borghi?.[i]?.nome ?? ''}, ${h}: ${(r.scudi ?? 0).toLocaleString('it-IT')} scudi, e lavoreranno per voi fino al raccolto dell'anno prossimo.` : `Non si può, ${h}: ${r.reason}.`;
+        ui.message = '';
+        return render();
+      }
       case 'operaChiudi':
         ui.cantiere.opera = undefined;
         return render();
@@ -1434,6 +1448,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           const grado = consigliereDi(g!), detto = grado ? findExpansion(g!.state.expansion)?.view.fineAnno?.(g!) ?? null : null;
           if (grado && detto) {
             ui.confirm = { avviso: speechBox(CONSIGLIERE_SPEAKERS[grado], `${honorific(g!.player)}, ${detto}`), run: () => handle({ act: 'next' }, num, true) };
+            return render();
+          }
+          // il fellone in tana senza ordini chiede se serve: «Sì» apre la pagina dei felloni, «No» chiude l'anno
+          const ozioso = felloneOzioso(g!);
+          if (ozioso) {
+            ui.confirm = { titolo: 'Qualcuno bussa piano', avviso: ozioso, pulsanti: { torna: 'Sì', chiudi: 'No, fine anno', prudente: true }, torna: () => handle({ act: 'felloniApri' }, num, false), run: () => handle({ act: 'next' }, num, true) };
             return render();
           }
         }

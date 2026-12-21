@@ -183,7 +183,9 @@ const TITOLI_FATTO: Partial<Record<FattoOutcome['id'], (l: string) => string>> =
 function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | null): { articoli: Articolo[]; vita: { py: PlayerYear; lines: string[] }[] } {
   const articoli: Articolo[] = [];
   let ord = 0;
-  const vita = pys.map(py => {
+  // a pari importanza vengono prima i fatti di chi gioca, poi quelli del computer: chi sceglie il secondo signore non
+  // deve trovarsi in cima alla cronaca il primo, che è del computer
+  const vita = [...pys].sort((x, y) => Number(!!x.p.bot) - Number(!!y.p.bot)).map(py => {
     const { p } = py, feudo = FEUDI[p.feudo];
     const add = (prio: number, title: string, text: string, tono: Tono, o: { art?: string; group?: string; ev?: Articolo['ev']; titolo?: Articolo['titolo']; regno?: true } = {}) => {
       if (!text) return;

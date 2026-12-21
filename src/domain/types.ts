@@ -112,6 +112,8 @@ export interface Player {
   borghi?: Borgo[];
   /** servi al lavoro per un anno nei borghi vicini (solo con `borghi`) */
   uominiFuori?: import('./borghi').UominiFuori[];
+  /** uomini dei borghi al lavoro in città per un anno, chiamati quando mancavano braccia (solo con `borghi`) */
+  uominiDentro?: import('./borghi').UominiFuori[];
   /** la parte di `vassalli` che viene dai borghi (solo con `borghi`) */
   vassalliBorghi?: number;
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */

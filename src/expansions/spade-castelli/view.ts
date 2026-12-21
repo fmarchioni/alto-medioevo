@@ -14,7 +14,8 @@ import { BORGHI, recluteBorghi, uominiPartiti } from '../../domain/borghi';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, GameState, Player } from '../../domain/types';
 import { helmet, person, shield, spear } from '../../ui/comics';
-import { MAP_POS, MAP_SIZE, mapBackground, markerPos } from '../../ui/map';
+import { MAP_POS, MAP_SIZE, mapBackground, markerPos, playerColor, renderRealmMap } from '../../ui/map';
+import { voltiSignori } from '../../ui/volti';
 import { dispatchScrolls, type ScrollItem } from '../../ui/scrolls';
 import { dispaccioCasata } from '../../ui/prestiti';
 import { piuForte } from '../../ui/stacchi';
@@ -41,7 +42,7 @@ import {
 import { mercsOf, TRADITORE_MURA } from './carte';
 import { cardChronicle, cardsAside } from './carte-view';
 import { condottaDispatchItem, condottePanel, partenzaNotice, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
-import { condotteMancate, condotteVisibili, nextCondotte } from './condotte';
+import { condotteMancate, condotteVisibili, ingaggiOf, nextCondotte } from './condotte';
 import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
 import { answerProtection, askProtection, cancelProtection, playProtectionCard, revenge } from './rules';
 import { protezioneDi, quotaSuggerita, PROTEZIONE_SOLDATI } from './protezione';
@@ -187,6 +188,75 @@ function miniMap(g: Game, opts: { highlight?: number[] } = {}): string {
   return `<svg viewBox="0 0 ${MAP_SIZE.w} ${MAP_SIZE.h}" class="mini-map" role="img" aria-label="carta dei confini">
     ${mapBackground()}
     ${lines}${dots}${band}</svg>`;
+}
+
+/** Un soldato con lancia e scudo, a metà della freccia di una marcia: `k` il colore di chi lo manda. */
+const soldatoInMarcia = (x: number, y: number, k: string, quanti: string) => `<g class="cg-soldato" transform="translate(${x} ${y})">
+  <path d="M10 -30 L14 16" stroke="#5a3d26" stroke-width="3" stroke-linecap="round"/><path d="M8 -36 l2 -8 3 8z" fill="#9aa0a6" stroke="#4a4640"/>
+  <path d="M-8 -4 h16 l3 18 h-22z" fill="${k}" stroke="#2b2118" stroke-width="2"/>
+  <path d="M-6 14 l-3 14 M6 14 l3 14" stroke="#2b2118" stroke-width="4" stroke-linecap="round"/>
+  <circle cy="-12" r="8" fill="#e8b88a" stroke="#2b2118" stroke-width="2"/><path d="M-9 -14 q9 -12 18 0z" fill="#8a8f96" stroke="#2b2118" stroke-width="1.5"/>
+  <path d="M-20 -6 q-5 12 0 22 q8 -2 10 -11 q-2 -9 -10 -11z" fill="#8b2a1e" stroke="#2b2118" stroke-width="2"/>
+  <rect x="-30" y="32" width="60" height="22" rx="4" fill="#f6ead0" stroke="#5a3d26" stroke-width="1.5"/><text y="48" text-anchor="middle" font-size="16" fill="#2b2118">${quanti}</text></g>`;
+
+/** La freccia di una marcia, dalla città di chi parte a quella assalita (si ferma prima del punto). */
+function frecciaMarcia(da: number, a: number, k: string, quanti: string): string {
+  const [x1, y1] = MAP_POS[da], [x2, y2] = MAP_POS[a], d = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / d, uy = (y2 - y1) / d;
+  const ex = x2 - ux * 16, ey = y2 - uy * 16, px = -uy * 12, py = ux * 12;
+  return `<g class="cg-marcia"><path d="M${x1} ${y1} L${ex - ux * 20} ${ey - uy * 20}" stroke="${k}" stroke-width="7" stroke-linecap="round" opacity=".85"/>
+    <path d="M${ex} ${ey} L${ex - ux * 26 + px} ${ey - uy * 26 + py} L${ex - ux * 26 - px} ${ey - uy * 26 - py}z" fill="${k}" stroke="#2b2118" stroke-width="2"/>
+    ${soldatoInMarcia((x1 + x2) / 2, (y1 + y2) / 2, k, quanti)}</g>`;
+}
+
+/**
+ * La carta del menu Guerra, come quella del regno a fine anno: i medaglioni coi volti dei signori e gli anelli dei patti (alleanze
+ * e paci), i confini del signore di turno tratteggiati, e per ogni suo esercito in marcia la freccia, col soldato a metà strada.
+ */
+function cartaGuerra(g: Game, st: SpadeState): string {
+  const ps = g.state.players, me = g.state.current, vivi = ps.map((_, i) => i).filter(i => ps[i].caduto === undefined);
+  const confini = neighbors(g, me).map(i => {
+    const [x1, y1] = MAP_POS[ps[me].feudo], [x2, y2] = MAP_POS[ps[i].feudo];
+    return `<path d="M${x1} ${y1} L${x2} ${y2}" stroke="#8b2a1e" stroke-width="4" stroke-dasharray="12 9" opacity=".7"/>`;
+  }).join('');
+  const marce = campaignsBy(st, me).map(c => frecciaMarcia(ps[me].feudo, ps[c.target].feudo, playerColor(me), `${n(c.n)} soldati`)).join('');
+  const assedi = siegesBy(st, me).map(x => { const [x2, y2] = MAP_POS[ps[x.target].feudo]; return swords(x2 + 26, y2 - 26); }).join('');
+  const band = st.brigands !== null ? brigandToken(MAP_POS[ps[st.brigands].feudo][0] + 30, MAP_POS[ps[st.brigands].feudo][1] - 30, 24) : '';
+  return `<div class="ext-map carta-guerra">${renderRealmMap(vivi.map(i => ps[i]), anelliPatti(st, g.state) + assedi + marce + band, vivi, confini, voltiSignori(g.state, vivi))}</div>`;
+}
+
+/** Il patto col signore `i`, a parole, per la tabella della guerra e dei trattati ('' se non c'è). */
+function pattoCon(g: Game, st: SpadeState, i: number): string {
+  const me = g.state.current, t = treatyOf(g, me, i);
+  if (allyOf(st, me) === i) return '<br><small class="patto patto-alleato">vostro alleato</small>';
+  if (t) return `<br><small class="patto patto-pace">in pace fino al ${900 + t.fino}</small>`;
+  return allyOf(st, i) !== null && allyOf(st, i) !== me ? `<br><small>alleato di ${esc(g.state.players[allyOf(st, i)!].name)}</small>` : '';
+}
+
+/** Le colonne della situazione di un signore, come le vede chi muove guerra: distanza, difesa (con la spia, i soldati), ricchezze. */
+function situazioneDi(g: Game, st: SpadeState, i: number): string {
+  const me = g.state.current, d = g.state.players[i], anni = travelYears(g, me, i), cat = catapultsOf(st, me);
+  const known = knownSoldiers(g, me, i);
+  const breach = st.mura[i] && cat ? `<br><small>con ${Math.min(cat, st.mura[i] * CATAPULTS_PER_RING)} trabucchi: ${known === null ? 'almeno ' : ''}${n(defenseOf(d, known ?? 0, st.mura[i], cat))}</small>` : '';
+  const defense = known === null
+    ? `almeno ${n(defenseOf(d, 0, st.mura[i]))}<br><small>soldati: ?, ${st.mura[i]} mura</small>${breach}`
+    : `${n(defenseOf(d, known, st.mura[i]))}<br><small>${n(known)} soldati, ${st.mura[i]} mura</small>${breach}`;
+  return `<th scope="row" data-label="Feudo">${feudoCell(d, pattoCon(g, st, i))}</th>
+      <td data-label="Distanza">${anni === 1 ? 'confinante' : 'lontano'}<br><small>ritorno: ${anni === 1 ? '1 anno' : '2 anni'}</small></td>
+      <td data-label="Difesa">${defense}</td>
+      <td data-label="Ricchezze">${n(Math.max(0, d.scudi))} scudi<br><small>${n(d.grano)} grano, ${n(d.servi)} servi</small></td>`;
+}
+
+/** Il foglio del trattato, e sotto la cartina la situazione dei signori: per capire se conviene firmare. */
+const conSituazione = (g: Game, t: Parameters<typeof foglioTrattato>[1]) => foglioTrattato(g, t) + situazioneSignori(g, ss(g));
+
+/** La situazione dei signori sotto la cartina di un trattato: la stessa tabella del menu Guerra, senza i pulsanti. */
+function situazioneSignori(g: Game, st: SpadeState): string {
+  const me = g.state.current, ps = g.state.players;
+  const altri = ps.map((_, i) => i).filter(i => i !== me && ps[i].caduto === undefined).sort((a, b) => travelYears(g, me, a) - travelYears(g, me, b));
+  if (!altri.length) return '';
+  return `<h3 class="tr-situazione">La situazione dei signori</h3><table class="ext-table war-table"><thead><tr><th>Feudo</th><th>Distanza</th><th>Difesa</th><th>Ricchezze</th></tr></thead>
+    <tbody>${altri.map(i => `<tr>${situazioneDi(g, st, i)}</tr>`).join('')}</tbody></table>
+    <p class="hint">Vostro esercito: <b>${n(st.soldati[me])}</b> soldati, ${st.mura[me]} mura; difesa del feudo ${n(defenseOf(g.player, st.soldati[me], st.mura[me]))}.</p>`;
 }
 
 /**
@@ -449,16 +519,24 @@ const TORRE_WHEN = ['', 'solo al momento della guerra, alla fine dell\'anno, e s
 
 function torriPanel(g: Game, st: SpadeState): string {
   const me = g.state.current, lv = torriOf(st, me);
-  const towers = Array.from({ length: TORRI_MAX }, (_, i) => `<span class="ring ${i < lv ? 'on' : ''}" aria-hidden="true"></span>`).join('');
   const levels = TORRE_COST.map((c, i) => `<li class="${i < lv ? 'good' : ''}">Livello ${i + 1} (${n(c)} scudi): l'avviso arriva ${TORRE_WHEN[i + 1]}.</li>`).join('');
-  return `<div class="ext-stat"><span class="rings">${towers}</span> livello <b>${lv}</b> di ${TORRI_MAX}</div>
-    <ul class="ext-ledger">
+  const max = lv >= TORRI_MAX;
+  // come le carte dei dispendimenti (i mercati, le botteghe): l'icona, il costo, il pulsante; sotto la spiegazione, da aprire
+  return `<div class="build-cards"><div class="build-card">${art.torri}
+      <div class="build-body">
+        <div class="build-head"><span class="build-title">Torri di guardia</span>${max ? '' : `<span class="build-cost">${n(TORRE_COST[lv])} scudi</span>`}</div>
+        <div class="build-owned">livello <b>${lv}</b> di ${TORRI_MAX}</div>
+        <p class="build-effect">Le vedette avvistano gli eserciti in marcia verso il feudo. In battaglia, da ogni torre un arciere tira frecce sul nemico, più preciso ai livelli alti.</p>
+        <button data-act="ext" data-op="tower" ${max ? 'disabled' : 'class="primary"'}>${max ? 'Torri al livello massimo' : `Alzate le torri al livello ${lv + 1}`}</button>
+      </div>
+    </div></div>
+    <details class="sensale-info"><summary>Come funzionano le torri di guardia</summary><ul class="ext-ledger">
       <li>Le vedette avvistano gli eserciti nemici in marcia verso il feudo e dicono chi li manda e quando arriveranno; non quanti sono (per quello serve una spia).</li>
       <li>Un esercito che parte quest'anno si vede dall'anno dopo: contro un confinante combatte alla fine di quell'anno, da un feudo lontano un anno più tardi. Le mura costruite dopo l'avviso non servono per quell'assalto: sono pronte solo a fine anno, dopo le battaglie.</li>
       ${levels}
+      <li>Quando il nemico assale la città, su ogni torre di guardia resta un arciere di vedetta che tira frecce a chi passa, anche se gli altri arcieri sono caduti; lo si ferma solo abbattendo la torre col trabucco. Al secondo livello le sue frecce cadono più vicine al bersaglio, al terzo ancora di più.</li>
       <li>Le torri <b>non contano</b> per il rango.</li>
-    </ul>
-    <div class="btns"><button data-act="ext" data-op="tower" ${lv >= TORRI_MAX ? 'disabled' : ''}>${lv >= TORRI_MAX ? 'Torri al livello massimo' : `Alzate le torri al livello ${lv + 1} (${n(TORRE_COST[lv])} scudi)`}</button></div>`;
+    </ul></details>`;
 }
 
 /** Avviso delle torri: eserciti nemici in avvicinamento, se le vedette li hanno visti. */
@@ -602,17 +680,9 @@ function guerraPanel(g: Game, st: SpadeState): string {
   // nei primi anni solo guerre per le risorse: c'è tempo per fortificarsi
   const early = g.state.q < DESTROY_FROM_Q;
   const rows = targets.map(i => {
-    const d = ps[i];
-    const anni = travelYears(g, me, i);
     const siege = mine.find(x => x.target === i);
     const going = campaignsBy(st, me).filter(c => c.target === i);
     const goingText = going.map(c => `<small>${n(c.n)} vostri soldati in marcia: battaglia alla fine del ${900 + c.arrive}</small><br>`).join('') + jointNote(g, st, i);
-    // senza spia si vedono solo le mura e la milizia dei servi: l'esercito resta segreto
-    const known = knownSoldiers(g, me, i);
-    const breach = st.mura[i] && cat ? `<br><small>con ${Math.min(cat, st.mura[i] * CATAPULTS_PER_RING)} trabucchi: ${known === null ? 'almeno ' : ''}${n(defenseOf(d, known ?? 0, st.mura[i], cat))}</small>` : '';
-    const defense = known === null
-      ? `almeno ${n(defenseOf(d, 0, st.mura[i]))}<br><small>soldati: ?, ${st.mura[i]} mura</small>${breach}`
-      : `${n(defenseOf(d, known, st.mura[i]))}<br><small>${n(known)} soldati, ${st.mura[i]} mura</small>${breach}`;
     const pact = treatyOf(g, me, i);
     const actions = pact
       ? `<small>trattato di pace fino al ${900 + pact.fino}: niente guerra</small>`
@@ -621,11 +691,8 @@ function guerraPanel(g: Game, st: SpadeState): string {
         ${done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="distruzione" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>Mandate rinforzi</button>`}
         <button data-act="ext" data-op="lift" data-target="${i}">Togliete l'assedio</button>`
       : done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="campo" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>All'attacco</button>`;
-    return `<tr>
-      <th scope="row" data-label="Feudo">${feudoCell(d)}</th>
-      <td data-label="Distanza">${anni === 1 ? 'confinante' : 'lontano'}<br><small>ritorno: ${anni === 1 ? '1 anno' : '2 anni'}</small></td>
-      <td data-label="Difesa">${defense}</td>
-      <td data-label="Ricchezze">${n(Math.max(0, d.scudi))} scudi<br><small>${n(d.grano)} grano, ${n(d.servi)} servi</small></td>
+    return `<tr class="${allyOf(st, me) === i ? 'riga-alleato' : treatyOf(g, me, i) ? 'riga-pace' : ''}">
+      ${situazioneDi(g, st, i)}
       <td data-label="" class="war-acts">${goingText}${actions}</td>
     </tr>`;
   }).join('');
@@ -647,7 +714,7 @@ function guerraPanel(g: Game, st: SpadeState): string {
     ? `<p class="spy on">La vostra spia è oltre confine fino all'anno ${900 + spyUntil(st, me)}: conoscete gli eserciti di tutti i signori.</p>`
     : `<div class="spy"><p>Gli eserciti dei vicini sono segreti: vedete solo le mura e la milizia dei servi (e la guarnigione dei feudi che assediate). Una spia li rivela per ${SPY_YEARS} anni.</p>
         <button data-act="ext" data-op="spy">Assoldate una spia (${SPY_COST} scudi)</button></div>`;
-  return `<div class="ext-map">${miniMap(g)}</div>${spyBox}
+  return `${cartaGuerra(g, st)}${spyBox}
     <table class="ext-table war-table"><thead><tr><th>Feudo</th><th>Distanza</th><th>Difesa</th><th>Ricchezze</th><th></th></tr></thead><tbody>${rows}</tbody></table>${form}${formRest}`;
 }
 
@@ -704,7 +771,8 @@ function pacePanel(g: Game, st: SpadeState): string {
   }).join('');
   const anno = chiesteAnno(g, me).map(x => `${x.k === 'pace' ? 'la pace' : "l'alleanza"} a ${esc(ps[x.to].name)}`);
   const fatte = anno.length ? `<p class="hint">Quest'anno avete già proposto ${anno.join(' e ')}. Si propone una pace e un'alleanza l'anno, e non entrambe allo stesso signore.</p>` : '';
-  return `${fatte}<table class="ext-table war-table pace-table"><thead><tr><th>Feudo</th><th>Conto delle offese</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+  // la carta coi patti, e sotto la situazione dei signori (come nel menu Guerra): per capire con chi conviene trattare
+  return `${cartaGuerra(g, st)}<details class="ext-info" data-piega="situazione"><summary>La situazione dei signori</summary>${situazioneSignori(g, st)}</details>${fatte}<table class="ext-table war-table pace-table"><thead><tr><th>Feudo</th><th>Conto delle offese</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="ext-form">
       <label>Anni di pace <input type="number" name="treaty-years" min="${TRATTATO_MIN}" max="${TRATTATO_MAX}" value="3" inputmode="numeric"></label>
       <label>Dono in scudi <input type="number" name="treaty-gift" min="0" max="${Math.max(0, Math.floor(p.scudi))}" step="50" value="0" inputmode="numeric"></label>
@@ -777,7 +845,7 @@ export const view: ExpansionView = {
       { panel: 'torri', title: 'Torri di guardia', sub: towerAlerts(g, me, 'guerra').length ? 'nemici in vista!' : `livello ${torriOf(st, me)} di ${TORRI_MAX}`, art: art.torri },
       { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} trabucchi` : ''}`, art: art.esercito },
       { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 },
-      ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito }] : []),
+      ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito, fatta: ingaggiOf(st, me).some(x => x.q === g.state.q) }] : []),
       { panel: 'pace', title: vedeProtezione(g) ? 'Trattati e protezione' : 'Trattati e alleanze', sub: protezioneDi(st, me) ? `protetto da ${esc(g.state.players[protezioneDi(st, me)!.p].name)}` : allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 },
       ...siege,
       ...(hasBand ? [band] : []),
@@ -890,7 +958,7 @@ export const view: ExpansionView = {
         ],
         trattato: {
           k: 'alleanza', da: ao.from,
-          html: foglioTrattato(g, {
+          html: conSituazione(g, {
             k: 'alleanza', da: ao.from, chiede: 'la vostra Alleanza',
             impegni: [
               'a non muovervi guerra, e a richiamare gli eserciti in marcia contro di voi;',
@@ -940,7 +1008,7 @@ export const view: ExpansionView = {
         ],
         trattato: {
           k: 'pace', da: x.from,
-          html: foglioTrattato(g, {
+          html: conSituazione(g, {
             k: 'pace', da: x.from, chiede: 'la vostra Pace',
             impegni: [
               `a non muovervi guerra per <b>${x.anni} anni</b>, fino alla fine del ${900 + g.state.q + x.anni - 1};`,
@@ -964,7 +1032,7 @@ export const view: ExpansionView = {
       ],
       trattato: {
         k: 'pace', da: s.target,
-        html: foglioTrattato(g, {
+        html: conSituazione(g, {
           k: 'pace', da: s.target, chiede: 'la Pace per il suo feudo assediato',
           impegni: [`a versarvi <b>${n(s.offerta!.price)} scudi</b>, all'atto della firma.`],
           incambio: `<b>In cambio chiede a Vostra Signoria</b> di togliere l'assedio a ${FEUDI[d.feudo]} e di richiamare a casa l'esercito.`,

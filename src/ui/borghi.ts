@@ -4,7 +4,7 @@
  */
 import { mancante } from '../domain/acquisto';
 import { ANNATA_LABEL } from '../domain/annate';
-import { animoBorgo, disoccupati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
+import { animoBorgo, disoccupati, serviMancanti, uominiChiamati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import type { Game } from '../domain/turn';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
@@ -166,7 +166,31 @@ export function uominiCard(g: Game): string {
       <div class="build-head"><span class="build-title">Borghi vicini</span></div>
       ${tornati}<div class="build-owned">${stato}</div>${testo ? `<p class="build-effect">${testo}</p>` : ''}
       ${righe ? `<table class="ext-table borghi"><tbody>${righe}</tbody></table>` : ''}
+      ${chiamaDaiBorghi(g)}
     </div></div>`;
+}
+
+/**
+ * In fondo alla carta dei borghi, quando in città mancano braccia (servi liberi a zero o sotto): «Chiama dai borghi». Ogni borgo
+ * in buoni rapporti manda uomini per un anno, in proporzione ai suoi abitanti, alla paga che darebbe per i vostri.
+ */
+function chiamaDaiBorghi(g: Game): string {
+  const p = g.player, q = g.state.q, bb = p.borghi ?? [], rr = g.state.scalars.borghi ?? [];
+  const mancano = serviMancanti(p), gia = uominiChiamati(p, q);
+  if (mancano === null && !gia) return '';
+  const righe = bb.map((b, i) => {
+    const c = g.uominiDalBorgo(i);
+    if (!c || !rr[i]) return '';
+    const val = Math.min(c.resta, Math.max(mancano ?? 0, 5));
+    const azione = c.resta <= 0 ? 'ha mandato tutti quelli che poteva'
+      : `<div class="borgo-dai"><input type="number" name="chiama-${i}" min="1" max="${c.resta}" step="1" value="${val}" inputmode="numeric" aria-label="uomini da ${b.nome}">
+        <button data-act="chiamaUomini" data-i="${i}">Chiamate</button></div>`;
+    return `<tr><td><div class="borgo-nome">${stemmaBorgo(b.nome)}<span><b>${b.nome}</b><br><small>${n(rr[i].abitanti)} anime</small></span></div></td>
+      <td>fino a <b>${n(c.resta)}</b> uomini<br><small>${c.paga} scudi a testa</small></td><td>${azione}</td></tr>`;
+  }).join('');
+  const testa = mancano ? `in città mancano <b>${n(mancano)}</b> braccia` : mancano === 0 ? 'in città non ci sono servi liberi' : `dai borghi sono venuti <b>${n(gia)}</b> uomini`;
+  return `<h4 class="chiama-borghi">Chiama dai borghi</h4><div class="build-owned">${testa}</div>
+    ${righe ? `<p class="build-effect">I borghi in buoni rapporti mandano uomini per un anno, in proporzione ai loro abitanti, e si pagano subito quanto i borghi pagano i vostri. Lavorano nei campi e nelle botteghe fino al raccolto dell'anno dopo, poi tornano a casa.</p><table class="ext-table borghi"><tbody>${righe}</tbody></table>` : '<p class="build-effect">Nessun borgo in buoni rapporti può mandarvi uomini quest\'anno.</p>'}`;
 }
 
 /** Che cosa dice il capomastro quando gli uomini partono. */

@@ -198,7 +198,9 @@ export function renderSignoriBuildCard(cards: ExtCard[]): string {
 export function renderGuerraBuildCard(cards: ExtCard[]): string {
   if (!cards.length) return '';
   const guerra = cards.find(c => c.panel.endsWith('guerra'));
-  return menuBuildCard((guerra ?? cards[0]).art, guerra ? 'Guerra' : 'Difesa', elenco(cards), 'data-act="warMenu"', 'Apri', 'guerra-card');
+  // due parole su che cosa c'è dentro: è la porta di Spade e Castelli
+  const cosa = guerra ? 'Arruolate soldati, alzate mura e torri, assoldatevi alle potenze e muovete guerra ai signori.' : 'Mura e torri per difendere il feudo.';
+  return menuBuildCard((guerra ?? cards[0]).art, guerra ? 'Guerra' : 'Difesa', `${cosa} <small>${elenco(cards)}</small>`, 'data-act="warMenu"', 'Apri', 'guerra-card');
 }
 
 /** Le carte senza menu (es. la fiera nei dispendimenti), grandi come quelle del cantiere. */
@@ -210,7 +212,7 @@ export function renderExtBuildCards(cards: ExtCard[]): string {
 export function renderExtCards(cards: ExtCard[], title = 'Fra signori'): string {
   if (!cards.length) return '';
   return `${title ? `<h3 class="ext-cards-title">${title}</h3>` : ''}<div class="action-cards ext-cards">${cards.map(c => `<button class="action-card" data-act="extOpen" data-panel="${c.panel}" ${c.disabled ? 'disabled' : ''}>
-    ${c.art}<span class="card-title">${c.title}</span><span class="card-sub">${c.sub}</span></button>`).join('')}</div>`;
+    ${c.art}<span class="card-title">${c.title}</span><span class="card-sub">${c.sub}</span>${c.fatta ? spunta : ''}</button>`).join('')}</div>`;
 }
 
 /** Le tre scelte della Delibera già fatte: la semina, il grano per il popolo, i borghi che muoiono di fame (nessuno aspetta più). */

@@ -418,7 +418,7 @@ export function bloccoBargello(st: GameState, i: number, id: FelloneId): string 
   if (b) return b;
   const dal = (st.felloni!.taccuini[i]?.missione ?? -99) + FELLONI.bargello.anni, costo = costoBargello(st.felloni!.felloni[id]);
   if (st.q < dal) return `il Bargello torna a disposizione nel ${900 + dal}`;
-  return st.players[i].scudi < costo ? `servono ${costo} scudi` : null;
+  return st.players[i].scudi + st.players[i].credito < costo ? `servono ${costo} scudi (anche a debito, entro il credito degli usurai)` : null;
 }
 
 /** Il Bargello cerca nella città e nei suoi borghi: «non è qui», o due luoghi della stessa città, e in uno c'è. Non mente mai. */

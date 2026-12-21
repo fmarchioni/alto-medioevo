@@ -291,6 +291,12 @@ const GITTATA_MURA = 6.4, COPERTI = 0.27, SCOPERTI = 0.45, DA_VICINO = 0.65;
  * Le frecce fanno alle macchine `macchine` del danno (i serventi si riparano dietro il legno).
  */
 const LUNGA = { gittata: 8.5, mira: 0.08, macchine: 0.5 };
+/**
+ * La mira delle vedette per livello delle torri di guardia (lo sprite torre-guardia-N): la parte dei tiri sbagliati che
+ * resta (1 al primo livello; al secondo un terzo in meno, al terzo più della metà), e di tanto si stringe la rosa.
+ */
+export const MIRA_VEDETTA = [1, 1, 0.65, 0.4];
+const livelloTorre = (s: Struttura) => Number(/torre-guardia-(\d)/.exec(s.o.sprite)?.[1] ?? 1);
 /** l'arciere raggiunto dal nemico non tira più: si difende col coltello (a `CORPO` tessere), un colpo ogni `COLTELLO` secondi */
 const CORPO = 0.95, COLTELLO = 1.4;
 /** chi è sui merli sotto tiro si ripara: ogni freccia gli ritarda il colpo (secondi); lo scudo dei fanti para parte delle frecce */
@@ -2586,7 +2592,10 @@ export class Assalto {
     } else {
       danno = fortunato ? FORTUNA.danno : s.danno * this.forza(u.parte, u.tipo) * (b.ariete ? ARIETE.frecce : b.tipo === 'catapulta' ? LUNGA.macchine : alto && d < 1.9 ? SASSI : b.tipo === 'fante' ? SCUDO : 1) * (fb?.frecce ?? 1);
     }
-    const a = this.rnd() < mira, sb = a ? 0.1 : 0.9 + oltre * 1.2;
+    // le vedette delle torri alte mirano meglio (MIRA_VEDETTA)
+    const fv = u.vedetta ? MIRA_VEDETTA[Math.min(3, livelloTorre(u.vedetta))] : 1;
+    if (fv < 1) mira = 1 - (1 - mira) * fv;
+    const a = this.rnd() < mira, sb = (a ? 0.1 : 0.9 + oltre * 1.2) * fv;
     this.proiettili.push({
       tipo: 'freccia', x0: u.x, y0: u.y, z0: u.vedetta ? 1.4 : u.posto !== undefined ? 1 : 0, x1: b.x + (this.rnd() - 0.5) * sb, y1: b.y + (this.rnd() - 0.5) * sb, z1: b.posto !== undefined ? 1 : 0,
       t: 0, durata: 0.25 + d * 0.09, danno, verso: b, ...(a ? { bersaglio: b } : {}),

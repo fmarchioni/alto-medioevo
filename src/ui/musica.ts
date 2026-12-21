@@ -13,8 +13,8 @@
  * - Le città: chi governa una città col suo jingle (`citta`) lo sente all'inizio della partita, quando compare lo stemma
  *   (apertura). Per le buone notizie suona la festa, uguale per tutti. Chi ha anche una traccia di sottofondo (`fondoCitta`) comincia da quella, poi si alterna con quelle della modalità.
  *
- * - La peste: quando scoppia suona la sua traccia, tutta intera; poi niente musica (né sottofondo né tracce brevi, solo gli
- *   effetti sonori) finché la peste non è finita (musicaPeste).
+ * - La peste: quando scoppia il sottofondo tace e suona la sua traccia, tutta intera; finita quella, torna il sottofondo
+ *   della modalità, anche se la peste dura ancora (dal 2026-12-21: prima taceva tutto fino alla fine dell'epidemia).
  *
  * - Le fazioni: il tema di ciascuna parte appena appare la sua vignetta, al posto di ogni altro suono dell'arrivo, e va da capo
  *   fino alla fine della battaglia o del pagamento; poi sfuma (musicaFazione). Chi non ha un tema suo tiene quello della difesa.
@@ -609,15 +609,15 @@ export function taci(ora: boolean): void {
 
 // ---------------------------------------------------------------- la peste
 
-/** c'è la peste: il sottofondo e le tracce brevi tacciono */
+/** c'è la peste (per accorgersi di quando scoppia) */
 let peste = false;
-/** la traccia della peste, finché suona: arriva in fondo anche se la peste finisce prima */
+/** la traccia della peste, finché suona: arriva in fondo anche se la peste finisce prima; intanto il resto tace */
 let lamento: HTMLAudioElement | null = null, ultimaPeste = '';
-const muta = () => peste || !!lamento;
+const muta = () => !!lamento;
 
 /**
  * A ogni ridisegno nel turno del giocatore: c'è la peste? `scoppio`: l'epidemia appena scoppiata, la cui traccia suona una
- * volta sola e per intero. Finita la peste il sottofondo riattacca da sé (attacca aspetta, e riprova ogni secondo).
+ * volta sola e per intero. Finita la traccia il sottofondo riattacca da sé (attacca aspetta, e riprova ogni secondo).
  */
 export function musicaPeste(ora: boolean, scoppio: string | null = null): void {
   if (ora && !peste) {

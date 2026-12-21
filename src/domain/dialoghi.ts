@@ -31,8 +31,11 @@ export const DIALOGO_PESTE = {
   cantieri: { rischio: 0.1, morti: 5, umore: 10 },
   /** probabilità del miracolo, umore guadagnato o perso, offerte per servo (almeno `minimo`) */
   processione: { chance: 0.5, su: 25, giu: 15, offerte: 0.5, minimo: 500 },
-  /** scudi per servo (almeno `minimo`), e probabilità che la triaca funzioni: dimezza i morti, o il rischio */
-  speziale: { costo: 0.5, minimo: 500, chance: 0.5 },
+  /**
+   * la triaca: probabilità che funzioni (dimezza i morti, o il rischio), e il prezzo (dal 2026-12-21: prima 0,5 scudi per servo,
+   * almeno 500): `salvato` scudi per ogni servo che in media salva, almeno `minimo` (costoSpeziale)
+   */
+  speziale: { salvato: 2.5, minimo: 100, chance: 0.5 },
   /** quota del granaio e del raccolto in vendita che va in fumo, e morti in meno su cento */
   rogo: { quota: 0.15, morti: 10 },
   /** scudi per ogni morto in città, o per ogni abitante del borgo (dal borgo al più `tettoBorgo`), e umore perso in città */
@@ -72,7 +75,17 @@ export interface EsitoPeste {
 }
 
 const perServo = (p: Player, x: number, minimo: number) => Math.max(minimo, Math.ceil((Math.max(0, p.servi) * x) / 100) * 100);
-export const costoSpeziale = (p: Player) => perServo(p, DIALOGO_PESTE.speziale.costo, DIALOGO_PESTE.speziale.minimo);
+/**
+ * Il prezzo della triaca, secondo quanto vale: i servi che in media salva (la metà delle volte dimezza i morti in città, o il
+ * rischio che la peste ci arrivi dal borgo), a `salvato` scudi l'uno, in centinaia. L'ultimo anno, nel borgo, salva solo la
+ * riconoscenza: il minimo.
+ */
+export function costoSpeziale(p: Player, q: number): number {
+  const d = DIALOGO_PESTE.speziale, x = pesteOra(p, q), servi = Math.max(0, p.servi);
+  const m = mortiPeste(p) / 100;
+  const salvati = !x ? 0 : x.casa ? (servi * m) / 2 : (servi * m * rischioPeste(p, q)) / 2;
+  return Math.max(d.minimo, Math.ceil((d.chance * salvati * d.salvato) / 100) * 100);
+}
 
 /** L'effetto sul contagio di una risposta, se riesce. */
 function contagio(p: Player, q: number, id: SceltaPeste): Contagio {
@@ -93,7 +106,7 @@ export function dialogoPeste(p: Player, q: number): OpzionePeste[] | null {
   if (!x || x.dal === undefined || !p.borghi || p.caduto !== undefined || r?.q === q) return null;
   const date = r?.dal === x.dal ? r.scelte : [];
   return DIALOGO_PESTE.ordine.filter(id => !date.includes(id)).slice(0, DIALOGO_PESTE.quante).map(id => {
-    const costo = id === 'speziale' ? costoSpeziale(p) : undefined;
+    const costo = id === 'speziale' ? costoSpeziale(p, q) : undefined;
     return { id, ok: !costo || p.scudi - costo >= -p.credito, ...(costo ? { costo } : {}), contagio: contagio(p, q, id) };
   });
 }
@@ -125,7 +138,7 @@ export function rispondiPeste(p: Player, sc: Scalars, q: number, id: SceltaPeste
       break;
     case 'speziale':
       e.riuscita = sorte < d.speziale.chance;
-      e.scudi = -costoSpeziale(p);
+      e.scudi = -costoSpeziale(p, q);
       if (!e.riuscita) e.contagio = {};
       break;
     case 'rogo':

@@ -17,7 +17,7 @@ import {
 } from './giogo';
 import {
   ANTICIPO, bandoAperto, COMMITTENTI, CONDOTTA_MIN, condotteBlock, condotteVisibili, FASCE_CONDOTTA, FAVORE_NEMICO, FAVORE_RICHIAMO, FAVORE_SPECIALE, favoreDi, ingaggiOf, NEMICO, nextCondotte,
-  pagaDi, presa, SPECIALE_CONDOTTA, type CondottaDispatch, type CondotteState, type Committente, type OffertaCondotta,
+  pagaDi, presa, RISCHI_CONDOTTA, SPECIALE_CONDOTTA, type CondottaDispatch, type CondotteState, type Committente, type OffertaCondotta,
 } from './condotte';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -77,6 +77,7 @@ export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }
       ${COMMITTENTI.map(c => `<li>${GUERRA[c][0].toUpperCase()}${GUERRA[c].slice(1)}.</li>`).join('')}
       <li>Ciascuna condotta si prende una volta, con quanti soldati volete fino a quelli chiesti: il favore cresce con la parte mandata. La condotta speciale (★) la vede solo chi ha almeno ${FAVORE_SPECIALE} di favore presso il committente.</li>
       <li>La paga è per soldato e per anno: ${pct(ANTICIPO)} alla partenza, il resto al ritorno. Il soldo lo paga il committente. Le condotte più ricche sono le più rischiose.</li>
+      <li>Delle tre condotte di ogni potenza una è a <b>rischio basso</b>, una <b>medio</b> e una <b>alto</b>: dove si muore di più la paga è più alta (${RISCHI_CONDOTTA.map(r => `${r.nome}: morti ×${String(r.morti).replace('.', ',')}, paga ×${String(r.paga).replace('.', ',')}`).join('; ')}).</li>
       <li><b>Il favore conta più della paga.</b> Chi serve una potenza ne guadagna il favore: con ${FAVORE_CONOSCIUTO} punti visita il feudo la metà delle volte, con ${FAVORE_AMICO} non lo visita più e apre la condotta speciale. Il nemico contro cui si combatte se ne ricorda (${pct(FAVORE_NEMICO)} del favore guadagnato, in meno). Il favore cala di poco ogni anno.</li>
       <li>I soldati in condotta non difendono il feudo. Si possono richiamare prima del tempo: tornano l'anno dopo, senza il resto della paga, e la potenza perde ${-FAVORE_RICHIAMO} punti di favore verso di voi.</li>
     </ul>`;
@@ -86,12 +87,12 @@ export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }
     const riga = (o: OffertaCondotta) => {
       const f = FASCE_CONDOTTA[o.fascia], già = presa(st, me, o.id), max = Math.min(o.qty, fortino);
       const form = già ? '<i>presa</i>' : block ? '' : `<input type="number" name="condotta-${o.id}" min="${CONDOTTA_MIN}" max="${Math.max(CONDOTTA_MIN, max)}" value="${Math.max(0, max)}" inputmode="numeric" style="width:6em"> <button data-act="ext" data-op="condotta" data-id="${o.id}" ${max < CONDOTTA_MIN ? 'disabled' : ''}>Manda</button>`;
-      return `<tr><td>${f.nome}${o.fascia === SPECIALE_CONDOTTA ? ' ★' : ''}<br><small>${plural(o.anni, 'anno', 'anni')}</small></td><td>${n(o.qty)}</td><td>${n(pagaDi(o, o.qty))}<br><small>${o.paga} a testa l'anno</small></td><td>${pct(o.rischio)}<br><small>l'anno</small></td><td>+${o.favore}<br><small>−${Math.round(o.favore * FAVORE_NEMICO)} ${POPOLO[NEMICO[o.chi]].split(' ')[1]}</small></td><td>${form}</td></tr>`;
+      return `<tr><td>${f.nome}${o.fascia === SPECIALE_CONDOTTA ? ' ★' : ''}<br><small>${plural(o.anni, 'anno', 'anni')}</small></td><td>${n(o.qty)}</td><td>${n(pagaDi(o, o.qty))}<br><small>${String(o.paga).replace('.', ',')} a testa l'anno</small></td><td><span class="rischio-${RISCHI_CONDOTTA[o.livello ?? 1].nome}">rischio ${RISCHI_CONDOTTA[o.livello ?? 1].nome}</span><br><small>${pct(o.rischio)} di morti l'anno</small></td><td>+${o.favore}<br><small>−${Math.round(o.favore * FAVORE_NEMICO)} ${POPOLO[NEMICO[o.chi]].split(' ')[1]}</small></td><td>${form}</td></tr>`;
     };
     const perPotenza = COMMITTENTI.map(chi => {
       const sue = vis.filter(o => o.chi === chi);
       return `<h4>${Popolo(chi)} <small>· favore: ${favoreTesto(favoreDi(g, me, chi))}</small></h4>
-        <table class="ext-table"><thead><tr><th>Condotta</th><th>Soldati chiesti</th><th>Paga intera</th><th>Morti</th><th>Favore</th><th></th></tr></thead><tbody>${sue.map(riga).join('')}</tbody></table>`;
+        <table class="ext-table"><thead><tr><th>Condotta</th><th>Soldati chiesti</th><th>Paga intera</th><th>Rischio</th><th>Favore</th><th></th></tr></thead><tbody>${sue.map(riga).join('')}</tbody></table>`;
     }).join('');
     offerte = `<h3>Le condotte del ${900 + q}</h3>
       ${block ? `<p class="hint">${block}.</p>` : `<p class="hint">Nel fortino avete <b>${n(fortino)}</b> soldati.</p>`}

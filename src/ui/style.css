@@ -1470,3 +1470,27 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .prigione { display: flex; gap: 14px; align-items: center; margin: 8px 0 12px; padding: 8px 12px; border: 2px solid #5a5048; border-radius: 6px; background: rgba(40, 34, 30, .12); }
 .prigione .in-cella { width: 130px; flex: none; }
 .prigione p { margin: 0; }
+
+/* i consiglieri di corte alle rendite: il volto piccolo accanto al nome */
+.sensali td.cons-ico { width: 52px; padding: 2px 4px; }
+.sensali td.cons-ico .ritratto { width: 48px; }
+.sensali td.cons-ico svg.portrait { width: 44px; height: auto; display: block; }
+
+/* le condotte: il rischio a colori */
+.rischio-basso { color: #3f7a2e; font-weight: bold; }
+.rischio-medio { color: #9a6a12; font-weight: bold; }
+.rischio-alto { color: #a8321f; font-weight: bold; }
+
+/* il fellone in tana senza ordini, alla chiusura dell'anno */
+.fellone-ozioso { display: flex; flex-direction: column; align-items: center; gap: .4rem; text-align: center; }
+.fellone-ozioso .personaggio-battuta { font-size: 1.05rem; }
+
+/* la carta del menu Guerra e dei trattati: quella del regno, coi volti e gli anelli */
+.carta-guerra .realm-map { width: 100%; max-width: 680px; height: auto; display: block; margin: 0 auto; border: 2px solid #8a6b3e; border-radius: 4px; }
+.war-table .patto { font-weight: bold; }
+.war-table .patto-alleato { color: #8a6420; }
+.war-table .patto-pace { color: #3f7a2e; }
+.war-table tr.riga-alleato th, .war-table tr.riga-alleato td { background: rgba(227, 187, 79, .14); }
+.war-table tr.riga-pace th, .war-table tr.riga-pace td { background: rgba(77, 139, 58, .1); }
+.tr-situazione { margin-top: 14px; }
+.chiama-borghi { margin: 12px 0 4px; }

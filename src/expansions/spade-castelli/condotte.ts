@@ -10,6 +10,8 @@
  *   dispendimenti dell'anno delle condotte; partono subito e non difendono più il feudo.
  * - La paga, per soldato e per anno, la versa il committente: un terzo alla partenza, il resto al ritorno.
  *   Intanto il soldo lo paga lui. Le condotte più ricche sono le più rischiose: ogni anno ne muore una parte.
+ * - Il rischio (dal 2026-12-21): delle tre condotte di ogni potenza una è a rischio basso, una medio, una alto, a caso
+ *   (RISCHI_CONDOTTA). La media è quella di sempre; la bassa ha meno morti e meno paga, l'alta più morti e più paga.
  * - Il favore: al ritorno la potenza ricorda chi l'ha servita, in proporzione ai soldati mandati rispetto a
  *   quelli chiesti. Il favore vale più della paga: una potenza amica visita meno il feudo, una alleata non lo
  *   visita più (vedi `favoreMod` in src/domain/fazioni.ts). Chi combatte per una potenza perde il favore del
@@ -58,6 +60,13 @@ export const FASCE_CONDOTTA: readonly Fascia[] = [
   { nome: 'speciale', qty: [800, 1600], paga: 7, anni: 3, rischio: 0.13, favore: 35 },
 ];
 export const SPECIALE_CONDOTTA = 3;
+/** I tre rischi: quanto si moltiplicano i morti e la paga della fascia (1: la media, quella di prima). */
+export const RISCHI_CONDOTTA = [
+  { nome: 'basso', morti: 0.5, paga: 0.7 },
+  { nome: 'medio', morti: 1, paga: 1 },
+  { nome: 'alto', morti: 1.7, paga: 1.5 },
+] as const;
+export type RischioCondotta = 0 | 1 | 2;
 /** Favore col committente che apre la condotta speciale. */
 export const FAVORE_SPECIALE = 50;
 /** I soldati chiesti crescono con gli anni, come le città: +1/30 l'anno, al più il triplo. */
@@ -80,6 +89,8 @@ export interface OffertaCondotta {
   anni: number;
   rischio: number;
   favore: number;
+  /** basso, medio, alto (RISCHI_CONDOTTA); assente nei salvataggi vecchi: medio */
+  livello?: RischioCondotta;
 }
 
 /** Il bando dell'anno delle condotte. */
@@ -134,8 +145,15 @@ const between = (rnd: () => number, [a, b]: readonly [number, number], step = 10
 export function makeBando(rnd: () => number, q: number, st: CondotteState): BandoCondotte {
   const k = crescitaCondotte(q), offerte: OffertaCondotta[] = [];
   for (const chi of COMMITTENTI) {
+    // le tre fasce si spartiscono i tre rischi, a caso; la speciale resta media
+    const livelli: RischioCondotta[] = [0, 1, 2];
+    for (let i = livelli.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [livelli[i], livelli[j]] = [livelli[j], livelli[i]];
+    }
     FASCE_CONDOTTA.forEach((f, fascia) => {
-      offerte.push({ id: nextId(st), chi, fascia, qty: Math.round((between(rnd, f.qty) * k) / 10) * 10, paga: f.paga, anni: f.anni, rischio: f.rischio, favore: f.favore });
+      const livello = fascia === SPECIALE_CONDOTTA ? 1 : livelli[fascia], r = RISCHI_CONDOTTA[livello];
+      offerte.push({ id: nextId(st), chi, fascia, qty: Math.round((between(rnd, f.qty) * k) / 10) * 10, paga: Math.round(f.paga * r.paga * 10) / 10, anni: f.anni, rischio: Math.round(f.rischio * r.morti * 1000) / 1000, favore: f.favore, livello });
     });
   }
   return { q, offerte };
@@ -183,7 +201,7 @@ export function condotteBlock(g: Game, st: CondotteState): string | null {
 }
 
 /** Paga di una condotta per `n` soldati: tutta, e l'anticipo alla partenza. */
-export const pagaDi = (o: OffertaCondotta, n: number) => n * o.paga * o.anni;
+export const pagaDi = (o: OffertaCondotta, n: number) => INT(n * o.paga * o.anni);
 export const anticipoDi = (o: OffertaCondotta, n: number) => INT(pagaDi(o, n) * ANTICIPO);
 
 /** Manda `n` soldati dal fortino al servizio della condotta `id`. */

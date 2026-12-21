@@ -110,6 +110,19 @@ export function felloniCard(g: Game): string {
   return menuBuildCard(ARTE, 'I felloni', nuove ? '' : solo ? 'Il vostro taccuino, il Bargello e i gendarmi.' : 'Il vostro taccuino è segreto: apritelo lontano da occhi indiscreti.', 'data-act="felloniApri"', 'Apri', 'felloni-card', nuove ? '<b>ci sono novità nel vostro taccuino</b>' : '');
 }
 
+/**
+ * Chi chiude l'anno col fellone in tana senza ordini se lo sente chiedere da lui: «vi occorrono i miei servigi?».
+ * Solo giocando da soli allo schermo (altrimenti si scoprirebbe chi ha un fellone). null: niente da chiedere.
+ */
+export function felloneOzioso(g: Game): string | null {
+  if (!felloniInGiro(g) || !daSolo(g) || g.player.bot) return null;
+  const id = felloneDi(g.state, g.state.current);
+  const x = id ? g.state.felloni!.felloni[id] : undefined;
+  if (!id || !x || x.ordine !== undefined || x.vendita !== undefined) return null;
+  const h = g.player.gender === 1 ? 'Messere' : 'Madonna';
+  return `<div class="fellone-ozioso">${bustoFellone(id)}<p><b>${NOME_FELLONE[id]}</b> vi aspetta nella tana di ${esc(nomeLuogo(x.tana!))}.</p><p class="personaggio-battuta">«${h}, vi occorrono i miei servigi?»</p></div>`;
+}
+
 /** A inizio turno la carta del fellone appena arrivato viene prima di tutto (Game.accogliFellone). */
 export const deveAccogliere = (g: Game) => g.state.scalars.felloneArrivo !== undefined && !g.player.bot && g.state.phase.kind === 'commercio';
 
@@ -180,6 +193,9 @@ const daSolo = (g: Game) => !!g.insieme || g.state.players.filter(p => !p.bot &&
  * Il dispaccio d'inizio anno del proprio fellone, insieme agli altri (Delibera). Con più persone allo schermo direbbe a tutti di chi è:
  * allora il rapporto si legge solo nella pagina dei felloni.
  */
+/** Il fellone `id` ha un dispaccio di missione (compiuta o rimandata) fra le notizie di questo turno: va letto prima del suo arresto. */
+export const missioneDaLeggere = (g: Game, id: FelloneId): boolean => daSolo(g) && (g.state.scalars.avvisiFelloni ?? []).some(a => missione(a) && a.id === id);
+
 export function dispacciFellone(g: Game, animate: boolean): string {
   if (!daSolo(g)) return '';
   return (g.state.scalars.avvisiFelloni ?? []).filter(missione).map(a => dispatchScrolls([{ title: a.k === 'fatto' ? 'Missione compiuta' : 'Missione rimandata', from: 'in gran segreto', body: `${bustoFellone(a.id)}${rapporto(g, a)}` }], animate, NOME_FELLONE[a.id])).join('');

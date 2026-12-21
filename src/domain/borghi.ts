@@ -48,6 +48,8 @@ export const BORGHI = {
     chance: { buona: 0.8, media: 0.65, carestia: 0.35 } as Record<AnnataKind, number>,
     paga: { buona: 3, media: 3, carestia: 2 } as Record<AnnataKind, number>,
     uomini: [0.03, 0.08], grazie: 1, peste: 0.2,
+    /** uomini che un borgo amico manda in città per un anno, quando mancano braccia: quota dei suoi abitanti (dal 2026-12-21) */
+    dati: 0.05,
   },
   /** misure chieste per abitante, secondo l'annata del borgo */
   chiesta: { carestia: 8, media: 3, buona: 0.5 } as Record<AnnataKind, number>,
@@ -704,6 +706,8 @@ export function mandaUomini(p: Player, i: number, r: RichiestaBorgo, n: number, 
   if (gia) gia.n += n;
   else (p.uominiFuori ??= []).push({ borgo: i, n, q });
   p.servi -= n;
+  // per un anno vivono nel borgo: ne contano gli abitanti (dal 2026-12-21)
+  b.anime = abitantiDi(b, i, q) + n;
   p.scudi += n * c.paga;
   b.grazie = conTetto(b.grazie + n * BORGHI.lavoro.grazie, r.abitanti);
   return { ok: true, scudi: n * c.paga };
@@ -723,7 +727,69 @@ export function tornanoUomini(p: Player, q: number): { borgo: number; n: number;
   p.uominiFuori = p.uominiFuori.filter(u => u.q >= q);
   if (!p.uominiFuori.length) delete p.uominiFuori;
   p.servi += out.reduce((a, u) => a + u.n, 0);
+  // lasciano il borgo (i morti di peste li ha già tolti la peste)
+  for (const u of out) {
+    const b = p.borghi?.[u.borgo];
+    if (b) b.anime = Math.max(Math.round(BORGHI.abitanti[u.borgo % BORGHI.abitanti.length] * BORGHI.anime.min), abitantiDi(b, u.borgo, q) - u.n);
+  }
   return out;
+}
+
+// ---------------------------------------------------------------- gli uomini dei borghi in città
+
+/** Quante braccia mancano in città (0: nessun servo libero); null: ce ne sono di libere, e non si chiama nessuno. */
+export function serviMancanti(p: Player): number | null {
+  const l = Math.floor(serviLiberi(p));
+  return l <= 0 ? -l : null;
+}
+
+/** Uomini chiamati dal borgo i (o da tutti) nell'anno q. */
+export const uominiChiamati = (p: Player, q: number, i?: number) =>
+  (p.uominiDentro ?? []).reduce((a, u) => a + (u.q === q && (i === undefined || u.borgo === i) ? u.n : 0), 0);
+
+/**
+ * Gli uomini che il borgo i può mandare in città per un anno, quando mancano braccia (servi liberi a zero o sotto): solo un
+ * borgo in buoni rapporti, sano, non un covo, e non con la peste in città. Quanti: una quota dei suoi abitanti (lavoro.dati);
+ * la paga a testa è quella che il borgo dà per i vostri (lavoro.paga). null: non ne manda.
+ */
+export function offronoUomini(p: Player, i: number, r: RichiestaBorgo, q: number): { max: number; resta: number; paga: number } | null {
+  const b = p.borghi?.[i], l = BORGHI.lavoro;
+  if (!b || b.covo !== undefined || pesteCitta(p, q) || borgoMalato(p, i, q) || !buoniRapporti(b, r)) return null;
+  const max = Math.max(5, Math.round((abitantiDi(b, i, q) + uominiChiamati(p, q, i)) * l.dati / 5) * 5);
+  return { max, resta: Math.max(0, max - uominiChiamati(p, q, i)), paga: l.paga[r.annata] };
+}
+
+/** Si chiamano `n` uomini dal borgo i: si pagano subito, lavorano in città fino all'anno dopo, dopo il raccolto. */
+export function chiamaUomini(p: Player, i: number, r: RichiestaBorgo, n: number, q: number): ActionResult & { scudi?: number } {
+  const c = offronoUomini(p, i, r, q);
+  if (!c) return { ok: false, reason: 'il borgo non vi manda uomini' };
+  if (n <= 0 || !Number.isInteger(n)) return { ok: false, reason: 'numero non valido' };
+  if (n > c.resta) return { ok: false, reason: `${p.borghi![i].nome} non ha tanti uomini da mandare` };
+  const scudi = n * c.paga;
+  if (p.scudi - scudi < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
+  const b = p.borghi![i], gia = p.uominiDentro?.find(u => u.q === q && u.borgo === i);
+  if (gia) gia.n += n;
+  else (p.uominiDentro ??= []).push({ borgo: i, n, q });
+  p.servi += n;
+  p.scudi -= scudi;
+  b.anime = Math.max(0, abitantiDi(b, i, q) - n);
+  return { ok: true, scudi };
+}
+
+/** Tornano a casa gli uomini dei borghi chiamati l'anno scorso (dopo il raccolto): chi è ancora in città. */
+export function partonoUomini(p: Player, q: number): { borgo: number; n: number }[] {
+  if (!p.uominiDentro?.length) return [];
+  const via = p.uominiDentro.filter(u => u.q < q);
+  if (!via.length) return [];
+  p.uominiDentro = p.uominiDentro.filter(u => u.q >= q);
+  if (!p.uominiDentro.length) delete p.uominiDentro;
+  return via.map(u => {
+    const k = Math.min(u.n, Math.max(0, Math.floor(p.servi)));
+    p.servi -= k;
+    const b = p.borghi?.[u.borgo];
+    if (b) b.anime = abitantiDi(b, u.borgo, q) + k;
+    return { borgo: u.borgo, n: k };
+  });
 }
 
 // ---------------------------------------------------------------- i mercanti dei borghi
