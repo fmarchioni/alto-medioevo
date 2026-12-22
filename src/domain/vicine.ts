@@ -19,6 +19,7 @@
  */
 import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
 import { INT } from './economy';
+import { cambiaFama, FAMA, famaOf, pesoFama } from './fama';
 import { winChance } from './fazioni';
 import { Mulberry32 } from './rng';
 import type { ActionResult, AnnataKind, Player, Scalars } from './types';
@@ -364,6 +365,7 @@ export function aiutoInScudi(p: Player, q: number, venuti: number[] = []): { nom
   return (p.vicine ?? []).flatMap((v, j) => {
     const animo = livelloAiuto(v);
     if (!animo || uomini.has(j) || v.aiutoScudi === q) return [];
+    if (datiVicina(p, j).vocazione === 'mercantile' && famaOf(p) < FAMA.mercantile.scudi) return [];
     const scudi = Math.round(v.gente * VICINE.aiuto.scudi[animo]);
     if (scudi <= 0) return [];
     v.aiutoScudi = q;
@@ -453,6 +455,7 @@ export const costoPatto = (p: Player, j: number) => Math.round(p.vicine![j].gent
  * per le mura); `soldati`: i vostri soldati (Spade e Castelli; 0 senza).
  */
 export function richiesteVicine(p: Player, q: number, forza: number, soldati: number): void {
+  forza = forzaVista(p, forza);
   (p.vicine ?? []).forEach(v => { if (v.richiesta && v.richiesta.q !== q) delete v.richiesta; });
   if (p.guerraVicine && p.guerraVicine.q !== q) delete p.guerraVicine;
   if (q - (p.vicineDal ?? q) >= POTERE.tregua) guerraFraCitta(p, q, soldati);
@@ -475,6 +478,9 @@ export function richiesteVicine(p: Player, q: number, forza: number, soldati: nu
     }
   });
 }
+
+/** La vostra forza come la vedono le città: la vera per la fama d'armi (src/domain/fama.ts), da metà a una volta e mezza. */
+export const forzaVista = (p: Player, forza: number) => Math.round(forza * pesoFama(p));
 
 /** Che cosa è successo rispondendo (o non rispondendo) a una città. */
 export interface EsitoRisposta {
@@ -515,6 +521,7 @@ export function rispondiAllaCitta(p: Player, j: number, si: boolean, q: number, 
       esito.caduti = Math.round(r.qty * POTERE.aiuto.caduti);
       x.perdeSoldati?.(esito.caduti);
     }
+    cambiaFama(p, r.tipo === 'tributo' ? 'tributoPagato' : 'aiutoDato', q, datiVicina(p, j).nome);
     v.animo = clamp(v.animo + (r.tipo === 'tributo' ? POTERE.tributo.pagato : POTERE.aiuto.si), 0, tettoAnimo(v));
     // nella guerra fra le città: chi aiutate l'una, l'altra vi chiude i mercati, e non vi chiede più niente quest'anno
     if (r.controCitta !== undefined && p.vicine?.[r.controCitta]) {
@@ -531,9 +538,12 @@ export function rispondiAllaCitta(p: Player, j: number, si: boolean, q: number, 
     }
   } else if (r.tipo === 'tributo') {
     if (difesa) esito.difesa = difendi(p, j, q, x, difesa);
+    if (esito.difesa) cambiaFama(p, esito.difesa.win ? 'vinta' : 'persa', q, datiVicina(p, j).nome);
     if (!esito.difesa?.win) esito.sacco = saccheggia(p, j, q, x.abitanti ?? (i => p.borghi?.[i]?.anime ?? 0));
+    if (!esito.difesa && esito.sacco && esito.sacco.borgo >= 0) cambiaFama(p, 'saccoLasciato', q, datiVicina(p, j).nome);
   } else {
     v.animo = clamp(v.animo - POTERE.aiuto.no, 0, 100);
+    cambiaFama(p, 'aiutoNegato', q, datiVicina(p, j).nome);
     // la sottomessa lasciata sola nella sua guerra si ribella
     if (v.sottomessa !== undefined) {
       delete v.sottomessa;
@@ -583,7 +593,8 @@ export function perchéNonSottomessa(p: Player, j: number, forza: number): strin
   if (!v) return 'la città non è nel vostro cerchio';
   if (v.sottomessa !== undefined) return 'vi è già sottomessa';
   if (v.patto !== undefined) return 'avete un patto con lei';
-  if (forza < POTERE.minaccia * potenzaVicina(p, j)) return `ci vuole il triplo della sua forza (${potenzaVicina(p, j)}; la vostra è ${Math.round(forza)})`;
+  const vista = forzaVista(p, forza);
+  if (vista < POTERE.minaccia * potenzaVicina(p, j)) return `ci vuole il triplo della sua forza (${potenzaVicina(p, j)}; la vostra, come la vede con la vostra fama d'armi, è ${vista})`;
   return '';
 }
 
@@ -606,6 +617,7 @@ export function perchéNoPatto(p: Player, j: number): string {
   if (v.patto !== undefined) return 'il patto c\'è già';
   if (v.sottomessa !== undefined) return 'vi è sottomessa';
   if (v.animo < POTERE.patto.animo) return `deve esservi amica (almeno ${POTERE.patto.animo})`;
+  if (datiVicina(p, j).vocazione === 'guerriera' && famaOf(p) < FAMA.guerriera.patto) return `una città guerriera non si lega a chi ha poca fama d'armi (almeno ${FAMA.guerriera.patto}; la vostra è ${Math.round(famaOf(p))})`;
   if (costoPatto(p, j) > p.scudi) return `servono ${costoPatto(p, j)} scudi`;
   return '';
 }
@@ -621,7 +633,8 @@ export function faiPatto(p: Player, j: number, q: number): ActionResult {
 /** Che cosa è successo col potere a fine anno, per la cronaca e gli avvisi. */
 export interface AnnoPotere {
   risposte: EsitoRisposta[];
-  tributi: { citta: number; scudi: number }[];
+  /** `protezione`: la mercantile col patto che paga il suo protettore (fama d'armi alta) */
+  tributi: { citta: number; scudi: number; protezione?: true }[];
   ribelli: number[];
   pattiRotti: number[];
   /** la guerra fra le città del cerchio, finita a fine anno (GuerraFraCitta): chi ha vinto, e il bottino che vi tocca */
@@ -634,7 +647,14 @@ export interface AnnoPotere {
  */
 export function fineAnnoPotere(p: Player, q: number, forza: number, x: AttoriPotere = {}): AnnoPotere {
   const out: AnnoPotere = { risposte: [], tributi: [], ribelli: [], pattiRotti: [] };
+  const vista = forzaVista(p, forza), fama = famaOf(p);
   (p.vicine ?? []).forEach((v, j) => {
+    // la guerriera bada alla fama d'armi: le piace chi combatte, disprezza chi paga (la mista la metà)
+    const voc = datiVicina(p, j).vocazione;
+    if (voc !== 'mercantile') {
+      const dd = FAMA.guerriera.animo * ((fama - FAMA.inizio) / 50) * (voc === 'mista' ? 0.5 : 1);
+      v.animo = clamp(Math.round((v.animo + dd) * 10) / 10, 0, tettoAnimo(v));
+    }
     if (v.richiesta?.q === q) {
       const r = rispondiAllaCitta(p, j, false, q, x);
       if (r.esito) out.risposte.push(r.esito);
@@ -644,7 +664,7 @@ export function fineAnnoPotere(p: Player, q: number, forza: number, x: AttoriPot
       out.pattiRotti.push(j);
     }
     if (v.sottomessa !== undefined && v.sottomessa < q) {
-      const d = datiVicina(p, j), vicino = Math.min(1, (POTERE.minaccia * potenzaVicina(p, j)) / Math.max(1, forza));
+      const d = datiVicina(p, j), vicino = Math.min(1, (POTERE.minaccia * potenzaVicina(p, j)) / Math.max(1, vista));
       if (sorte(v, q, 0x2eb1) < POTERE.ambizione[d.vocazione] * POTERE.sottomessa.ribellione * vicino) {
         delete v.sottomessa;
         v.casus = { tipo: 'ribellione', fino: q + GUERRA.casus };
@@ -656,6 +676,14 @@ export function fineAnnoPotere(p: Player, q: number, forza: number, x: AttoriPot
       }
     }
     if (v.sottomessa !== undefined) v.animo = Math.min(v.animo, POTERE.sottomessa.animoMax);
+    // la mercantile col patto paga chi ha fama d'armi alta: è il suo protettore
+    if (v.patto !== undefined && v.patto < q && voc === 'mercantile' && fama >= FAMA.mercantile.protettore) {
+      const scudi = Math.round(v.gente * FAMA.mercantile.quota);
+      if (scudi > 0) {
+        p.scudi += scudi;
+        out.tributi.push({ citta: j, scudi, protezione: true });
+      }
+    }
   });
   const gg = p.guerraVicine;
   if (gg?.q === q) {
@@ -800,6 +828,7 @@ export function muoviGuerra(p: Player, j: number, q: number, d: { attacco: numbe
   const win = d.campo ? d.campo.win : sorte(v, q, 0x6e7) < chanceGuerra(p, j, d.attacco);
   const c = caduti(p, j, q, win, d.soldati, x, d.campo);
   const esito: EsitoGuerra = { citta: j, giusta, offese, win, ...c };
+  cambiaFama(p, win ? 'vinta' : 'persa', q, datiVicina(p, j).nome);
   if (win) {
     v.sottomessa = q;
     v.animo = Math.min(v.animo, POTERE.sottomessa.animoMax);

@@ -61,6 +61,8 @@
  */
 import { ha, PERSONAGGI } from '../../domain/personaggi';
 import { aiutoInScudi } from '../../domain/vicine';
+import { cambiaFama } from '../../domain/fama';
+import { FEUDI } from '../../domain/rank';
 import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, perdeSoccorso, pesteCitta, recluteDisponibili, uominiPartiti } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
@@ -1158,6 +1160,13 @@ function publish(g: Game, w: WarResult): void {
   note(g, w.defender, 'besieged', { attacker: w.attacker, held: w.win ? 0 : 1, lost: w.defenderLost, servi: w.serviLost, scudi: w.scudi, grano: w.grano, acri: w.acri, round: w.round ?? 1, rings: w.rings ?? 0, bombard: w.bombard ?? 0, ...datiResa(w), ...(w.alleato ? { ally: w.alleato.owner } : {}) });
   // attacco comune: anche l'alleato ha combattuto, con la sua parte di perdite e bottino
   const x = w.alleato;
+  // la fama d'armi (vista moderna, src/domain/fama.ts): chi vince e chi perde; il difensore che regge l'assalto ne guadagna di più
+  if (g.state.options.contado) {
+    const ps = g.state.players, nome = (i: number) => FEUDI[ps[i].feudo];
+    cambiaFama(ps[w.attacker], w.win ? 'vinta' : 'persa', w.q, nome(w.defender));
+    cambiaFama(ps[w.defender], w.win ? 'assedioPerso' : 'assedioRetto', w.q, nome(w.attacker));
+    if (x) cambiaFama(ps[x.owner], w.win ? 'vinta' : 'persa', w.q, nome(w.defender));
+  }
   if (x) {
     g.pericolo(x.owner, 'battaglia', w.win ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
     note(g, x.owner, 'war', { ...data, sent: x.sent, lost: x.lost, scudi: x.scudi, grano: x.grano, cat: x.cat, ...datiResa(perAlleato(w)), ally: w.attacker });

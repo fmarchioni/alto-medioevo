@@ -49,6 +49,7 @@ import { consigliereDi, pagaConsigliere } from './consigliere';
 import type { Rng } from './rng';
 import type { ActionResult, AnnataKind, CadutiSoccorso, BotLevel, ChronicleFact, EsitoScontro, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
+import { cambiaFama, fineAnnoFama, pagaFazione, SCELTE_PAGATE } from './fama';
 
 export interface NewPlayer {
   name: string;
@@ -1753,6 +1754,7 @@ export class Game {
     if (f.servi + f.soldati <= 0) return { ok: false, reason: 'non avete uomini da mandare' };
     const b = this.player.borghi![i], e = assaltaCovo(this.player, b, f, this.state.q, () => this.rng.next(), campo);
     this.rules?.onCovo?.(this, b.nome, e.soldati, e.esito === 'vittoria');
+    if (this.state.options.contado && e.esito === 'vittoria') cambiaFama(this.player, 'covo', this.state.q, b.nome);
     this.log(`assalta il covo di ${b.nome}: ${e.esito}, ${e.servi + e.soldati} caduti`);
     this.record({ t: 'covo', nome: b.nome, ...e });
     this.sync();
@@ -2149,6 +2151,13 @@ export class Game {
       }
       outcome.leva = LEVA_SOLDATI;
     }
+    // la fama d'armi (vista moderna, src/domain/fama.ts): la battaglia, o la fazione pagata, o il sacco lasciato fare
+    if (this.state.options.contado) {
+      const nome = ph.faction.charAt(0).toUpperCase() + ph.faction.slice(1), q = this.state.q;
+      if (outcome.win !== undefined) cambiaFama(this.player, outcome.win ? 'vinta' : 'persa', q, nome);
+      else if (SCELTE_PAGATE.includes(option)) pagaFazione(this.player, q, nome);
+      else if (option === 'saccheggio') cambiaFama(this.player, 'saccoSubito', q, nome);
+    }
     if (outcome.win !== undefined) {
       Object.assign(outcome, combattuta?.uomini ?? { nemici, difesa });
       this.pericolo(this.state.current, 'battaglia', outcome.win ? RISCHIO_BATTAGLIA.vinta : RISCHIO_BATTAGLIA.persa);
@@ -2523,6 +2532,11 @@ export class Game {
         this.record({ t: 'borghi', tributo });
       }
       crescitaBorghi(p, st.scalars.borghi, st.q);
+    }
+    // la fama d'armi: l'imbelle, da conte in su senza un soldato (solo dove i soldati ci sono), poi torna verso la media
+    if (st.options.contado) {
+      if (this.rules?.factionDefense && rankOf(p) >= 1 && this.soldatiSignore() <= 0) cambiaFama(p, 'imbelle', st.q);
+      fineAnnoFama(p);
     }
     if (p.vicine) {
       fineAnnoVicine(p, st.scalars.vicine);

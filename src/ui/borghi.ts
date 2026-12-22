@@ -7,7 +7,8 @@ import { ANNATA_LABEL } from '../domain/annate';
 import { animoBorgo, disoccupati, serviMancanti, uominiChiamati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import { CONTADO, STILI_CONTADO, type StileContado } from '../domain/contado';
 import type { Game } from '../domain/turn';
-import { animoVicina, casusDi, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, GUERRA, perchéNoGuerra, uominiVicina, type CasusBelli, costoPatto, datiVicina, donoMax, forzaVicina, potenzaVicina, perchéNonSottomessa, perchéNoPatto, POTERE, scudiPerPunto, soccorsoVicine, trafficiVicina, tributoSottomessa, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
+import { FAMA, famaOf, NOME_MOTIVO, parolaFama } from '../domain/fama';
+import { animoVicina, casusDi, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, GUERRA, perchéNoGuerra, uominiVicina, type CasusBelli, costoPatto, datiVicina, donoMax, forzaVicina, forzaVista, potenzaVicina, perchéNonSottomessa, perchéNoPatto, POTERE, scudiPerPunto, soccorsoVicine, trafficiVicina, tributoSottomessa, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
 import { scenaFigure } from './investiture';
@@ -258,7 +259,7 @@ function notiziePotere(g: Game): string[] {
     ...x.risposte.map(r => r.tipo === 'tributo' && r.sacco
       ? `Non avete pagato il tributo: gli uomini di ${nome(r.citta)} hanno saccheggiato ${r.sacco.borgo >= 0 ? p.borghi?.[r.sacco.borgo]?.nome ?? 'un borgo' : 'il contado'}, portando via <b>${n(r.sacco.grano)}</b> misure di grano${r.sacco.gente ? ` e ${n(r.sacco.gente)} anime` : ''}.${r.sacco.preso ? ` <b>Il borgo ora è di ${nome(r.citta)}</b>, e il suo vassallaggio va a lei: per riaverlo dovete sottometterla.` : ' Se rifiutate ancora, il borgo se lo prende.'}`
       : `Non avete risposto a ${nome(r.citta)}, che vi chiedeva aiuto: se n'è ricordata${r.ribelle ? ', e non vi è più sottomessa' : ''}.`),
-    ...x.tributi.map(t => `${nome(t.citta)}, che vi è sottomessa, vi ha pagato il tributo: <b>${n(t.scudi)}</b> scudi.`),
+    ...x.tributi.map(t => t.protezione ? `${nome(t.citta)}, che ha il patto con voi, vi ha pagato <b>${n(t.scudi)}</b> scudi: vi vuole come protettore, per la vostra fama d'armi.` : `${nome(t.citta)}, che vi è sottomessa, vi ha pagato il tributo: <b>${n(t.scudi)}</b> scudi.`),
     ...x.ribelli.map(j => `<b>${nome(j)} si è ribellata</b>: non vi è più sottomessa e non vi paga più il tributo.`),
     ...x.pattiRotti.map(j => `${nome(j)} vi è diventata fredda, e il patto è rotto.`),
     ...(x.guerre ?? []).map(w => {
@@ -287,7 +288,7 @@ function potereCitta(g: Game, j: number): string {
     const gg = p.guerraVicine?.q === q ? p.guerraVicine : undefined, rivale = r.controCitta !== undefined ? datiVicina(p, r.controCitta).nome : '';
     const chiede = r.tipo === 'uomini' ? `${n(r.qty)} soldati` : `${n(r.qty)} misure di grano`;
     const testo = r.tipo === 'tributo'
-      ? `<b>${d.nome} vi chiede un tributo di ${n(r.qty)} scudi</b>: ha ${n(potenzaVicina(p, j))} di forza contro la vostra ${n(forza)}, e vi crede deboli.
+      ? `<b>${d.nome} vi chiede un tributo di ${n(r.qty)} scudi</b>: ha ${n(potenzaVicina(p, j))} di forza contro la vostra ${n(forza)}, che con la vostra fama d'armi le pare ${n(forzaVista(p, forza))}, e vi crede deboli.
         Se rifiutate, i suoi ${n(uominiVicina(p, j))} uomini marciano su un borgo: potete difendervi (vi riesce circa ${suDieci(chanceDifesa(p, j, forza))}) e, se vincete, per ${GUERRA.tregua} anni non vi chiede più niente; o lasciarlo saccheggiare${(v.rifiuti ?? 0) >= 1 ? ', e questa volta se lo prende' : ''}.`
       : gg && r.controCitta !== undefined
         ? (j === gg.att
@@ -328,7 +329,7 @@ function cittaVicine(g: Game): string {
   if (!mm.length) return '';
   const righe = mm.map((m, j) => {
     const v = p.vicine![j], d = datiVicina(p, j), no = chiusaVicina(p, j, q);
-    const testa = `<td><b>${d.nome}</b><br><small>${VOCAZIONE[d.vocazione]}, a ${d.km} km</small><br><small>${n(v.gente)} anime${variazione(v.variazione)} · ${n(forzaVicina(p, j))} soldati</small><br><small>forza ${n(potenzaVicina(p, j))} (la vostra ${n(g.forzaSignore())})</small></td>
+    const testa = `<td><b>${d.nome}</b><br><small>${VOCAZIONE[d.vocazione]}, a ${d.km} km</small><br><small>${n(v.gente)} anime${variazione(v.variazione)} · ${n(forzaVicina(p, j))} soldati</small><br><small>forza ${n(potenzaVicina(p, j))} (la vostra ${n(g.forzaSignore())}${forzaVista(p, g.forzaSignore()) !== Math.round(g.forzaSignore()) ? `; con la vostra fama le pare ${n(forzaVista(p, g.forzaSignore()))}` : ''})</small></td>
       <td>${m.annata === 'carestia' ? '<b class="fame">ha fame</b>' : ANNATA_LABEL[m.annata]}<br><small>${ANIMO_CITTA[animoVicina(v)]} (${Math.round(v.animo)})${v.sottomessa !== undefined ? ', sottomessa' : v.patto !== undefined ? ', col patto' : ''}</small><br><small>${aiutoCitta(g, j)}</small></td>`;
     if (no) return `<tr>${testa}<td colspan="3">${no}</td></tr>${potereCitta(g, j)}`;
     const vendi = Math.min(m.compra, Math.floor(p.grano)), compra = compraMaxCitta(p, j, m, q), dono = donoMax(p, j, m);
@@ -341,6 +342,7 @@ function cittaVicine(g: Game): string {
   }).join('');
   const t = (j: number) => n(trafficiVicina(p, j));
   return `<h4>Le città del cerchio</h4>
+    ${famaRiga(g)}
     <table class="ext-table borghi citta-vicine"><thead><tr><th>Città</th><th>Come sta</th><th>Vendere grano (nel granaio ${n(p.grano)})</th><th>Comprare grano</th><th>Doni ai notabili</th></tr></thead><tbody>${righe}</tbody></table>
     ${regole(`<p>Ogni città scambia ogni anno grano quanto i suoi traffici (${mm.map((_, j) => `${datiVicina(p, j).nome} ${t(j)} misure`).join(', ')}): ne compra di più quando ha fame, ne vende quando il raccolto è buono.
       La mercantile paga il vostro grano il ${Math.round(VICINE.premio.mercantile * 100)}% in più, la mista il ${Math.round(VICINE.premio.mista * 100)}%, ma il viaggio costa il ${Math.round(VICINE.viaggio * 20 * 100)}% ogni 20 km. I sei beni non li compra: vanno alla fiera.
@@ -359,7 +361,19 @@ function cittaVicine(g: Game): string {
       La guerra è giusta se avete una ragione, che vale ${GUERRA.casus} anni: vi ha saccheggiato un borgo, ha assalito la città che avete difeso, vi era sottomessa e si è ribellata, o vi ha chiuso i mercati perché state con la sua rivale.
       Senza una ragione le altre città vi temono (perdono ${GUERRA.ingiusta.animo} punti d'animo), la mercantile vi chiude i mercati per un anno e i borghi vi sono meno grati.</p>
       <p><b>Ogni città rende a modo suo.</b> La mercantile rende da amica: sottomessa, i mercanti se ne vanno (i traffici calano a ${Math.round(GUERRA.sottomessa.mercantile.traffici * 100)} su cento) e paga metà tributo. La guerriera rende da sottomessa o da alleata: vi manda uomini, e paga di più.
-      Da granduca, la guerriera può muovere guerra alla mercantile: vi chiedono aiuto tutte e due, e chi aiutate l'una l'altra vi chiude i mercati.</p>`, 'Regole delle città')}`;
+      Da granduca, la guerriera può muovere guerra alla mercantile: vi chiedono aiuto tutte e due, e chi aiutate l'una l'altra vi chiude i mercati.</p>
+      <p><b>La fama d'armi.</b> Va da 0 a 100, parte da ${FAMA.inizio} (media) e ogni anno torna un po' verso il mezzo.
+      Sale con le battaglie vinte (+${FAMA.passi.vinta}), gli assalti respinti (+${FAMA.passi.assedioRetto}), l'aiuto mandato a chi ve lo chiede (+${FAMA.passi.aiutoDato}), i covi spazzati (+${FAMA.passi.covo}).
+      Scende con le battaglie perse (${FAMA.passi.persa}), le fazioni pagate (${FAMA.passi.fazionePagata}, ${FAMA.passi.fazionePagataAncora} se le avete pagate anche l'anno prima), i tributi pagati alle città (${FAMA.passi.tributoPagato}), i borghi lasciati al sacco (${FAMA.passi.saccoLasciato}), l'aiuto negato (${FAMA.passi.aiutoNegato}) e, dove ci sono i soldati, ogni anno da conte in su senza un soldato (${FAMA.passi.imbelle}).
+      Le città vedono la vostra forza per la vostra fama: da metà, con fama zero, a una volta e mezza, con fama cento; da quella forza vista dipendono il tributo e la sottomissione (la battaglia invece si combatte con la forza vera).
+      La guerriera vi si avvicina ogni anno se avete fama alta e si allontana se è bassa (la mista la metà), e non fa il patto sotto ${FAMA.guerriera.patto}. La mercantile col patto vi paga come suo protettore da ${FAMA.mercantile.protettore} in su, e sotto ${FAMA.mercantile.scudi} non vi manda scudi in guerra.</p>`, 'Regole delle città')}`;
+}
+
+/** La fama d'armi in testa alle città: quanta, e perché è cambiata quest'anno o l'anno scorso. */
+function famaRiga(g: Game): string {
+  const p = g.player, f = famaOf(p), a = p.famaAnno;
+  const voci = a && a.q >= g.state.q - 1 ? a.voci.map(v => `${v.d > 0 ? '+' : ''}${Math.round(v.d)} ${NOME_MOTIVO[v.perche]}${v.con ? ` (${v.con})` : ''}`) : [];
+  return `<p class="fama-armi">La vostra fama d'armi è <b>${parolaFama(f)}</b> (${Math.round(f)} su 100)${voci.length ? `: ${a!.q === g.state.q ? "quest'anno" : "l'anno scorso"} ${voci.join(', ')}` : ''}.</p>`;
 }
 
 /** Il pannello dei borghi. */

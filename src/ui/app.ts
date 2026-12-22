@@ -70,6 +70,7 @@ import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, tit
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
+import { FAMA, famaOf, parolaFama } from '../domain/fama';
 import { datiVicina, perchéNoGuerra } from '../domain/vicine';
 import { anteprimaCompra, borghiQuestion, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
@@ -1791,6 +1792,9 @@ export function renderScene(sc: { year: number; list: YearScene[]; i: number }):
 }
 
 /** Barra delle risorse in alto, sempre visibile. */
+/** La fama d'armi nella barra: lo scudo con la spada. */
+const FAMA_ICO = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 2 L20 5 V11 C20 16 16.5 20 12 22 C7.5 20 4 16 4 11 V5 Z" fill="#3a5a8c" stroke="#1f3352"/><path d="M12 6 V17 M9 14 H15" stroke="#e8d9a8" stroke-width="1.8"/></svg>';
+
 function resourceBar(g: Game, exp: Expansion | null): string {
   const p = g.player, sc = g.state.scalars;
   // vista moderna: medaglioni dipinti al posto delle icone disegnate
@@ -1804,7 +1808,12 @@ function resourceBar(g: Game, exp: Expansion | null): string {
   // l'espansione aggiunge una seconda riga (Spade e Castelli: soldati, torri, catapulte)
   const espansione = exp?.view.resourceBar?.(g) ?? [];
   // mercati e opifici in tutte le modalità: in testa alla seconda riga, se l'espansione non li mette già al suo posto
-  const extra = espansione.some(x => 'botteghe' in x) ? espansione : [...bottegheBar(p), ...espansione];
+  const extra = espansione.some(x => 'botteghe' in x) ? [...espansione] : [...bottegheBar(p), ...espansione];
+  // la fama d'armi (vista moderna, src/domain/fama.ts), in fondo alla seconda riga come il prestigio mercantile
+  if (g.state.options.contado) {
+    const f = famaOf(p);
+    extra.push({ ico: FAMA_ICO, value: parolaFama(f), label: `fama d'armi (${Math.round(f)})`, low: f < FAMA.soglie[1] });
+  }
   return `<div class="resource-bar">
     ${item(icons.grano, 'grano', fmt(p.grano), p.grano < sc.domanda ? 'low' : '')}
     ${item(icons.scudi, 'scudi', fmt(p.scudi), p.scudi < 0 ? 'low' : '')}

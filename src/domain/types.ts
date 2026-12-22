@@ -133,6 +133,12 @@ export interface Player {
   potereVicine?: import('./vicine').AnnoPotere & { q: number };
   /** la guerra fra la guerriera e la mercantile del cerchio, quest'anno (src/domain/vicine.ts, GUERRA.rivalita) */
   guerraVicine?: import('./vicine').GuerraFraCitta;
+  /** la fama d'armi (vista moderna, src/domain/fama.ts): da 0 a 100, 50 se assente */
+  fama?: number;
+  /** le voci della fama dell'ultimo anno in cui è cambiata */
+  famaAnno?: import('./fama').AnnoFama;
+  /** l'ultimo anno (q) in cui avete pagato una fazione */
+  fazionePagata?: number;
   /** il cerchio più largo raggiunto (src/domain/contado.ts): quello che si vede, anche se il titolo si perde */
   cerchio?: number;
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
