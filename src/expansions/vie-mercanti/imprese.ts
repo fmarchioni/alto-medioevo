@@ -7,12 +7,12 @@
  * - Il vino annacquato: il vino in magazzino cresce della metà (al più 600
  *   botti). Per tre anni ogni consegna di vino alla fiera può essere scoperta
  *   (fiera.ts): niente pagamento, multa, prestigio perduto, fuori dalla fiera.
- * - Il contrabbando del Corno d'Oro: manufatti imbarcati per Costantinopoli
+ * - Il contrabbando del Corno d'Oro: beni d'arredo imbarcati per Costantinopoli
  *   senza dogana; dopo due anni rendono da 3 a 5 volte il prezzo di fiera,
  *   ma la nave può essere fermata, e il signore arrestato (meno con un porto).
  * - Il console comprato: alla fiera un contratto è vostro al prezzo base,
  *   qualunque cosa offrano gli altri; ma si può sapere (fiera.ts).
- * - Il fondaco del mercante fallito: vino e manufatti a 5 scudi l'unità, con
+ * - Il fondaco del mercante fallito: un bene della tavola e uno d'arredo a 5 scudi l'unità, con
  *   una carovana da Pisa; una parte si scopre guasta all'arrivo.
  */
 import { ha, PERSONAGGI } from '../../domain/personaggi';
@@ -21,7 +21,7 @@ import { registerEvents } from '../../domain/events';
 import type { Game } from '../../domain/turn';
 import type { ActionResult, Player } from '../../domain/types';
 import { hasPort, travelYears } from './geografia';
-import type { MerciState } from './merci';
+import { CLASSE_NOME, liberaDi, MERCI, merciDi, prelevaClasse, type Merce, type MerciState } from './merci';
 
 export type ImpresaMercId = 'annacquato' | 'contrabbando' | 'console' | 'fallito';
 export const IMPRESE_MERC: ImpresaMercId[] = ['annacquato', 'contrabbando', 'console', 'fallito'];
@@ -45,7 +45,7 @@ export const ANNACQUA_QUOTA = 0.5;
 export const ANNACQUA_MAX = 600;
 export const ANNACQUA_ANNI = 3;
 
-/** Contrabbando: manufatti imbarcati, anni di viaggio, prezzo di fiera e moltiplicatore, rischi. */
+/** Contrabbando: beni d'arredo imbarcati, anni di viaggio, prezzo di fiera e moltiplicatore, rischi. */
 export const CONTRABBANDO_MIN = 100;
 export const CONTRABBANDO_MAX = 500;
 export const CONTRABBANDO_ANNI = 2;
@@ -65,26 +65,33 @@ export interface CartaMerc {
   id: ImpresaMercId;
   /** anno (q) in cui è arrivata */
   dal: number;
-  /** mercante fallito: merce in vendita */
+  /** mercante fallito: merce in vendita, un bene della tavola e uno d'arredo */
+  merci?: [Merce, number][];
+  /** salvataggi di prima dei sei beni */
   vino?: number;
   manufatti?: number;
 }
 
 export interface Contrabbando { player: number; qty: number; arrive: number }
-export interface Fallimento { player: number; vino: number; manufatti: number; arrive: number }
+export interface Fallimento { player: number; merci?: [Merce, number][]; vino?: number; manufatti?: number; arrive: number }
+
+/** La merce del fondaco del fallito (le carte e le carovane di prima dei sei beni avevano vino e manufatti, cioè panni). */
+export const fondacoDi = (x: { merci?: [Merce, number][]; vino?: number; manufatti?: number }): [Merce, number][] =>
+  x.merci ?? ([['vino', x.vino ?? 0], ['panni', x.manufatti ?? 0]] as [Merce, number][]).filter(([, k]) => k > 0);
+export const fondacoQty = (x: Parameters<typeof fondacoDi>[0]) => fondacoDi(x).reduce((a, [, k]) => a + k, 0);
 
 /** Notizie delle imprese per un signore. */
 export type ImpresaDispatch =
   | { k: 'contrabbandoOk'; qty: number; gain: number }
   | { k: 'contrabbandoPreso'; qty: number; prestigio: number }
-  | { k: 'fallitoArrivo'; vino: number; manufatti: number; guastoVino: number; guastoManufatti: number };
+  | { k: 'fallitoArrivo'; merci: [Merce, number, number][] };
 
 export interface ImpreseState extends MerciState {
   imprese?: CartaMerc[][];
   contrabbandi?: Contrabbando[];
   fallimenti?: Fallimento[];
   annacqua?: number[];
-  /** ultimo arresto per contrabbando: chi e con quanti manufatti (per il racconto) */
+  /** ultimo arresto per contrabbando: chi e con quanti beni d'arredo (per il racconto) */
   arresto?: { player: number; qty: number; q: number };
 }
 
@@ -98,7 +105,8 @@ const between = (rnd: () => number, [a, b]: [number, number], step = 10) => a + 
 export function drawImpresa(g: Game, st: ImpreseState, i: number, id: ImpresaMercId, rnd: () => number): CartaMerc | null {
   const hand = (st.imprese ??= g.state.players.map(() => []))[i];
   if (hand.some(c => c.id === id)) return null;
-  const c: CartaMerc = { id, dal: g.state.q, ...(id === 'fallito' ? { vino: between(rnd, FALLITO_QTY), manufatti: between(rnd, FALLITO_QTY) } : {}) };
+  const pick = (k: 'tavola' | 'arredo') => merciDi(k)[Math.floor(rnd() * 3)];
+  const c: CartaMerc = { id, dal: g.state.q, ...(id === 'fallito' ? { merci: [[pick('tavola'), between(rnd, FALLITO_QTY)], [pick('arredo'), between(rnd, FALLITO_QTY)]] as [Merce, number][] } : {}) };
   hand.push(c);
   return c;
 }
@@ -136,15 +144,15 @@ export function waterWine(g: Game, st: ImpreseState): ActionResult & { added?: n
   return { ok: true, added };
 }
 
-/** Il contrabbando: i manufatti partono per Costantinopoli. */
+/** Il contrabbando: i beni d'arredo partono per Costantinopoli. */
 export function smuggle(g: Game, st: ImpreseState, qty: number): ActionResult {
   const no = open(g);
   if (no) return no;
   if (!cardOf(g, st, 'contrabbando')) return { ok: false, reason: 'non avete la carta' };
   const me = g.state.current, c = st.cantine[me];
-  if (!Number.isInteger(qty) || qty < CONTRABBANDO_MIN || qty > CONTRABBANDO_MAX) return { ok: false, reason: `si imbarcano da ${CONTRABBANDO_MIN} a ${CONTRABBANDO_MAX} manufatti` };
-  if (qty > c.manufatti) return { ok: false, reason: 'non avete tanti manufatti' };
-  c.manufatti -= qty;
+  if (!Number.isInteger(qty) || qty < CONTRABBANDO_MIN || qty > CONTRABBANDO_MAX) return { ok: false, reason: `si imbarcano da ${CONTRABBANDO_MIN} a ${CONTRABBANDO_MAX} ${CLASSE_NOME.arredo}` };
+  if (qty > liberaDi(c, 'arredo')) return { ok: false, reason: `non avete tanti ${CLASSE_NOME.arredo}` };
+  prelevaClasse(c, 'arredo', qty);
   (st.contrabbandi ??= []).push({ player: me, qty, arrive: g.state.q + CONTRABBANDO_ANNI });
   discard(g, st, 'contrabbando');
   return { ok: true };
@@ -160,11 +168,11 @@ export function buyBankrupt(g: Game, st: ImpreseState): ActionResult & { cost?: 
   const card = cardOf(g, st, 'fallito');
   if (!card) return { ok: false, reason: 'non avete la carta' };
   const me = g.state.current, p = g.player;
-  const vino = card.vino ?? 0, manufatti = card.manufatti ?? 0, cost = (vino + manufatti) * FALLITO_PREZZO;
+  const merci = fondacoDi(card), cost = fondacoQty(card) * FALLITO_PREZZO;
   if (p.scudi - cost < -p.credito) return { ok: false, reason: 'tesoro e credito insufficienti' };
   p.scudi -= cost;
   const arrive = g.state.q + travelYears(p.feudo, { piazza: 'pisa' });
-  (st.fallimenti ??= []).push({ player: me, vino, manufatti, arrive });
+  (st.fallimenti ??= []).push({ player: me, merci, arrive });
   discard(g, st, 'fallito');
   return { ok: true, cost, arrive };
 }
@@ -177,11 +185,15 @@ export function settleImprese(g: Game, st: ImpreseState, rnd: () => number, pres
   const me = g.state.current, q = g.state.q, p = g.player, c = st.cantine[me];
   for (const x of (st.fallimenti ?? []).filter(y => y.player === me && y.arrive <= q)) {
     const rot = () => FALLITO_GUASTO[0] + rnd() * (FALLITO_GUASTO[1] - FALLITO_GUASTO[0]);
-    const guastoVino = INT(x.vino * rot()), guastoManufatti = INT(x.manufatti * rot());
-    c.vino += x.vino - guastoVino;
-    c.manufatti += x.manufatti - guastoManufatti;
-    tell({ k: 'fallitoArrivo', vino: x.vino, manufatti: x.manufatti, guastoVino, guastoManufatti });
-    note('bankruptIn', { vino: x.vino - guastoVino, manufatti: x.manufatti - guastoManufatti });
+    const arrivo = fondacoDi(x).map(([m, k]): [Merce, number, number] => [m, k, INT(k * rot())]);
+    const data: Record<string, number> = {};
+    arrivo.forEach(([m, k, guasto], j) => {
+      c[m] += k - guasto;
+      data[`g${j}`] = MERCI.indexOf(m);
+      data[`q${j}`] = k - guasto;
+    });
+    tell({ k: 'fallitoArrivo', merci: arrivo });
+    note('bankruptIn', data);
   }
   st.fallimenti = (st.fallimenti ?? []).filter(y => !(y.player === me && y.arrive <= q));
   let arrested = false;

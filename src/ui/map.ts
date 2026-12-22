@@ -163,8 +163,24 @@ function piazzaMark(id: string): string {
 const GOOD_ICON: Record<string, string> = {
   vino: `<ellipse cx="0" cy="0" rx="8" ry="10" fill="#8a5a2b" stroke="#3e2617" stroke-width="1.5"/>
     <path d="M-8 -4 h16 M-8 4 h16" stroke="#2b2118" stroke-width="2"/><ellipse cx="0" cy="0" rx="2.6" ry="3" fill="#7a1f3d"/>`,
+  // i manufatti di prima dei sei beni: la cassa
   manufatti: `<rect x="-9" y="-7" width="18" height="14" rx="2" fill="#c9a46a" stroke="#3e2617" stroke-width="1.5"/>
     <path d="M-9 -1 h18 M0 -7 v14" stroke="#3e2617" stroke-width="1.5"/><path d="M-5 -10 h10 l-2 3 h-6z" fill="#4f7fa8"/>`,
+  // l'orcio
+  olio: `<path d="M-4 -10 h8 v3 q6 3 6 9 q0 8 -10 8 q-10 0 -10 -8 q0 -6 6 -9z" fill="#b5803f" stroke="#3e2617" stroke-width="1.5"/>
+    <ellipse cx="0" cy="1" rx="4" ry="3" fill="#a8a23a"/>`,
+  // la balla legata
+  lana: `<ellipse cx="0" cy="0" rx="10" ry="8" fill="#f1ead8" stroke="#3e2617" stroke-width="1.5"/>
+    <path d="M-10 0 h20 M0 -8 v16" stroke="#8a6a3a" stroke-width="1.6"/>`,
+  // le verghe
+  ferro: `<path d="M-10 4 l14 -10 l6 4 l-14 10z" fill="#7d8389" stroke="#2b2118" stroke-width="1.4"/>
+    <path d="M-7 8 l14 -10" stroke="#c8ccd0" stroke-width="1.2"/>`,
+  // la pezza arrotolata
+  panni: `<rect x="-10" y="-6" width="16" height="12" rx="2" fill="#a8476a" stroke="#3e2617" stroke-width="1.5"/>
+    <ellipse cx="6" cy="0" rx="4" ry="6" fill="#c76a8c" stroke="#3e2617" stroke-width="1.5"/>`,
+  // il sacco
+  sale: `<path d="M-5 -10 h10 l-2 4 q8 4 7 12 q-1 4 -10 4 q-9 0 -10 -4 q-1 -8 7 -12z" fill="#ece6d6" stroke="#3e2617" stroke-width="1.5"/>
+    <path d="M-3 -6 h6" stroke="#8a6a3a" stroke-width="1.6"/>`,
 };
 
 /** Punto della curva (quadratica, un po' arcuata) fra a e b al tempo t. */

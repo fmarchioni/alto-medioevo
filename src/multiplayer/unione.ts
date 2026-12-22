@@ -7,7 +7,7 @@
 /** Cose del solo turno in corso, o sorte: ogni copia ha le sue, non si uniscono. */
 const DEL_TURNO = /^\.(phase|scalars|spoiledThisYear|current|rngState)$|\.inbox$|\.rng$/;
 /** Quantità: due signori che le toccano si sommano. */
-const QUANTITA = /\.(scudi|servi|grano|acri|soldati|catapulte|vino|manufatti|vigneti|prestigio|grazie|anime|taglia|vassalli|favore|rancore|beni|legit|mercato|opificio|palazzo)(\.[^.]+|\[\d+\])?$/;
+const QUANTITA = /\.(scudi|servi|grano|acri|soldati|catapulte|vino|manufatti|panni|olio|lana|ferro|sale|vigneti|prestigio|grazie|anime|taglia|vassalli|favore|rancore|beni|legit|mercato|opificio|palazzo)(\.[^.]+|\[\d+\])?$/;
 /** Elenchi con un posto per signore (o per borgo, per luogo): si uniscono posto per posto. */
 const PER_POSTO = new Set(('players casate seq cantine prestigio mura muraNuove soldati rango catapulte torri lastWar lastDrive spia leve giocata mercenari tregue piani ' +
   'carte acquisti disonore banchetti feste imprese annacqua sensale consiglieri tesori renditeUltime borghi ultima rendita proposta rancore richiesta spregio epidemie quote esclusi chiamato doni reprimere').split(' '));

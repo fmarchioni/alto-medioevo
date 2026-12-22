@@ -1,20 +1,24 @@
 /**
- * Le vie dei mercanti: vino e manufatti.
+ * Le vie dei mercanti: i sei beni (2026-12-22, prima vino e manufatti).
  *
- * - Vigneti: si piantano nei dispendimenti su 25 acri del feudo, che smettono
- *   di dare grano al raccolto. Ogni anno danno vino, più nelle annate buone.
- *   Il vino non sfama e in magazzino ne va perduto un poco ogni anno.
- * - Opifici: oltre alla gabella sul commerzio, producono manufatti, più se gli
- *   artigiani sono contenti. I manufatti non si guastano.
- * - Mercanti di passaggio: ogni anno comprano qualunque quantità, pagando
- *   subito ma poco (il prezzo cambia di anno in anno).
- * - Al mercato i mercanti di passaggio anche vendono: poca merce, al più
- *   FORESTIERI_MAX unità l'anno per merce, qualche scudo più cara di quanto la
- *   pagano; si paga e si riceve subito. Con la Dinastia, quando c'è un re, costano di più.
- * - Con i borghi vicini, alcuni vengono dai borghi riconoscenti: pagano di più,
- *   per una quantità limitata, e portano altra merce da vendere.
- * - Il fondaco fra signori non c'è più (1.17.0): i banchi e le carovane dei
- *   salvataggi vecchi si chiudono da soli (sellUnsold, settleCaravans).
+ * - Ogni feudo produce due beni (BENI_FEUDO): uno dai campi e uno dalle officine. Ogni bene lo producono tre feudi.
+ * - I campi (vigneti, uliveti, pascoli) si piantano nei dispendimenti su 25 acri del feudo, che smettono di dare grano al
+ *   raccolto. Ogni anno danno il bene dei campi del feudo (vino, olio o lana), più nelle annate buone.
+ * - Le officine (gli opifici di prima): oltre alla gabella sul commerzio, producono il bene delle officine del feudo
+ *   (ferro, panni o sale), più se gli artigiani sono contenti.
+ * - Due classi (CLASSE): i beni della tavola (vino, olio, sale) vanno ai banchetti e alle nozze, quelli d'arredo (panni,
+ *   ferro, lana) al palazzo e alla cattedrale. Chi non produce una classe la compra.
+ * - Vino e olio in magazzino si guastano un poco ogni anno; gli altri no.
+ * - Mercanti di passaggio: ogni anno comprano qualunque quantità, pagando subito ma poco (il prezzo cambia di anno in
+ *   anno e da bene a bene).
+ * - Al mercato i mercanti di passaggio anche vendono: poca merce, al più FORESTIERI_MAX unità l'anno per bene, qualche
+ *   scudo più cara di quanto la pagano; si paga e si riceve subito. Con la Dinastia, quando c'è un re, costano di più.
+ * - Con i borghi vicini, alcuni vengono dai borghi riconoscenti: pagano di più, per una quantità limitata, e portano
+ *   altra merce da vendere.
+ * - Il fondaco fra signori non c'è più (1.17.0): i banchi e le carovane dei salvataggi vecchi si chiudono da soli
+ *   (sellUnsold, settleCaravans).
+ * - Salvataggi di prima dei sei beni: i manufatti diventano il bene delle officine del feudo, i vigneti i suoi campi
+ *   (normalizzaMerci).
  */
 import { mercantiBorghi, pesteCitta, vendiAiBorghi } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
@@ -30,30 +34,73 @@ import { haOpera } from '../../domain/ere';
 /** Le ere: una carovana viaggia più veloce se chi spedisce o chi riceve ha costruito strade e ponti. */
 export const conStrade = (...ps: Player[]) => ps.some(p => haOpera(p, 'strade'));
 
-export type Merce = 'vino' | 'manufatti';
-export const MERCI: Merce[] = ['vino', 'manufatti'];
-export const UNITA: Record<Merce, [string, string]> = { vino: ['botte', 'botti'], manufatti: ['pezzo', 'pezzi'] };
+export type Merce = 'vino' | 'panni' | 'olio' | 'lana' | 'ferro' | 'sale';
+/** L'ordine conta: le note della cronaca salvano l'indice (0 vino e 1 panni, dove prima c'erano vino e manufatti). */
+export const MERCI: Merce[] = ['vino', 'panni', 'olio', 'lana', 'ferro', 'sale'];
+export type MerceCampo = 'vino' | 'olio' | 'lana';
+export type MerceOfficina = 'ferro' | 'panni' | 'sale';
+export const MERCI_CAMPO: MerceCampo[] = ['vino', 'olio', 'lana'];
+export const MERCI_OFFICINA: MerceOfficina[] = ['ferro', 'panni', 'sale'];
+export const daiCampi = (m: Merce): m is MerceCampo => (MERCI_CAMPO as Merce[]).includes(m);
 
-/** Un vigneto: 25 acri piantati a vite, al prezzo di 25 acri di terra. */
+/** I due beni di ciascun feudo, nello stesso ordine di FEUDI: uno dei campi e uno delle officine. */
+export const BENI_FEUDO: readonly { campo: MerceCampo; officina: MerceOfficina }[] = [
+  { campo: 'lana', officina: 'ferro' }, // Taurinum: pascoli alpini e miniere delle valli
+  { campo: 'lana', officina: 'panni' }, // Mediolanum: lana della pianura, tessitori
+  { campo: 'vino', officina: 'ferro' }, // Verona: Valpolicella e ferro delle Alpi
+  { campo: 'vino', officina: 'sale' }, // Ravenna: vigne di Romagna e saline
+  { campo: 'olio', officina: 'panni' }, // Roma: uliveti della Sabina, tessitori
+  { campo: 'lana', officina: 'ferro' }, // Beneventum: greggi dell'Appennino, fabbri
+  { campo: 'vino', officina: 'panni' }, // Neapolis: vigne di Campania, tessitori
+  { campo: 'olio', officina: 'sale' }, // Barium: uliveti di Puglia e saline
+  { campo: 'olio', officina: 'sale' }, // Panormus: uliveti di Sicilia e saline di Trapani
+];
+export const beniDi = (feudo: number) => BENI_FEUDO[feudo] ?? BENI_FEUDO[0];
+/** Il feudo produce questo bene. */
+export const produceIl = (feudo: number, m: Merce) => beniDi(feudo).campo === m || beniDi(feudo).officina === m;
+
+/** Le due classi: la tavola (banchetti, nozze) e l'arredo (palazzo, cattedrale). */
+export type Classe = 'tavola' | 'arredo';
+export const CLASSI: Classe[] = ['tavola', 'arredo'];
+export const CLASSE: Record<Merce, Classe> = { vino: 'tavola', olio: 'tavola', sale: 'tavola', panni: 'arredo', ferro: 'arredo', lana: 'arredo' };
+export const CLASSE_NOME: Record<Classe, string> = { tavola: 'beni della tavola', arredo: "beni d'arredo" };
+export const merciDi = (k: Classe) => MERCI.filter(m => CLASSE[m] === k);
+
+export const UNITA: Record<Merce, [string, string]> = {
+  vino: ['botte', 'botti'], olio: ['orcio', 'orci'], lana: ['balla', 'balle'], ferro: ['verga', 'verghe'], panni: ['pezza', 'pezze'], sale: ['sacco', 'sacchi'],
+};
+/** Nome del bene dopo "di": "12 botti di vino", "3 pezze di panno". */
+export const NOME_MERCE: Record<Merce, string> = { vino: 'vino', olio: 'olio', lana: 'lana', ferro: 'ferro', panni: 'panno', sale: 'sale' };
+/** Nome del bene da solo, per i titoli e le tabelle. */
+export const TITOLO_MERCE: Record<Merce, string> = { vino: 'Vino', olio: 'Olio', lana: 'Lana', ferro: 'Ferro', panni: 'Panni', sale: 'Sale' };
+/** "12 botti di vino": la quantità già scritta (con i separatori della vista). */
+export const unitaDi = (m: Merce, k: number, scritto: string = String(k)) => `${scritto} ${UNITA[m][k === 1 ? 0 : 1]} di ${NOME_MERCE[m]}`;
+/** I campi di ciascun bene dei campi. */
+export const CAMPO: Record<MerceCampo, [string, string]> = { vino: ['vigneto', 'vigneti'], olio: ['uliveto', 'uliveti'], lana: ['pascolo', 'pascoli'] };
+export const campoDi = (feudo: number, k: number) => CAMPO[beniDi(feudo).campo][k === 1 ? 0 : 1];
+
+/** Un campo: 25 acri a vite, ulivo o pascolo, al prezzo di 25 acri di terra. */
 export const VIGNETO_ACRI = ACRI_PER_ACQUISTO;
 export const VIGNETO_COST = COSTS.terre;
 /** Acri che restano comunque a grano. */
 export const ACRI_GRANO_MIN = 250;
-/** Botti di vino di un vigneto in un'annata media. */
-export const VINO_PER_VIGNETO = 40;
-/** Pezzi di manufatti di un opificio in un anno, con gli artigiani contenti. */
-export const MANUFATTI_PER_OPIFICIO = 120;
-/** Vino che si guasta in magazzino ogni anno. */
-export const VINO_GUASTO = 0.02;
+/** Unità del bene dei campi che un campo dà in un'annata media. */
+export const RESA_CAMPO = 40;
+/** Unità del bene delle officine di un'officina in un anno, con gli artigiani contenti. */
+export const RESA_OFFICINA = 120;
+/** Merce che si guasta in magazzino ogni anno. */
+export const GUASTO: Partial<Record<Merce, number>> = { vino: 0.02, olio: 0.02 };
 /** Prezzi dei mercanti di passaggio (scudi l'unità): da min a max, secondo l'anno. */
-export const PREZZO_PASSAGGIO: Record<Merce, { min: number; max: number }> = { vino: { min: 4, max: 6 }, manufatti: { min: 4, max: 6 } };
+export const PREZZO_PASSAGGIO: Record<Merce, { min: number; max: number }> = Object.fromEntries(MERCI.map(m => [m, { min: 4, max: 6 }])) as Record<Merce, { min: number; max: number }>;
 
-export interface Cantina {
-  vino: number;
-  manufatti: number;
+export type Scorte = Record<Merce, number>;
+export const scorteVuote = (): Scorte => ({ vino: 0, panni: 0, olio: 0, lana: 0, ferro: 0, sale: 0 });
+
+export interface Cantina extends Scorte {
+  /** i campi del feudo (vigneti, uliveti o pascoli, secondo il suo bene dei campi): il nome resta dei salvataggi vecchi */
   vigneti: number;
   /** produzione dell'ultimo anno (per i resoconti) */
-  prodotto?: { q: number; vino: number; manufatti: number };
+  prodotto?: { q: number } & Partial<Scorte>;
 }
 
 /** Mercanti di passaggio che vendono al mercato: al più tante unità l'anno per merce e per signore, e il ricarico sul loro prezzo d'acquisto. */
@@ -98,19 +145,20 @@ export interface MerciState {
   carovane: Carovana[];
   nextId: number;
   /** merce comprata quest'anno dai mercanti di passaggio, per signore (assente nei salvataggi vecchi) */
-  acquisti?: ({ q: number; vino: number; manufatti: number } | null)[];
+  acquisti?: (({ q: number } & Partial<Scorte>) | null)[];
 }
 
-export const emptyCantina = (): Cantina => ({ vino: 0, manufatti: 0, vigneti: 0 });
+export const emptyCantina = (): Cantina => ({ ...scorteVuote(), vigneti: 0 });
 
-/** Vigneti che il feudo può avere: devono restare ACRI_GRANO_MIN acri a grano. */
+/** Campi che il feudo può avere: devono restare ACRI_GRANO_MIN acri a grano. */
 export const maxVigneti = (p: Player) => Math.max(0, Math.floor((p.acri - ACRI_GRANO_MIN) / VIGNETO_ACRI));
 
 /** Prezzi dei mercanti di passaggio nell'anno q: uguali per tutti, sorteggiati dall'anno. */
 export function passingPrices(q: number): Record<Merce, number> {
   const r = new Mulberry32(((q + 1) * 2654435761) ^ 0x7e1a);
   const pick = (m: Merce) => PREZZO_PASSAGGIO[m].min + Math.floor(r.next() * (PREZZO_PASSAGGIO[m].max - PREZZO_PASSAGGIO[m].min + 1));
-  return { vino: pick('vino'), manufatti: pick('manufatti') };
+  // nell'ordine di MERCI: vino e panni hanno i prezzi che avevano vino e manufatti
+  return Object.fromEntries(MERCI.map(m => [m, pick(m)])) as Record<Merce, number>;
 }
 
 /**
@@ -120,14 +168,14 @@ export function passingPrices(q: number): Record<Merce, number> {
 export function passingOffer(q: number, re = false): Record<Merce, { qty: number; price: number }> {
   const r = new Mulberry32(((q + 1) * 40503) ^ 0x51f0), buy = passingPrices(q), extra = re ? RICARICO_CON_RE : 0;
   const one = (m: Merce) => ({ qty: FORESTIERI_MIN + Math.floor(r.next() * (FORESTIERI_MAX - FORESTIERI_MIN + 1)), price: buy[m] + FORESTIERI_RICARICO + extra });
-  return { vino: one('vino'), manufatti: one('manufatti') };
+  return Object.fromEntries(MERCI.map(m => [m, one(m)])) as Record<Merce, { qty: number; price: number }>;
 }
 
 /** Quanta merce i mercanti di passaggio (e quelli dei borghi amici) vendono ancora quest'anno al signore i. */
 export function passingLeft(g: Game, st: MerciState, i: number, good: Merce): number {
   const a = st.acquisti?.[i], q = g.state.q;
   const borghi = mercantiBorghi(g.state.players[i], q, good).reduce((s, m) => s + m.porta, 0);
-  return Math.max(0, passingOffer(q)[good].qty + borghi - (a?.q === q ? a[good] : 0));
+  return Math.max(0, passingOffer(q)[good].qty + borghi - (a?.q === q ? a[good] ?? 0 : 0));
 }
 
 /** Compra dai mercanti di passaggio: si paga e si riceve subito. */
@@ -143,32 +191,37 @@ export function buyFromPassing(g: Game, st: MerciState, good: Merce, qty: number
   st.cantine[me][good] += qty;
   const a = (st.acquisti ??= []);
   while (a.length <= me) a.push(null);
-  if (a[me]?.q !== q) a[me] = { q, vino: 0, manufatti: 0 };
-  a[me]![good] += qty;
+  if (a[me]?.q !== q) a[me] = { q };
+  a[me]![good] = (a[me]![good] ?? 0) + qty;
   return { ok: true, cost };
 }
 
 /** Abbondanza dell'annata per la vite: da 0,5 a 1,5 (raccolto rispetto al massimo possibile). */
 export const vineYear = (raccolto: number, acri: number) => 0.5 + Math.min(1, Math.max(0, raccolto / Math.max(1, acri * 75)));
 
-/** Botti di vino dell'anno. */
-export function wineOf(p: Player, c: Cantina, abundance: number): number {
-  return INT(c.vigneti * VINO_PER_VIGNETO * abundance * bonusOf(p.feudo, 'vino'));
+/** Unità del bene dei campi nell'anno. */
+export function campiOf(p: Player, c: Cantina, abundance: number): number {
+  return INT(c.vigneti * RESA_CAMPO * abundance * bonusOf(p.feudo, 'campi'));
 }
 
-/** Pezzi di manufatti dell'anno: gli artigiani scontenti lavorano meno. */
-export function goodsOf(p: Player): number {
+/** Unità del bene delle officine nell'anno: gli artigiani scontenti lavorano meno. */
+export function officineOf(p: Player): number {
   const mood = p.umore === undefined ? 1 : workFactor(livelloMid(livelloOf(umoreOf(p))));
-  return INT((p.opificio - 1) * MANUFATTI_PER_OPIFICIO * mood * bonusOf(p.feudo, 'manufatti'));
+  return INT((p.opificio - 1) * RESA_OFFICINA * mood * bonusOf(p.feudo, 'officine'));
 }
 
-/** Produzione attesa in un anno medio, per merce. */
-export const yearlyOutput = (p: Player, c: Cantina): Record<Merce, number> => ({ vino: wineOf(p, c, 1), manufatti: goodsOf(p) });
+/** Produzione attesa in un anno medio, per merce (zero per i beni che il feudo non produce). */
+export const yearlyOutput = (p: Player, c: Cantina): Record<Merce, number> => {
+  const out = scorteVuote(), b = beniDi(p.feudo);
+  out[b.campo] += campiOf(p, c, 1);
+  out[b.officina] += officineOf(p);
+  return out;
+};
 
 /**
- * Inizio del turno: i vigneti tolgono grano al raccolto (e i campi di Neapolis
- * ne danno di più), poi la vendemmia e il lavoro degli opifici.
- * Se il feudo ha perso terre, le vigne in eccesso tornano a grano.
+ * Inizio del turno: i campi tolgono grano al raccolto (e quelli di Neapolis
+ * ne danno di più), poi il raccolto dei campi e il lavoro delle officine.
+ * Se il feudo ha perso terre, i campi in eccesso tornano a grano.
  */
 export function produce(g: Game, c: Cantina): void {
   const p = g.player, sc = g.state.scalars;
@@ -180,23 +233,73 @@ export function produce(g: Game, c: Cantina): void {
   const abundance = vineYear(sc.raccolto, p.acri);
   const vineAcri = c.vigneti * VIGNETO_ACRI;
   sc.raccolto = INT(sc.raccolto * ((p.acri - vineAcri) / Math.max(1, p.acri)) * bonusOf(p.feudo, 'grano'));
-  const vino = wineOf(p, c, abundance), manufatti = goodsOf(p);
-  c.vino += vino;
-  c.manufatti += manufatti;
-  c.prodotto = { q: g.state.q, vino, manufatti };
+  const b = beniDi(p.feudo), campi = campiOf(p, c, abundance), officine = officineOf(p);
+  c[b.campo] += campi;
+  c[b.officina] += officine;
+  c.prodotto = { q: g.state.q, [b.campo]: campi, [b.officina]: officine };
 }
 
-/** Fine anno: in magazzino un po' di vino si guasta. */
-export function spoilWine(c: Cantina): number {
-  const lost = Math.ceil(c.vino * VINO_GUASTO);
-  c.vino -= lost;
+/** Fine anno: in magazzino un po' di vino e di olio si guasta. Ritorna le unità perdute. */
+export function guasta(c: Cantina): number {
+  let lost = 0;
+  for (const m of MERCI) {
+    const k = Math.ceil(c[m] * (GUASTO[m] ?? 0));
+    c[m] -= k;
+    lost += k;
+  }
   return lost;
+}
+
+/** Merce libera di una classe: quella in magazzino meno quella tenuta da parte (`tieni`, per bene). */
+export const liberaDi = (c: Scorte, k: Classe, tieni: (m: Merce) => number = () => 0) =>
+  merciDi(k).reduce((a, m) => a + Math.max(0, c[m] - tieni(m)), 0);
+
+/** Toglie `qty` unità di una classe, prima dai beni che ne hanno di più: ritorna quante per bene (al più la merce libera). */
+export function prelevaClasse(c: Scorte, k: Classe, qty: number, tieni: (m: Merce) => number = () => 0): Partial<Scorte> {
+  const out: Partial<Scorte> = {};
+  let resta = qty;
+  while (resta > 0) {
+    const m = merciDi(k).filter(x => c[x] - tieni(x) > 0).sort((a, b) => c[b] - tieni(b) - (c[a] - tieni(a)))[0];
+    if (!m) break;
+    const prese = Math.min(resta, c[m] - tieni(m));
+    c[m] -= prese;
+    out[m] = (out[m] ?? 0) + prese;
+    resta -= prese;
+  }
+  return out;
+}
+
+/** Il bene che una vecchia nota o un vecchio salvataggio chiamava "manufatti", per il feudo. */
+const daManufatti = (feudo: number): Merce => beniDi(feudo).officina;
+
+/**
+ * Salvataggi di prima dei sei beni: i manufatti in magazzino diventano il bene delle officine del feudo, i beni mancanti
+ * partono da zero. Contratti, impegni e carovane di manufatti diventano di panni. Si fa una volta sola (`merci6`).
+ */
+export function normalizzaMerci(st: MerciState & { merci6?: boolean }, feudi: number[]): void {
+  if (st.merci6) return;
+  st.merci6 = true;
+  st.cantine.forEach((c, i) => {
+    const x = c as Cantina & { manufatti?: number };
+    for (const m of MERCI) if (typeof x[m] !== 'number') x[m] = 0;
+    if (typeof x.manufatti === 'number') {
+      x[daManufatti(feudi[i] ?? 0)] += x.manufatti;
+      delete x.manufatti;
+    }
+  });
+  const fix = (o: { good: string }) => { if (o.good === 'manufatti') o.good = 'panni'; };
+  st.lots.forEach(fix);
+  st.carovane.forEach(fix);
+  for (const a of st.acquisti ?? []) {
+    const x = a as (Partial<Scorte> & { manufatti?: number }) | null;
+    if (x && x.manufatti !== undefined) { x.panni = x.manufatti; delete x.manufatti; }
+  }
 }
 
 const isCount = (n: number) => Number.isInteger(n) && n > 0;
 const canSpend = (p: Player, cost: number) => p.scudi - cost >= -p.credito;
 
-/** Pianta un vigneto: costa come 25 acri, e i 25 acri smettono di dare grano. */
+/** Pianta un campo (vigneto, uliveto o pascolo): costa come 25 acri, e i 25 acri smettono di dare grano. */
 export function plantVineyard(g: Game, c: Cantina): ActionResult {
   const p = g.player;
   if (g.state.phase.kind !== 'investimenti') return { ok: false, reason: 'si pianta nei dispendimenti' };

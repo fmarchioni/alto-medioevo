@@ -24,6 +24,7 @@ import type { ActionResult, GameState } from '../../domain/types';
 import { SPADE_ID, subExt, VIE_ID, type Vocazione, type VocazioniExt } from '../../domain/vocazioni';
 import { arruolaRango, maxArmy, rangoOf, type SpadeState } from '../spade-castelli/rules';
 import type { MercantiState } from '../vie-mercanti/rules';
+import { MERCI } from '../vie-mercanti/merci';
 import { converti, type Conversione } from './conversione';
 import { botAccetta, botPaga, botVocazioneErede } from './bot';
 import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
@@ -35,7 +36,7 @@ export const PROPOSTA_OGNI = 5;
 /** Probabilità annua della proposta: dalla base (milizia vuota, magazzino vuoto) al massimo (milizia al tetto, magazzino pieno). */
 export const PROPOSTA_BASE = 0.04;
 export const PROPOSTA_MAX = 0.3;
-/** Merce in magazzino (botti di vino e pezzi di manufatti) che porta la proposta al guerriero al massimo. */
+/** Merce in magazzino (i sei beni insieme) che porta la proposta al guerriero al massimo. */
 export const MERCE_PIENA = 1000;
 /** Anni in cui il superiore rifiutato serba rancore. */
 export const RANCORE_ANNI = 10;
@@ -131,7 +132,8 @@ export function superioreDi(st: GameState, i: number): number | null {
 /** Merce in magazzino del signore i. */
 export const merceOf = (st: GameState, i: number) => {
   const c = vieOf(st).cantine[i];
-  return c ? c.vino + c.manufatti : 0;
+  // i sei beni, e i manufatti dei salvataggi di prima non ancora convertiti
+  return c ? MERCI.reduce((a, m) => a + (c[m] ?? 0), 0) + ((c as { manufatti?: number }).manufatti ?? 0) : 0;
 };
 
 /** Quanto spinge la proposta (0–1): la milizia rispetto al suo tetto, o la merce rispetto a MERCE_PIENA. */

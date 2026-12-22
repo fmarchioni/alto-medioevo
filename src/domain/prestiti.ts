@@ -1,7 +1,7 @@
 /**
  * Prestiti di casata (Dinastia, con un'espansione). La casata madre e i suoi rami cadetti, finché il
  * vincolo tiene, si chiedono a vicenda un prestito senza interesse, da rendere entro PRESTITO_ANNI anni:
- * scudi, e i beni dell'espansione (vino e manufatti nelle Vie dei mercanti, soldati in Spade e castelli).
+ * scudi, e i beni dell'espansione (i sei beni nelle Vie dei mercanti, soldati in Spade e castelli).
  *
  * - Si chiede al più due anni della propria produzione (gli scudi: due anni di rendita), e non più di
  *   quanto l'altro ha; un prestito solo per vincolo, e una richiesta l'anno.
@@ -20,7 +20,8 @@ import { CASUS_ANNI } from './famiglia';
 import type { Game } from './turn';
 import type { BotLevel, GameState } from './types';
 
-export type BeneCasata = 'scudi' | 'vino' | 'manufatti' | 'soldati';
+/** I beni delle Vie dei mercanti sono i sei di merci.ts (prima vino e manufatti: i prestiti di manufatti diventano di panni). */
+export type BeneCasata = 'scudi' | 'vino' | 'panni' | 'olio' | 'lana' | 'ferro' | 'sale' | 'soldati';
 export const PRESTITO_ANNI = 3;
 /** il limite di una richiesta: anni della produzione (o della rendita) di chi chiede */
 export const ANNI_LIMITE = 2;
@@ -56,7 +57,8 @@ export interface BeniCasata {
 }
 
 const NOMI: Record<BeneCasata, [string, string]> = {
-  scudi: ['scudo', 'scudi'], vino: ['botte di vino', 'botti di vino'], manufatti: ['manufatto', 'manufatti'], soldati: ['soldato', 'soldati'],
+  scudi: ['scudo', 'scudi'], vino: ['botte di vino', 'botti di vino'], panni: ['pezza di panno', 'pezze di panno'], olio: ['orcio d\'olio', 'orci d\'olio'],
+  lana: ['balla di lana', 'balle di lana'], ferro: ['verga di ferro', 'verghe di ferro'], sale: ['sacco di sale', 'sacchi di sale'], soldati: ['soldato', 'soldati'],
 };
 export const quantoBene = (bene: BeneCasata, qty: number) => `${Math.round(qty).toLocaleString('it-IT')} ${NOMI[bene][qty === 1 ? 0 : 1]}`;
 export const nomeBene = (bene: BeneCasata) => NOMI[bene][1];

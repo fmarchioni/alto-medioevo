@@ -4,6 +4,7 @@
  * spinge il suo signore verso una strada diversa per arricchirsi.
  */
 import { FEUDI } from '../../domain/rank';
+import { BENI_FEUDO, CAMPO, NOME_MERCE } from './merci';
 
 export type Zona = 'nord' | 'centro' | 'sud' | 'isole';
 export const ZONE: Zona[] = ['nord', 'centro', 'sud', 'isole'];
@@ -12,24 +13,25 @@ export const ZONA_NOME: Record<Zona, string> = { nord: 'Nord', centro: 'Centro',
 /** Zona di ciascun feudo, nello stesso ordine di FEUDI. */
 export const ZONA_FEUDO: readonly Zona[] = ['nord', 'nord', 'nord', 'centro', 'centro', 'sud', 'sud', 'sud', 'isole'];
 
-export type Specialita = 'manufatti' | 'vino' | 'grano' | 'porto' | 'prestigio';
+/** `campi`: più merce dai campi (vigneti, uliveti o pascoli); `officine`: più merce dalle officine (prima vino e manufatti). */
+export type Specialita = 'officine' | 'campi' | 'grano' | 'porto' | 'prestigio';
 
 /** Specialità di ciascun feudo, nello stesso ordine di FEUDI, con il suo valore. */
 export const SPECIALITA: readonly { kind: Specialita; bonus: number }[] = [
-  { kind: 'manufatti', bonus: 0.2 }, // Taurinum: botteghe dei valichi alpini
-  { kind: 'manufatti', bonus: 0.2 }, // Mediolanum: armaioli e tessitori
-  { kind: 'vino', bonus: 0.2 }, // Verona: colline della Valpolicella
+  { kind: 'officine', bonus: 0.2 }, // Taurinum: fabbri delle valli alpine
+  { kind: 'officine', bonus: 0.2 }, // Mediolanum: tessitori
+  { kind: 'campi', bonus: 0.2 }, // Verona: colline della Valpolicella
   { kind: 'porto', bonus: 1 }, // Ravenna: porto sull'Adriatico
   { kind: 'prestigio', bonus: 0.1 }, // Roma: la parola di chi tratta a Roma vale di più
-  { kind: 'vino', bonus: 0.2 }, // Beneventum: vigne dell'Irpinia
+  { kind: 'campi', bonus: 0.2 }, // Beneventum: greggi dell'Irpinia
   { kind: 'grano', bonus: 0.15 }, // Neapolis: Campania felix
   { kind: 'porto', bonus: 1 }, // Barium: porto per l'Oriente
-  { kind: 'vino', bonus: 0.3 }, // Panormus: vigne di Sicilia, lontane da tutti
+  { kind: 'campi', bonus: 0.3 }, // Panormus: uliveti di Sicilia, lontani da tutti
 ];
 
 export const specialitaOf = (feudo: number) => SPECIALITA[feudo];
 /** Moltiplicatore di una produzione per il feudo (1 se non è la sua specialità). */
-export const bonusOf = (feudo: number, kind: 'manufatti' | 'vino' | 'grano' | 'prestigio') => {
+export const bonusOf = (feudo: number, kind: 'officine' | 'campi' | 'grano' | 'prestigio') => {
   const s = SPECIALITA[feudo];
   return s.kind === kind ? 1 + s.bonus : 1;
 };
@@ -77,8 +79,8 @@ export function travelYears(fromFeudo: number, to: { feudo: number } | { piazza:
 export function specialitaText(feudo: number): string {
   const s = SPECIALITA[feudo], pct = `+${Math.round(s.bonus * 100)}%`;
   switch (s.kind) {
-    case 'manufatti': return `${pct} manufatti dagli opifici`;
-    case 'vino': return `${pct} vino dai vigneti`;
+    case 'officine': return `${pct} ${NOME_MERCE[BENI_FEUDO[feudo].officina]} dalle officine`;
+    case 'campi': return `${pct} ${NOME_MERCE[BENI_FEUDO[feudo].campo]} dai ${CAMPO[BENI_FEUDO[feudo].campo][1]}`;
     case 'grano': return `${pct} grano nel raccolto`;
     case 'prestigio': return `${pct} prestigio mercantile`;
     case 'porto': return 'porto: le carovane viaggiano un anno in meno';

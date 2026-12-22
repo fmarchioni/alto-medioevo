@@ -46,7 +46,7 @@ export function fairDispatchText(d: FieraDispatch, st: GameState): string {
   switch (d.k) {
     case 'fieraAperta': {
       const f = (st.ext as FieraState | undefined)?.fiera;
-      return `<div class="fiera-pagina"><figure class="fiera-quadro"><img src="${illustrationUrl('fiera-aperta')}" alt="la fiera sotto le mura della città"></figure>È tempo di fiera! I mercanti forestieri hanno portato ${d.n} contratti di vino e manufatti. ${f?.q === d.q ? descrizioneFiera(f) : ''} Dopo Fra signori si va alla fiera: pagate la quota d'ingresso e fate le vostre offerte prima della fine dell'anno.</div>`;
+      return `<div class="fiera-pagina"><figure class="fiera-quadro"><img src="${illustrationUrl('fiera-aperta')}" alt="la fiera sotto le mura della città"></figure>È tempo di fiera! I mercanti forestieri hanno portato ${d.n} contratti per i sei beni. ${f?.q === d.q ? descrizioneFiera(f) : ''} Dopo Fra signori si va alla fiera: pagate la quota d'ingresso e fate le vostre offerte prima della fine dell'anno.</div>`;
     }
     case 'fieraVinta': return `Avete vinto il contratto: ${contractLine(d.c)}, a <b>${d.price} scudi l'unità</b>${d.rivali ? ` (battuti ${d.rivali} ${d.rivali === 1 ? 'rivale' : 'rivali'})` : ''}.${d.soci?.length ? ` ${d.soci.map(P).join(' e ')} ha${d.soci.length > 1 ? 'nno' : ''} chiesto lo stesso prezzo con lo stesso prestigio: la commessa è divisa, e questa è la vostra parte.` : ''} Spedite la merce entro la fine del ${yearOf(d.entro)}: incasserete <b>${n(d.price * d.c.qty)} scudi</b> all'arrivo a ${piazzaName(d.c)}.`;
     case 'fieraPersa': return `Il contratto di ${contractLine(d.c)} è andato a ${[d.winner, ...(d.soci ?? [])].map(P).join(' e ')}, che ${d.soci?.length ? 'se lo dividono e hanno' : 'ha'} chiesto ${d.winPrice} scudi l'unità. Voi ne chiedevate ${d.price}.`;
@@ -90,7 +90,7 @@ export function fairDispatchHead(d: FieraDispatch): { from: string; title: strin
   }
 }
 
-/** Chi ha bandito la fiera, e perché: lascia intuire se chiederanno più vino o più manufatti. */
+/** Chi ha bandito la fiera, e perché: lascia intuire se chiederanno più beni della tavola o d'arredo. */
 export function descrizioneFiera(f: { promotori?: number }, prossima = false): string {
   const x = f.promotori !== undefined ? PROMOTORI[f.promotori] : null;
   if (!x) return '';
@@ -104,7 +104,7 @@ export function fieraPanel(g: Game, st: FieraState): string {
   let fair: string;
   if (!f) {
     const next = st.fiera && st.fiera.q > q ? descrizioneFiera(st.fiera, true) : '';
-    fair = `<p>${annullata ? '<b class="warn">C\'è la peste in città: la fiera di quest\'anno è annullata.</b> ' : ''}La prossima fiera si tiene nel <b>${yearOf(nextFair(annullata ? q + 1 : q))}</b>. Preparate vino e manufatti: i mercanti forestieri comprano in grande.${next ? ` ${next}` : ''}</p>`;
+    fair = `<p>${annullata ? '<b class="warn">C\'è la peste in città: la fiera di quest\'anno è annullata.</b> ' : ''}La prossima fiera si tiene nel <b>${yearOf(nextFair(annullata ? q + 1 : q))}</b>. Riempite i magazzini: i mercanti forestieri comprano in grande, bene per bene.${next ? ` ${next}` : ''}</p>`;
   } else {
     const tier = f.quote[me] ?? -1;
     const join = QUOTE.map((t, i) => {

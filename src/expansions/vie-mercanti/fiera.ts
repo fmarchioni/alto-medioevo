@@ -2,7 +2,7 @@
  * Le vie dei mercanti: la fiera triennale dei mercanti forestieri.
  *
  * - Ogni tre anni (902, 905, …) i mercanti delle piazze (Venezia, Genova,
- *   Pisa, Amalfi, Messina, Costantinopoli) cercano vino e manufatti. I
+ *   Pisa, Amalfi, Messina, Costantinopoli) cercano i sei beni. I
  *   contratti sono uguali per tutti; chi investe di più alla fiera ne vede di
  *   più: 300 scudi il primo, 850 i primi 3, 3.000 i primi 6, 10.000 tutti
  *   e 10. Le quote alte mostrano i contratti più ricchi: quelli della loggia
@@ -33,7 +33,7 @@ import { vietato } from '../../domain/vocazioni';
 import { late, rollJourney, type EventoViaggio } from './carovane';
 import { PEDAGGIO, PIAZZE, STRADA_DI, travelYears, type PiazzaId } from './geografia';
 import { campioneDi, FAVORE_AMICO, type FactionId } from '../../domain/fazioni';
-import { conStrade, MERCI, type Merce, type MerciState } from './merci';
+import { beniDi, conStrade, daiCampi, MERCI, merciDi, type Classe, type Merce, type MerciState } from './merci';
 
 /** La prima fiera e ogni quanti anni si tiene. */
 export const FIERA_DAL = 2;
@@ -57,8 +57,8 @@ export const FASCE = [
 ] as const;
 /** Il contratto speciale (l'ultimo, solo per chi prende un palazzo alla fiera). */
 export const SPECIALE = { qty: [1200, 2200], base: [95, 110], tempo: 2 } as const;
-/** I manufatti si pagano più del vino. */
-export const PREZZO_MERCE: Record<Merce, number> = { vino: 1, manufatti: 1.15 };
+/** I beni delle officine si pagano più di quelli dei campi. */
+export const PREZZO_MERCE: Record<Merce, number> = Object.fromEntries(MERCI.map(m => [m, daiCampi(m) ? 1 : 1.15])) as Record<Merce, number>;
 
 /** Peso del prezzo e del prestigio nel punteggio delle offerte. */
 export const PESO_PREZZO = 0.9;
@@ -232,19 +232,38 @@ export interface FairCtx {
 }
 
 /**
- * Chi bandisce la fiera. Dal committente si intuisce che cosa chiederà: `vino` è la probabilità che un
- * contratto sia di vino (gli altri sono di manufatti). Il testo non lo dice: lo lascia capire.
+ * Chi bandisce la fiera. Dal committente si intuisce che cosa chiederà: `tavola` è la probabilità che un
+ * contratto sia di un bene della tavola (vino, olio, sale; gli altri sono d'arredo: panni, ferro, lana). Il testo non lo
+ * dice: lo lascia capire.
  */
-export const PROMOTORI: readonly { chi: string; perche: string; vino: number }[] = [
-  { chi: 'i mercanti di Palermo e di Messina', perche: "che riempiono di botti le navi in partenza per l'Africa", vino: 0.75 },
-  { chi: 'gli abati di Montecassino', perche: 'per i monasteri che dipendono da loro, da Capua alla Marsica, e per le mense dei pellegrini', vino: 0.7 },
-  { chi: 'gli osti e i vinai della via Francigena', perche: 'che a ogni tappa dissetano i pellegrini diretti a Roma', vino: 0.8 },
-  { chi: 'i consoli di Genova e di Pisa', perche: 'che caricano le loro navi di ogni mercanzia', vino: 0.5 },
-  { chi: 'i mercanti di Venezia', perche: 'che comprano di tutto per rivenderlo oltremare', vino: 0.5 },
-  { chi: 'i maestri comacini', perche: 'che innalzano cattedrali e palazzi in tutto il regno', vino: 0.25 },
-  { chi: 'gli armaioli e i tessitori di Pavia', perche: 'che vestono e armano la corte del re', vino: 0.2 },
-  { chi: "i mercanti del Corno d'Oro", perche: "venuti da Costantinopoli in cerca di stoffe e di lavori d'artigiano", vino: 0.3 },
+export const PROMOTORI: readonly { chi: string; perche: string; tavola: number }[] = [
+  { chi: 'i mercanti di Palermo e di Messina', perche: "che riempiono di botti e di orci le navi in partenza per l'Africa", tavola: 0.75 },
+  { chi: 'gli abati di Montecassino', perche: 'per i monasteri che dipendono da loro, da Capua alla Marsica, e per le mense dei pellegrini', tavola: 0.7 },
+  { chi: 'gli osti e i vinai della via Francigena', perche: 'che a ogni tappa sfamano e dissetano i pellegrini diretti a Roma', tavola: 0.8 },
+  { chi: 'i consoli di Genova e di Pisa', perche: 'che caricano le loro navi di ogni mercanzia', tavola: 0.5 },
+  { chi: 'i mercanti di Venezia', perche: 'che comprano di tutto per rivenderlo oltremare', tavola: 0.5 },
+  { chi: 'i maestri comacini', perche: 'che innalzano cattedrali e palazzi in tutto il regno', tavola: 0.25 },
+  { chi: 'gli armaioli e i tessitori di Pavia', perche: 'che vestono e armano la corte del re', tavola: 0.2 },
+  { chi: "i mercanti del Corno d'Oro", perche: "venuti da Costantinopoli in cerca di panni, di ferro e di lana", tavola: 0.3 },
 ];
+
+/**
+ * Il bene di un contratto, fra quelli di una classe (o fra i beni dei campi, `campi`): ognuno pesa quanti signori in
+ * gioco lo producono (`feudi`), così i mercanti chiedono quello che il regno fa. Senza feudi, o se nessuno produce la
+ * classe, tutti i beni pesano uguale.
+ */
+export function beneDelContratto(r: number, scelta: Classe | 'campi', feudi?: readonly number[]): Merce {
+  const tra = scelta === 'campi' ? MERCI.filter(daiCampi) : merciDi(scelta);
+  const peso = (m: Merce) => (feudi ?? []).filter(f => beniDi(f).campo === m || beniDi(f).officina === m).length;
+  const tot = tra.reduce((a, m) => a + peso(m), 0);
+  const w = (m: Merce) => (tot ? peso(m) : 1), somma = tot || tra.length;
+  let x = r * somma;
+  for (const m of tra) {
+    x -= w(m);
+    if (x < 0) return m;
+  }
+  return tra[tra.length - 1];
+}
 /** Chi bandisce la fiera dell'anno q: fisso per l'anno (non tocca il caso dell'espansione). */
 export function promotoriDi(q: number): number {
   return Math.floor(new Mulberry32(((q + 1) * 2246822519) ^ 0xf1e7).next() * PROMOTORI.length);
@@ -252,20 +271,32 @@ export function promotoriDi(q: number): number {
 
 const between = (rnd: () => number, [a, b]: readonly [number, number], step = 1) => a + step * Math.floor((rnd() * (b - a + step)) / step);
 
+/** Probabilità che un contratto della fiera sia di ciascun bene, sapendo chi l'ha bandita e i feudi in gioco (come makeFair, senza la prima fiera). */
+export function probBeni(promotori: number, feudi?: readonly number[]): Record<Merce, number> {
+  const out = Object.fromEntries(MERCI.map(m => [m, 0])) as Record<Merce, number>, share = PROMOTORI[promotori].tavola;
+  for (const [k, pk] of [['tavola', share], ['arredo', 1 - share]] as const) {
+    // beneDelContratto pesa i beni della classe: si campiona il suo intervallo a passi fitti
+    const passi = 60;
+    for (let i = 0; i < passi; i++) out[beneDelContratto((i + 0.5) / passi, k, feudi)] += pk / passi;
+  }
+  return out;
+}
+
 /**
  * I dieci contratti di una fiera, sorteggiati con il caso dell'espansione.
- * Alla prima fiera i contratti in posizione pari sono di vino: ogni quota ne
- * vede almeno la metà, perché i manufatti chiedono opifici che all'inizio
- * quasi nessuno ha.
+ * Alla prima fiera i contratti in posizione pari sono di un bene dei campi:
+ * ogni quota ne vede almeno la metà, perché i beni delle officine chiedono
+ * officine che all'inizio quasi nessuno ha. `feudi`: i feudi dei signori in
+ * gioco, che decidono quali beni si chiedono (beneDelContratto).
  */
-export function makeFair(rnd: () => number, q: number, nextId: () => number, players: number): Fiera {
-  const contratti: Contratto[] = [], promotori = promotoriDi(q), share = PROMOTORI[promotori].vino;
+export function makeFair(rnd: () => number, q: number, nextId: () => number, players: number, feudi?: readonly number[]): Fiera {
+  const contratti: Contratto[] = [], promotori = promotoriDi(q), share = PROMOTORI[promotori].tavola;
   const add = (fascia: 0 | 1 | 2, f: { qty: readonly [number, number]; base: readonly [number, number]; tempo: number }, speciale = false) => {
     const piazza = speciale && rnd() < 0.5 ? 'costantinopoli' : PIAZZE[Math.floor(rnd() * PIAZZE.length)].id;
-    // vino o manufatti, secondo chi ha bandito la fiera
-    const drawn: Merce = rnd() < share ? 'vino' : 'manufatti';
-    // alla prima fiera quasi nessuno ha opifici: un contratto su due (in ogni quota) è di vino
-    const good: Merce = q === FIERA_DAL && contratti.length % 2 === 0 ? 'vino' : drawn;
+    // tavola o arredo, secondo chi ha bandito la fiera; poi il bene, secondo chi lo produce
+    const classe: Classe = rnd() < share ? 'tavola' : 'arredo', r = rnd();
+    // alla prima fiera quasi nessuno ha officine: un contratto su due (in ogni quota) è di un bene dei campi
+    const good: Merce = beneDelContratto(r, q === FIERA_DAL && contratti.length % 2 === 0 ? 'campi' : classe, feudi);
     contratti.push({
       id: nextId(), idx: contratti.length, fascia, ...(speciale ? { speciale } : {}),
       good, qty: between(rnd, f.qty, 10), piazza,

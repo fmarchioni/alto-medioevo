@@ -217,7 +217,7 @@ function guerriero(g: Game, sp: SpadeState): Paragrafo | null {
 function mercante(g: Game, fs: FieraState | undefined): Paragrafo | null {
   const st = g.state, q = st.q, me = st.current, frasi: string[] = [];
   if (fs) {
-    frasi.push(isFairYear(q + 1) ? "L'anno prossimo c'è la fiera dei forestieri: riempite le cantine di vino e i magazzini di manufatti, e tenete scudi per la quota." : isFairYear(q) && pesteCitta(st.players[me], q) ? `Quest'anno c'è la fiera, ma non per voi: con la peste in città è annullata. La prossima si tiene nel ${anno(nextFair(q + 1))}.` : isFairYear(q) ? "La fiera è aperta quest'anno: le offerte si fanno nei dispendimenti, e chi paga la quota più alta vede i contratti più ricchi." : `La prossima fiera si tiene nel ${anno(nextFair(q + 1))}.`);
+    frasi.push(isFairYear(q + 1) ? "L'anno prossimo c'è la fiera dei forestieri: riempite i magazzini dei vostri beni, e tenete scudi per la quota." : isFairYear(q) && pesteCitta(st.players[me], q) ? `Quest'anno c'è la fiera, ma non per voi: con la peste in città è annullata. La prossima si tiene nel ${anno(nextFair(q + 1))}.` : isFairYear(q) ? "La fiera è aperta quest'anno: le offerte si fanno nei dispendimenti, e chi paga la quota più alta vede i contratti più ricchi." : `La prossima fiera si tiene nel ${anno(nextFair(q + 1))}.`);
     const da = fs.impegni.filter(x => x.player === me && !x.spedito);
     if (da.length) {
       const primo = Math.min(...da.map(x => x.entro));

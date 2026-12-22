@@ -282,7 +282,7 @@ function ripara(st: GameState): string[] {
   st.players.forEach(p => (['servi', 'grano', 'acri', 'mercato', 'opificio', 'palazzo'] as const).forEach(k => su(p as unknown as Ext, k, k)));
   for (const x of parti(st)) {
     for (const k of ['soldati', 'catapulte']) (x[k] as number[] | undefined)?.forEach?.((_, i) => su(x[k] as unknown[], i, k));
-    (x.cantine as Ext[] | undefined)?.forEach(c => ['vino', 'manufatti'].forEach(k => su(c, k, k)));
+    (x.cantine as Ext[] | undefined)?.forEach(c => ['vino', 'panni', 'olio', 'lana', 'ferro', 'sale'].forEach(k => su(c, k, k)));
   }
   const d = st.dinastia, sposati = new Set<number>();
   if (d?.matrimoni) d.matrimoni = d.matrimoni.filter(m => {

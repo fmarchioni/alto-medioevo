@@ -10,8 +10,9 @@ import { contractLine } from './fiera-view';
 import { hasPort } from './geografia';
 import {
   ANNACQUA_ANNI, ANNACQUA_MAX, ANNACQUA_QUOTA, CONTRABBANDO_ANNI, CONTRABBANDO_FERMATA, CONTRABBANDO_MAX, CONTRABBANDO_MIN, CONTRABBANDO_MULT, FALLITO_PREZZO,
-  IMPRESA_DURATA, IMPRESA_MERC_EVENT, IMPRESE_MERC, impreseOf, scadenzaImpresa, smuggleArrest, type CartaMerc, type ImpresaDispatch, type ImpresaMercId, type ImpreseState,
+  fondacoDi, fondacoQty, IMPRESA_DURATA, IMPRESA_MERC_EVENT, IMPRESE_MERC, impreseOf, scadenzaImpresa, smuggleArrest, type CartaMerc, type ImpresaDispatch, type ImpresaMercId, type ImpreseState,
 } from './imprese';
+import { liberaDi, MERCI, unitaDi } from './merci';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 const year = (q: number) => 900 + q;
@@ -42,7 +43,7 @@ COMICS[IMPRESA_MERC_EVENT.contrabbando] = {
   sound: ['SCIAFF...', 'PSST!'],
   lines: ['Niente dogane, niente domande.', 'A Costantinopoli pagano in oro.', 'La nave salpa a luna nuova.'],
   captions: h => [
-    `Un capitano bizantino si offre di imbarcare i vostri manufatti per Costantinopoli, senza passare dalle dogane, ${h}. Se arrivano, li pagheranno da ${CONTRABBANDO_MULT[0]} a ${CONTRABBANDO_MULT[1]} volte il prezzo di fiera. Se le guardie fermano la nave, perdete tutto; e chi viene arrestato non torna più al suo feudo.`,
+    `Un capitano bizantino si offre di imbarcare panni, ferro e lana per Costantinopoli, senza passare dalle dogane, ${h}. Se arrivano, li pagheranno da ${CONTRABBANDO_MULT[0]} a ${CONTRABBANDO_MULT[1]} volte il prezzo di fiera. Se le guardie fermano la nave, perdete tutto; e chi viene arrestato non torna più al suo feudo.`,
     `"Il Corno d'Oro è pieno di compratori che non fanno domande", dice il capitano, ${h}. Ma le guardie dell'imperatore sorvegliano il porto.`,
   ],
   scene: line => `${sky('#1c2238', '#3d4a6e', 'skz')}<circle cx="280" cy="26" r="9" fill="#f3ecc8"/>
@@ -72,7 +73,7 @@ COMICS[IMPRESA_MERC_EVENT.fallito] = {
   sound: ['AHIMÈ!', 'TUTTO DEVE SPARIRE!'],
   lines: ['Prendete tutto, signore, a pochi denari!', 'I creditori mi inseguono...', 'Botti e casse, quasi regalate!'],
   captions: h => [
-    `Un mercante di Pisa è fallito e svende il suo fondaco, ${h}: vino e manufatti a ${FALLITO_PREZZO} scudi l'unità. Arriveranno con una carovana da Pisa; ma qualcosa, in quel fondaco abbandonato, sarà guasto.`,
+    `Un mercante di Pisa è fallito e svende il suo fondaco, ${h}: un bene della tavola e uno d'arredo a ${FALLITO_PREZZO} scudi l'unità. Arriveranno con una carovana da Pisa; ma qualcosa, in quel fondaco abbandonato, sarà guasto.`,
     `Il mercante pisano ha i creditori alle calcagna, ${h}, e vende tutto per pochi denari. Un affare, se la merce non è troppo rovinata.`,
   ],
   scene: line => `${sky('#a8c0d0', '#f0e4c4', 'skf')}${ground('#8a7a4e')}
@@ -96,9 +97,9 @@ function cardBody(g: Game, st: ImpreseState & FieraState, c: CartaMerc, can: boo
         <button data-act="ext" data-op="water" ${can && add > 0 ? '' : 'disabled'}>Annacquate il vino</button>`;
     }
     case 'contrabbando': {
-      const max = Math.min(CONTRABBANDO_MAX, cant.manufatti);
-      return `<p>Da ${CONTRABBANDO_MIN} a ${CONTRABBANDO_MAX} manufatti per Costantinopoli: fra ${CONTRABBANDO_ANNI} anni rendono da ${CONTRABBANDO_MULT[0]} a ${CONTRABBANDO_MULT[1]} volte il prezzo di fiera. Una nave su ${Math.round(1 / CONTRABBANDO_FERMATA)} è fermata: si perde tutto, e nel ${pct(smuggleArrest(p))} dei casi si viene arrestati${hasPort(p.feudo) ? ' (il vostro porto dimezza il rischio)' : ''}.</p>
-        <span class="ext-form"><input type="number" name="smuggle-qty" min="${CONTRABBANDO_MIN}" max="${Math.max(CONTRABBANDO_MIN, max)}" value="${Math.max(CONTRABBANDO_MIN, max)}" inputmode="numeric" aria-label="manufatti da imbarcare">
+      const max = Math.min(CONTRABBANDO_MAX, liberaDi(cant, 'arredo'));
+      return `<p>Da ${CONTRABBANDO_MIN} a ${CONTRABBANDO_MAX} beni d'arredo (panni, ferro, lana) per Costantinopoli: fra ${CONTRABBANDO_ANNI} anni rendono da ${CONTRABBANDO_MULT[0]} a ${CONTRABBANDO_MULT[1]} volte il prezzo di fiera. Una nave su ${Math.round(1 / CONTRABBANDO_FERMATA)} è fermata: si perde tutto, e nel ${pct(smuggleArrest(p))} dei casi si viene arrestati${hasPort(p.feudo) ? ' (il vostro porto dimezza il rischio)' : ''}.</p>
+        <span class="ext-form"><input type="number" name="smuggle-qty" min="${CONTRABBANDO_MIN}" max="${Math.max(CONTRABBANDO_MIN, max)}" value="${Math.max(CONTRABBANDO_MIN, max)}" inputmode="numeric" aria-label="beni d'arredo da imbarcare">
         <button data-act="ext" data-op="smuggle" ${can && max >= CONTRABBANDO_MIN ? '' : 'disabled'}>Imbarcate</button></span>`;
     }
     case 'console': {
@@ -109,8 +110,8 @@ function cardBody(g: Game, st: ImpreseState & FieraState, c: CartaMerc, can: boo
         <button data-act="ext" data-op="console" ${can ? '' : 'disabled'}>Comprate il console</button></span>` : '<p class="hint">Si gioca nell\'anno della fiera, dopo aver preso una quota.</p>'}`;
     }
     case 'fallito': {
-      const cost = ((c.vino ?? 0) + (c.manufatti ?? 0)) * FALLITO_PREZZO;
-      return `<p>${n(c.vino ?? 0)} botti di vino e ${n(c.manufatti ?? 0)} pezzi di manufatti a ${FALLITO_PREZZO} scudi l'unità. Arrivano con una carovana da Pisa; una parte si scoprirà guasta.</p>
+      const cost = fondacoQty(c) * FALLITO_PREZZO;
+      return `<p>${fondacoDi(c).map(([m, k]) => unitaDi(m, k, n(k))).join(' e ')} a ${FALLITO_PREZZO} scudi l'unità. Arrivano con una carovana da Pisa; una parte si scoprirà guasta.</p>
         <button data-act="ext" data-op="bankrupt" ${can && p.scudi - cost >= -p.credito ? '' : 'disabled'}>Comprate tutto (${n(cost)} scudi)</button>`;
     }
   }
@@ -140,9 +141,12 @@ export const impresaCardNote = (id: number) =>
 
 export function impresaDispatchText(d: ImpresaDispatch): string {
   switch (d.k) {
-    case 'contrabbandoOk': return `La nave è arrivata a Costantinopoli senza incontrare le guardie: i vostri ${n(d.qty)} manufatti sono stati pagati <b>${n(d.gain)} scudi</b>.`;
-    case 'contrabbandoPreso': return `Le guardie dell'imperatore hanno fermato la nave del contrabbando: ${n(d.qty)} manufatti perduti. Il capitano non ha fatto il vostro nome, ma le voci corrono: prestigio mercantile ${Math.round(d.prestigio)}.`;
-    case 'fallitoArrivo': return `È arrivata da Pisa la merce del mercante fallito: ${n(d.vino - d.guastoVino)} botti di vino e ${n(d.manufatti - d.guastoManufatti)} pezzi di manufatti. Erano guasti ${n(d.guastoVino)} botti e ${n(d.guastoManufatti)} pezzi.`;
+    case 'contrabbandoOk': return `La nave è arrivata a Costantinopoli senza incontrare le guardie: i vostri ${n(d.qty)} beni d'arredo sono stati pagati <b>${n(d.gain)} scudi</b>.`;
+    case 'contrabbandoPreso': return `Le guardie dell'imperatore hanno fermato la nave del contrabbando: ${n(d.qty)} beni d'arredo perduti. Il capitano non ha fatto il vostro nome, ma le voci corrono: prestigio mercantile ${Math.round(d.prestigio)}.`;
+    case 'fallitoArrivo': {
+      const merci = d.merci ?? [];
+      return `È arrivata da Pisa la merce del mercante fallito: ${merci.map(([m, k, guasto]) => unitaDi(m, k - guasto, n(k - guasto))).join(' e ') || 'niente'}. Il resto era guasto: ${n(merci.reduce((a, [, , guasto]) => a + guasto, 0))} unità.`;
+    }
   }
 }
 
@@ -161,14 +165,15 @@ export function impresaChronicle(kind: string, d: Record<string, number>): strin
     case 'impresaLost': return card === 'annacquato' ? "Non volle annacquare il vino." : card === 'contrabbando' ? 'Il capitano bizantino salpò senza le sue merci.' : card === 'console' ? 'Non comprò il console.' : 'Il fondaco del fallito andò ad altri.';
     case 'wineWatered': return `Fece allungare il vino: ${n(d.added)} botti in più.`;
     case 'wineCaught': return `Un mercante scoprì che il suo vino era annacquato: ${n(d.multa)} scudi di multa, e fuori dalla fiera fino al ${d.fino}.`;
-    case 'smuggleOut': return `Imbarcò di nascosto ${n(d.qty)} manufatti per Costantinopoli.`;
+    case 'smuggleOut': return `Imbarcò di nascosto ${n(d.qty)} beni d'arredo per Costantinopoli.`;
     case 'smuggleOk': return `Il contrabbando gli fruttò ${n(d.gain)} scudi.`;
-    case 'smuggleSeized': return `Le guardie sequestrarono la sua nave di contrabbando, con ${n(d.qty)} manufatti.`;
-    case 'smuggleArrest': return `Fu arrestato al porto, fra le casse di contrabbando: ${n(d.qty)} manufatti senza dogana.`;
+    case 'smuggleSeized': return `Le guardie sequestrarono la sua nave di contrabbando, con ${n(d.qty)} beni d'arredo.`;
+    case 'smuggleArrest': return `Fu arrestato al porto, fra le casse di contrabbando: ${n(d.qty)} beni d'arredo senza dogana.`;
     case 'consoleBought': return 'Comprò in segreto il console dei mercanti forestieri.';
     case 'consoleCaught': return `Si seppe che aveva comprato il console: fuori dalle fiere fino al ${d.fino}.`;
-    case 'bankruptBuy': return `Comprò il fondaco di un mercante fallito: ${n(d.vino)} botti e ${n(d.manufatti)} manufatti per ${n(d.cost)} scudi.`;
-    case 'bankruptIn': return `Gli giunsero da Pisa ${n(d.vino)} botti e ${n(d.manufatti)} manufatti del mercante fallito.`;
+    case 'bankruptBuy': return `Comprò il fondaco di un mercante fallito: ${n(d.qty ?? (d.vino ?? 0) + (d.manufatti ?? 0))} unità di merce per ${n(d.cost)} scudi.`;
+    case 'bankruptIn': return d.g0 === undefined ? `Gli giunsero da Pisa ${n(d.vino)} botti e ${n(d.manufatti)} manufatti del mercante fallito.`
+      : `Gli giunsero da Pisa ${[0, 1].filter(j => d[`g${j}`] !== undefined).map(j => unitaDi(MERCI[d[`g${j}`]], d[`q${j}`], n(d[`q${j}`]))).join(' e ')} del mercante fallito.`;
   }
   return null;
 }
@@ -176,5 +181,5 @@ export function impresaChronicle(kind: string, d: Record<string, number>): strin
 export function smuggleArrestText(st: ImpreseState, g: Game): string | undefined {
   const a = st.arresto;
   if (!a || a.player !== g.state.current || a.q !== g.state.q) return undefined;
-  return `<p class="big">Le guardie dell'imperatore aspettavano la nave al porto. Fra le casse di contrabbando, ${n(a.qty)} manufatti senza dogana, c'era il vostro sigillo. Siete in ceppi: il feudo non vi rivedrà più.</p>`;
+  return `<p class="big">Le guardie dell'imperatore aspettavano la nave al porto. Fra le casse di contrabbando, ${n(a.qty)} beni d'arredo senza dogana, c'era il vostro sigillo. Siete in ceppi: il feudo non vi rivedrà più.</p>`;
 }

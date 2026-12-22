@@ -9,7 +9,7 @@
  *   VICINE.animo.verso, sale commerciando (di più se le vendete grano quando ha fame) e coi doni, cala se i suoi uomini
  *   muoiono in gran numero per voi.
  * - **Il mercato:** ogni anno, secondo la sua annata, compra il vostro grano (fino ai suoi traffici, a prezzo migliore la
- *   mercantile) e vende il suo. Il viaggio costa: il prezzo perde VICINE.viaggio per km. Non compra vino né manufatti, che
+ *   mercantile) e vende il suo. Il viaggio costa: il prezzo perde VICINE.viaggio per km. Non compra i sei beni, che
  *   vanno alla fiera (sezione 4.6). Con un'ostile non si commercia.
  * - **L'aiuto in guerra:** quando vi assediano e mandate il messaggero (l'aiuto dei borghi, src/ui/battaglie.ts), le città
  *   amiche e alleate entro VICINE.aiuto.km mandano uomini (la guerriera, la mista la metà); quelle che non mandano uomini

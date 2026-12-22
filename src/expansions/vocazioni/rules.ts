@@ -17,7 +17,8 @@ import { Mulberry32 } from '../../domain/rng';
 import { bilanciaVocazioni, SPADE_ID, VIE_ID, VOCAZIONI_ID, vocazioneDelFeudo, type VocazioniExt, type Vocazione } from '../../domain/vocazioni';
 import { casaMadre } from '../../domain/dinastia';
 import { rules as vie } from '../vie-mercanti/rules';
-import { rules as spade } from '../spade-castelli/rules';
+import { rules as spade, type SpadeState } from '../spade-castelli/rules';
+import { aggiornaRotte, type RotteState } from '../vie-mercanti/rotte';
 import { converti } from './conversione';
 import { chiediAiuto, dopoRendite, ereditaVocazione, inizioTurno, RANCORE_EVENT, RANCORE_PESO, rancoreOf, richiestaOf, rispondeIlComputer } from './superiore';
 
@@ -57,6 +58,26 @@ export function con<T>(st: GameState, sub: Sub, f: () => T): T {
   }
 }
 
+/**
+ * Le rotte dei trattati (vie-mercanti/rotte.ts): i trattati di pace e le alleanze di Spade e Castelli aprono le rotte delle
+ * Vie dei mercanti; le guerre in corso (assedi e campagne) le chiudono. Si ricalcolano a ogni inizio di turno, uguali per
+ * tutti; le rotte nuove vanno nella cronaca dei due signori.
+ */
+function rotteDeiTrattati(g: Game): void {
+  const voc = g.state.ext as VocazioniExt, sp = voc[SPADE_ID] as SpadeState | undefined, vm = voc[VIE_ID] as RotteState | undefined;
+  if (!sp || !vm) return;
+  const q = g.state.q;
+  const patti = [
+    ...(sp.trattati ?? []).map(t => ({ a: t.a, b: t.b, fino: t.fino })),
+    // le alleanze non hanno scadenza: la rotta dura finché dura l'alleanza
+    ...(sp.alleanze ?? []).map(x => ({ a: x.a, b: x.b, fino: q + 1, alleanza: true })),
+  ];
+  const guerre: [number, number][] = [...(sp.assedi ?? []), ...(sp.campagne ?? [])].map(x => [x.owner, x.target]);
+  for (const r of aggiornaRotte(vm, g.state.players, q, patti, guerre)) {
+    for (const [i, j] of [[r.a, r.b], [r.b, r.a]]) g.note(i, { t: 'ext', kind: 'routeOpen', data: { con: j } });
+  }
+}
+
 /** La vocazione del signore di turno (chi non l'ha, per una partita nata male, è guerriero). */
 export const vocazioneDi = (g: Game, i = g.state.current): Vocazione => g.state.players[i]?.vocazione ?? 'guerriero';
 
@@ -65,7 +86,7 @@ function tutte(g: Game, f: (r: ExpansionRules) => void): void {
   for (const s of SUBS) con(g.state, s, () => f(REGOLE[s]));
 }
 
-/** Beni prestati fra rami della casata: vino e manufatti dal mercante, soldati da Spade e Castelli. */
+/** Beni prestati fra rami della casata: i sei beni dal mercante, soldati da Spade e Castelli. */
 function beniDi(bene: BeneCasata): Sub | null {
   for (const s of SUBS) if (REGOLE[s].prestiti?.beni.includes(bene)) return s;
   return null;
@@ -127,6 +148,7 @@ export const rules: ExpansionRules = {
     tutte(g, r => r.onTurnStart?.(g));
     // il superiore: la sua proposta, il suo rancore
     inizioTurno(g);
+    rotteDeiTrattati(g);
   },
 
   // il mazzo è quello della vocazione: le imprese mercantili al mercante, le carte di guerra al guerriero

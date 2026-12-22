@@ -183,7 +183,7 @@ export function rateHelp(g: Game, k: RateKind, _r: Rates): string {
     `Se si fidano poco ci fanno pagare il grano più caro e ce lo comprano a meno, fino a ${pct(MAX_RICARICO)}.`,
     `Con la fiducia ottima o buona nessuno se ne va, e se è ottima può arrivare un mercante forestiero ad aprire un mercato. Da normale in giù qualcuno chiude bottega, tanto più spesso quanto più sono scontenti; e come il popolo si rivolta, i mercanti vessati possono lasciare la città tutti insieme, chiudendo un mercato e un opificio.`,
     `I mercanti sopportano meglio la gabella se vendete loro grano: quello venduto quest'anno la rende più tollerabile (fino a un ${TOLLERANZA_MAX}% di malcontento in meno).`,
-    `Gli opifici rendono secondo l'umore degli artigiani, ma se i mercanti se ne vanno perdono chi vende i loro manufatti.`,
+    `Gli opifici rendono secondo l'umore degli artigiani, ma se i mercanti se ne vanno perdono chi vende la loro merce.`,
   ].join(' ');
 }
 

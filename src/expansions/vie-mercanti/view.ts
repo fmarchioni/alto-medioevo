@@ -16,19 +16,22 @@ import { piuForte } from '../../ui/stacchi';
 import { pick, speechBox, type Speaker } from '../../ui/speaker';
 import type { ExpansionView, ExtActionResult, ExtCard, ExtUi } from '../types';
 import {
-  banquet, bid, divisibili, divisioniA, splitAnswer, splitOffer, cantinaOf, feast, fulfilRequest, joinFair, playBankrupt, playConsole, playSmuggle, playWater, prestigeOf, shipContract, buyPassing, passingBlock, LOAN_MAX_RATE, LOAN_MAX_YEARS, LOAN_MIN, loanDue, MERCANTI_FALLIMENTO, merchantsTake, ms, plant, postLoan, sellPassing, takeLoan, withdrawLoan, type Dispatch, type MercantiState,
+  banquet, bid, buyRoute, divisibili, divisioniA, splitAnswer, splitOffer, cantinaOf, feast, fulfilRequest, joinFair, playBankrupt, playConsole, playSmuggle, playWater, prestigeOf, shipContract, buyPassing, passingBlock, LOAN_MAX_RATE, LOAN_MAX_YEARS, LOAN_MIN, loanDue, MERCANTI_FALLIMENTO, merchantsTake, ms, plant, postLoan, sellPassing, takeLoan, withdrawLoan, type Dispatch, type MercantiState,
 } from './rules';
 import {
-  ACRI_GRANO_MIN, caravansFrom, caravansTo, conRe, FORESTIERI_MAX, FORESTIERI_MIN, passingLeft, passingOffer, MANUFATTI_PER_OPIFICIO, maxVigneti, MERCI, passingPrices, UNITA, VIGNETO_ACRI, VIGNETO_COST, VINO_GUASTO, VINO_PER_VIGNETO, type Merce,
+  ACRI_GRANO_MIN, caravansFrom, caravansTo, conRe, FORESTIERI_MAX, FORESTIERI_MIN, passingLeft, passingOffer, RESA_OFFICINA, maxVigneti, MERCI, passingPrices, UNITA, VIGNETO_ACRI, VIGNETO_COST, GUASTO, RESA_CAMPO,
+  beniDi, campoDi, CLASSE, CLASSE_NOME, NOME_MERCE, TITOLO_MERCE, unitaDi, type Merce,
 } from './merci';
 import { specialitaText, SPECIALITA, ZONA_FEUDO, ZONA_NOME } from './geografia';
 import type { EventoViaggio } from './carovane';
+import { regole } from '../../ui/regole';
+import { altroDi, beniRotta, prezzoRotta, restaRotta, rottaBloccata, rotteDi, ROTTE } from './rotte';
 import { MERCATI_MAX, MERCATI_PER_PUNTO, PRESTIGIO, prestigeName } from './prestigio';
 import { fairNow, FIERA_OGNI, impegniOf, metaDi, QUOTE, type FieraDispatch } from './fiera';
 import { consumiChronicle, festaTitoloText, festeCardSub, festePanel, palaceLine, requestNote } from './consumi-view';
 import { BANCHETTI, RICHIESTE, type Banchetto, type RichiestaId } from './consumi';
 import { impresaCardNote, impresaChronicle, impresaDispatchHead, impresaDispatchText, impreseAside, smuggleArrestText } from './imprese-view';
-import type { ImpresaDispatch } from './imprese';
+import { fondacoQty, type ImpresaDispatch } from './imprese';
 import { contractLine, shipReminder, fairCardSub, fairChronicle, fairDispatchHead, fairDispatchText, fairNews, fieraPanel } from './fiera-view';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
@@ -36,9 +39,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const who = (p: Player) => `${esc(p.name)} da ${FEUDI[p.feudo]}`;
 const h = (p: Player) => (p.gender === 1 ? 'Messere' : 'Madonna');
 const list = (xs: string[]) => xs.join(', ').replace(/, ([^,]*)$/, ' e $1');
-const NOME: Record<Merce, string> = { vino: 'vino', manufatti: 'manufatti' };
-/** "12 botti di vino", "1 pezzo di manufatti" */
-const qtyOf = (good: Merce, k: number) => `${n(k)} ${UNITA[good][k === 1 ? 0 : 1]} di ${NOME[good]}`;
+/** "12 botti di vino", "1 pezza di panno" */
+const qtyOf = (good: Merce, k: number) => unitaDi(good, k, n(k));
 const yearOf = (q: number) => 900 + q;
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v * 10) / 10).toLocaleString('it-IT')}`;
 
@@ -46,7 +48,7 @@ const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Mat
 function journeyWords(evento: EventoViaggio | undefined, perse: number, good: Merce): string {
   switch (evento) {
     case 'briganti': return ` Per strada i briganti hanno assalito la carovana e portato via ${qtyOf(good, perse)}.`;
-    case 'rotture': return ` Per strada ${good === 'vino' ? 'si sono sfasciate alcune botti' : 'si sono sfondate alcune casse'}: perduti ${qtyOf(good, perse)}.`;
+    case 'rotture': return ` Per strada ${good === 'vino' ? 'si sono sfasciate alcune botti' : good === 'olio' ? 'si sono rotti alcuni orci' : 'si sono sfondate alcune casse'}: perduti ${qtyOf(good, perse)}.`;
     case 'temporali': return ' I temporali hanno allagato le strade: la carovana è arrivata con un anno di ritardo.';
     case 'ponte': return ' Un ponte crollato ha costretto la carovana a un lungo giro: un anno di ritardo.';
     case 'rapido': return ' Strade asciutte e guadi bassi: la carovana è arrivata con un anno di anticipo.';
@@ -228,6 +230,31 @@ function banco(g: Game, st: MercantiState): string {
     <p class="hint">Gli usurai lombardi${sc.usuraPiena !== undefined ? `, col vostro banchiere, vi chiedono solo il ${sc.usura}%` : ` chiedono quest'anno il ${sc.usura}%`} sui debiti, e a fine anno pignorano i beni di chi deve loro oltre il credito concesso. Chi non rende un prestito fra signori si vede pignorare i beni dal creditore, al loro prezzo pieno.</p>`;
 }
 
+/** Le rotte dei trattati del signore di turno (rotte.ts): cosa portano, a che prezzo, quanto ne resta. Vuoto senza rotte. */
+function rotteHtml(g: Game, st: MercantiState): string {
+  const me = g.state.current, ps = g.state.players, q = g.state.q, p = g.player;
+  const mie = rotteDi(st, me);
+  if (!mie.length) return '';
+  const guerriero = p.vocazione === 'guerriero';
+  const rows = mie.flatMap(r => {
+    const j = altroDi(r, me), no = rottaBloccata(g, st, j), patto = r.alleanza ? "l'alleanza" : `la pace fino al ${yearOf(r.fino)}`;
+    return beniRotta(ps, r, me).map((m, k) => {
+      const resta = restaRotta(st, me, j, m, q), prezzo = prezzoRotta(q, m);
+      const max = no ? 0 : Math.min(resta, Math.max(0, Math.floor((p.scudi + p.credito) / prezzo)));
+      return `<tr>
+        ${k === 0 ? `<th scope="row" rowspan="2" data-label="Rotta">${who(ps[j])}<br><small>${patto}</small></th>` : ''}
+        <td data-label="Merce">${TITOLO_MERCE[m]}<br><small>${CLASSE_NOME[CLASSE[m]]}</small></td>
+        <td data-label="Comprare">${guerriero ? '<small>la rotta vi rende il pedaggio</small>' : `${prezzo} scudi l'unità<br><small>ne portano ancora ${n(resta)}</small>
+          <span class="ext-form"><input type="number" name="rotta-${j}-${m}" min="0" max="${max}" value="${max}" inputmode="numeric" aria-label="${UNITA[m][1]} da comprare">
+          <button data-act="ext" data-op="buyRoute" data-con="${j}" data-good="${m}" ${max === 0 ? 'disabled' : ''}>Compra</button></span>`}</td>
+      </tr>${k === 1 && no && !guerriero ? `<tr><td colspan="3"><small class="warn">${esc(no)}</small></td></tr>` : ''}`;
+    });
+  }).join('');
+  return `<h3>Le rotte dei trattati</h3>
+    <table class="ext-table"><thead><tr><th>Rotta</th><th>Merce</th><th>Comprare dai mercanti della rotta</th></tr></thead><tbody>${rows}</tbody></table>
+    ${regole(`Un trattato di pace o un'alleanza apre una rotta fra i due feudi, finché dura. I mercanti della rotta portano i due beni del feudo dell'altro signore, fino a ${ROTTE.quota} unità l'anno per bene, a ${ROTTE.ricarico} scudo sopra il prezzo a cui i mercanti di passaggio comprano: meno di quanto vendono loro, e in quantità maggiore. L'altro signore incassa ${ROTTE.pedaggio} scudo di pedaggio per ogni unità; voi lo incassate per quello che compra lui. Un signore guerriero non compra sulle rotte, ma ne incassa il pedaggio. Se un terzo signore, il cui feudo sta fra i vostri, è in guerra con uno dei due, la rotta resta chiusa finché dura la guerra.`)}`;
+}
+
 /** Il mercato: la merce in magazzino, e i mercanti di passaggio che la comprano e ne vendono un poco. */
 function mercato(g: Game, st: MercantiState): string {
   const p = g.player, me = g.state.current, ps = g.state.players, c = cantinaOf(g), prices = passingPrices(g.state.q);
@@ -236,12 +263,14 @@ function mercato(g: Game, st: MercantiState): string {
   const peste = pesteCitta(p, g.state.q);
   const daiBorghi = (good: Merce) => mercantiBorghi(p, g.state.q, good).filter(m => m.resta > 0)
     .map(m => `<br><small>da ${m.nome}: ${prices[good] + m.extra} scudi, fino a ${n(m.resta)}</small>`).join('');
+  const beni = beniDi(p.feudo);
   const rows = MERCI.map(good => {
     const left = passingLeft(g, st, me, good), price = offer[good].price;
     const max = blocked ? 0 : Math.min(left, Math.max(0, Math.floor((p.scudi + p.credito) / price)));
+    const vostro = good === beni.campo ? `dai vostri ${campoDi(p.feudo, 2)}` : good === beni.officina ? 'dalle vostre officine' : '';
     return `<tr>
-      <th scope="row" data-label="Merce">${NOME[good][0].toUpperCase()}${NOME[good].slice(1)}</th>
-      <td data-label="In magazzino">${n(c[good])} ${UNITA[good][1]}<br><small>prodotti quest'anno: ${made ? n(made[good]) : 0}</small></td>
+      <th scope="row" data-label="Merce">${TITOLO_MERCE[good]}<br><small>${CLASSE_NOME[CLASSE[good]]}</small></th>
+      <td data-label="In magazzino">${n(c[good])} ${UNITA[good][1]}<br><small>${vostro ? `${vostro}: ${made ? n(made[good] ?? 0) : 0} quest'anno` : 'non lo producete'}</small></td>
       <td data-label="Vendere">${prices[good]} scudi l'unità${daiBorghi(good)}
         <span class="ext-form"><input type="number" name="sell-${good}" min="0" max="${c[good]}" value="${c[good]}" inputmode="numeric" aria-label="${UNITA[good][1]} da vendere">
         <button data-act="ext" data-op="sellPassing" data-good="${good}" ${c[good] && !peste ? '' : 'disabled'}>Vendi</button></span></td>
@@ -258,29 +287,29 @@ function mercato(g: Game, st: MercantiState): string {
   return `<table class="ext-table"><thead><tr><th>Merce</th><th>In magazzino</th><th>Vendere ai mercanti</th><th>Comprare dai mercanti</th></tr></thead><tbody>${rows}</tbody></table>
     ${blocked ? `<p class="hint">${peste ? 'Quest\'anno i mercanti di passaggio non arrivano' : 'I mercanti di passaggio non vi vendono nulla'}: ${blocked}.</p>` : ''}
     ${going ? `<h3>Carovane in viaggio</h3><ul class="ext-ledger">${going}</ul>` : ''}
-    <ul class="ext-ledger">
-      <li><b>Mercanti di passaggio</b>: comprano tutto e pagano subito, ma poco; il prezzo cambia ogni anno. Vendono poca merce (da ${FORESTIERI_MIN} a ${FORESTIERI_MAX} unità l'anno per merce), qualche scudo più cara${re ? ", e da quando l'Italia ha un re ancora di più" : ''}, e la si riceve subito. Non vendono a chi tratta con i mercanti forestieri: a chi è entrato alla fiera dell'anno, o ha contratti della fiera da spedire.</li>
+    ${rotteHtml(g, st)}
+    <p>Il vostro feudo produce <b>${NOME_MERCE[beni.campo]}</b> dai ${campoDi(p.feudo, 2)} (ne avete ${c.vigneti}) e <b>${NOME_MERCE[beni.officina]}</b> dalle officine (gli opifici: ne avete ${p.opificio - 1}). Prestigio mercantile: ${n(prestigeOf(g))} su 100 (${prestigeName(prestigeOf(g))}).</p>
+    ${regole(`<ul class="ext-ledger">
+      <li><b>I sei beni</b>: ogni feudo ne produce due, uno dai campi e uno dalle officine. I beni della tavola (vino, olio, sale) vanno ai banchetti e alle nozze, quelli d'arredo (panni, ferro, lana) al palazzo e alla cattedrale; alla fiera i mercanti forestieri li chiedono uno per uno. Quello che non producete lo comprate.</li>
+      <li><b>Mercanti di passaggio</b>: comprano tutto e pagano subito, ma poco; il prezzo cambia ogni anno. Vendono poca merce (da ${FORESTIERI_MIN} a ${FORESTIERI_MAX} unità l'anno per bene), qualche scudo più cara${re ? ", e da quando l'Italia ha un re ancora di più" : ''}, e la si riceve subito. Non vendono a chi tratta con i mercanti forestieri: a chi è entrato alla fiera dell'anno, o ha contratti della fiera da spedire.</li>
       ${g.state.scalars.borghi ? '<li><b>Mercanti dei borghi</b>: i borghi che vi sono riconoscenti mandano i loro mercanti, che comprano per primi, pagano di più e portano altra merce da vendervi. Più grano date ai borghi che lo chiedono, migliori sono gli affari.</li>' : ''}
-      <li><b>Vino</b>: ogni vigneto dà circa ${VINO_PER_VIGNETO} botti l'anno, di più nelle annate buone. Avete ${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'}. Il vino non sfama il popolo, e in magazzino se ne guasta il ${Math.round(VINO_GUASTO * 100)}% l'anno.</li>
-      <li><b>Manufatti</b>: ogni opificio ne fa fino a ${MANUFATTI_PER_OPIFICIO} pezzi l'anno, meno se gli artigiani sono scontenti. Avete ${p.opificio - 1} ${p.opificio - 1 === 1 ? 'opificio' : 'opifici'}. I manufatti non si guastano.</li>
-      <li><b>Prestigio mercantile</b>: ${n(prestigeOf(g))} su 100 (${prestigeName(prestigeOf(g))}). Sale con le consegne puntuali alla fiera (${signed(PRESTIGIO.consegna)}), i prestiti resi al banco (${signed(PRESTIGIO.prestitoReso)}) e i mercati (${signed(PRESTIGIO.mercati)} l'anno ogni ${MERCATI_PER_PUNTO}, al più ${signed(MERCATI_MAX)}); scende con ritardi e merce perduta (${signed(PRESTIGIO.ritardo)}) e con i pignoramenti (${signed(PRESTIGIO.pignoramento)}). Alla fiera i mercanti forestieri preferiscono chi ne ha di più.</li>
-    </ul>`;
+      <li><b>Campi</b>: ogni campo dà circa ${RESA_CAMPO} unità l'anno, di più nelle annate buone. Non sfamano il popolo. In magazzino il vino e l'olio si guastano (il ${Math.round((GUASTO.vino ?? 0) * 100)}% l'anno), gli altri beni no.</li>
+      <li><b>Officine</b>: ogni officina fa fino a ${RESA_OFFICINA} unità l'anno, meno se gli artigiani sono scontenti.</li>
+      <li><b>Prestigio mercantile</b>: sale con le consegne puntuali alla fiera (${signed(PRESTIGIO.consegna)}), i prestiti resi al banco (${signed(PRESTIGIO.prestitoReso)}) e i mercati (${signed(PRESTIGIO.mercati)} l'anno ogni ${MERCATI_PER_PUNTO}, al più ${signed(MERCATI_MAX)}); scende con ritardi e merce perduta (${signed(PRESTIGIO.ritardo)}) e con i pignoramenti (${signed(PRESTIGIO.pignoramento)}). Alla fiera i mercanti forestieri preferiscono chi ne ha di più.</li>
+    </ul>`)}`;
 }
 
 function vigne(g: Game): string {
-  const p = g.player, c = cantinaOf(g), max = maxVigneti(p);
+  const p = g.player, c = cantinaOf(g), max = maxVigneti(p), bene = beniDi(p.feudo).campo;
   const can = c.vigneti < max && p.scudi - VIGNETO_COST >= -p.credito;
-  return `<ul class="ext-ledger">
-      <li>Avete <b>${c.vigneti}</b> ${c.vigneti === 1 ? 'vigneto' : 'vigneti'} su ${n(p.acri)} acri: al più ${max}, perché ${ACRI_GRANO_MIN} acri restano a grano.</li>
-      <li>Un vigneto costa ${n(VIGNETO_COST)} scudi e occupa ${VIGNETO_ACRI} acri, che smettono di dare grano al raccolto. Conta nella ricchezza quanto costa.</li>
-      <li>Dà circa ${VINO_PER_VIGNETO} botti di vino l'anno, fino a una volta e mezza nelle annate buone e la metà in quelle cattive.</li>
-    </ul>
-    <div class="btns"><button data-act="ext" data-op="plant" ${can ? 'class="primary"' : 'disabled'}>Piantate un vigneto (${n(VIGNETO_COST)} scudi)</button></div>`;
+  return `<p>Avete <b>${c.vigneti}</b> ${campoDi(p.feudo, c.vigneti)} su ${n(p.acri)} acri: al più ${max}, perché ${ACRI_GRANO_MIN} acri restano a grano.</p>
+    <div class="btns"><button data-act="ext" data-op="plant" ${can ? 'class="primary"' : 'disabled'}>Piantate un ${campoDi(p.feudo, 1)} (${n(VIGNETO_COST)} scudi)</button></div>
+    ${regole(`Un ${campoDi(p.feudo, 1)} costa ${n(VIGNETO_COST)} scudi e occupa ${VIGNETO_ACRI} acri, che smettono di dare grano al raccolto. Conta nella ricchezza quanto costa. Dà circa ${RESA_CAMPO} ${UNITA[bene][1]} di ${NOME_MERCE[bene]} l'anno, fino a una volta e mezza nelle annate buone e la metà in quelle cattive.`)}`;
 }
 
 const PANELS: Record<string, { title: string; render: (g: Game, st: MercantiState) => string }> = {
   mercato: { title: 'Il mercato', render: mercato },
-  vigne: { title: 'Le vigne', render: g => vigne(g) },
+  vigne: { title: 'I campi', render: g => vigne(g) },
   fiera: { title: 'La fiera dei mercanti forestieri', render: fieraPanel },
   feste: { title: 'Feste, banchetti e doni', render: festePanel },
   banco: { title: 'Il banco dei prestiti', render: banco },
@@ -317,27 +346,27 @@ export function caravanRoutes(state: GameState): string {
 export const view: ExpansionView = {
   title: 'Le vie dei mercanti',
   mapRoutes: caravanRoutes,
-  motto: 'Vino, manufatti e denaro corrono per le strade del regno.',
+  motto: 'Vino, olio, lana, ferro, panni, sale e denaro corrono per le strade del regno.',
   miniature,
   summary: [
-    'Vino e manufatti: piantate vigneti al posto del grano, e gli opifici producono manufatti. Al mercato i mercanti di passaggio li comprano, pagando subito ma poco, e ne vendono un poco.',
+    'I sei beni: ogni feudo ne produce due, uno dai campi (vino, olio o lana, al posto del grano) e uno dalle officine (ferro, panni o sale). Al mercato i mercanti di passaggio li comprano, pagando subito ma poco, e ne vendono un poco: quello che il feudo non produce si compra.',
     'Carovane: la merce dei contratti della fiera viaggia da uno a quattro anni secondo la distanza, e si incassa al suo arrivo.',
-    'Specialità: ogni feudo ha la sua (più vino, più manufatti, più grano, un porto, più prestigio).',
+    'Specialità: ogni feudo ha la sua (più merce dai campi o dalle officine, più grano, un porto, più prestigio).',
     `Banco: prestate denaro agli altri signori o prendetelo in prestito; chi non rende subisce il pignoramento. Il denaro che nessun signore prende va ai mercanti di passaggio, se l'interesse annuo non supera l'usura dell'anno: più è cattivo il raccolto, più rende fare l'usuraio (ma uno su ${Math.round(1 / MERCANTI_FALLIMENTO)} l'anno fallisce).`,
     `Fiera: ogni ${FIERA_OGNI} anni i mercanti forestieri offrono grandi contratti; vince chi chiede meno, e a parità di prezzo chi ha più prestigio mercantile; a parità di entrambi la commessa si divide.`,
     'Prestigio mercantile: sale con le consegne puntuali e i prestiti resi, scende con ritardi, penali e pignoramenti.',
     "Imprese: il vino annacquato, il contrabbando del Corno d'Oro, il console comprato e il mercante fallito. Grandi guadagni, e grandi rischi.",
-    'Feste: il vino si consuma in banchetti e nozze, i manufatti arredano il palazzo e le cattedrali; danno prestigio, che conta nella ricchezza.',
+    'Feste: i beni della tavola (vino, olio, sale) si consumano in banchetti e nozze, quelli d\'arredo (panni, ferro, lana) arredano il palazzo e le cattedrali; danno prestigio, che conta nella ricchezza.',
   ],
 
   cards(g): ExtCard[] {
-    const st = ms(g), me = g.state.current, c = cantinaOf(g);
+    const st = ms(g), me = g.state.current, c = cantinaOf(g), beni = beniDi(g.player.feudo);
     const offers = st.offers.filter(o => o.lender !== me).length;
     const cards: ExtCard[] = [
-      { panel: 'mercato', title: 'Mercato', sub: `${n(c.vino)} botti, ${n(c.manufatti)} pezzi`, art: mercatoArt },
+      { panel: 'mercato', title: 'Mercato', sub: `${n(c[beni.campo])} ${UNITA[beni.campo][1]}, ${n(c[beni.officina])} ${UNITA[beni.officina][1]}`, art: mercatoArt },
     ];
     cards.push({ panel: 'feste', title: 'Feste', sub: festeCardSub(g, st), art: festeArt });
-    if (g.state.phase.kind === 'investimenti') cards.push({ panel: 'vigne', title: 'Vigne', sub: `${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'}`, art: vigneArt });
+    if (g.state.phase.kind === 'investimenti') cards.push({ panel: 'vigne', title: 'Campi', sub: `${c.vigneti} ${campoDi(g.player.feudo, c.vigneti)}`, art: vigneArt });
     cards.push({ panel: 'banco', title: 'Banco', sub: offers ? `${offers} ${offers === 1 ? 'prestito offerto' : 'prestiti offerti'}` : 'prestare e farsi prestare', art: bancoArt });
     const out: ExtCard[] = cards.map(c => ({ ...c, menu: 'signori' as const }));
     // la fiera ha una pagina sua dopo Fra signori; nei dispendimenti, quando le casse sono piene, una tessera a parte
@@ -369,13 +398,15 @@ export const view: ExpansionView = {
   },
 
   resourceBar(g) {
-    const c = cantinaOf(g);
+    const c = cantinaOf(g), beni = beniDi(g.player.feudo);
+    const altre = MERCI.filter(m => m !== beni.campo && m !== beni.officina).reduce((a, m) => a + c[m], 0);
     const barrel = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><ellipse cx="12" cy="12" rx="8" ry="9" fill="#8a5a34" stroke="#4a3424"/><path d="M5 8 h14 M5 16 h14" stroke="#4a3424" stroke-width="1.5"/></svg>';
     const seal = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="11" r="7" fill="#a82c22" stroke="#6b1a14"/><path d="M8 17 l-2 5 l4 -2 M16 17 l2 5 l-4 -2" fill="#a82c22"/><path d="M9 11 l2 2 l4 -4" stroke="#f3e6c4" stroke-width="1.6" fill="none"/></svg>';
     const crate = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><rect x="4" y="5" width="16" height="15" fill="#c9a86a" stroke="#6b4a2c"/><path d="M4 11 h16 M12 5 v15" stroke="#6b4a2c"/></svg>';
     return [
-      { ico: barrel, value: n(c.vino), label: `vino (${c.vigneti} ${c.vigneti === 1 ? 'vigneto' : 'vigneti'})` },
-      { ico: crate, value: n(c.manufatti), label: 'manufatti' },
+      { ico: barrel, value: n(c[beni.campo]), label: `${TITOLO_MERCE[beni.campo].toLowerCase()} (${c.vigneti} ${campoDi(g.player.feudo, c.vigneti)})` },
+      { ico: crate, value: n(c[beni.officina]), label: TITOLO_MERCE[beni.officina].toLowerCase() },
+      ...(altre ? [{ ico: crate, value: n(altre), label: 'altre merci' }] : []),
       // mercati e opifici qui, fra le merci e il prestigio (la barra base non li ripete)
       ...bottegheBar(g.player),
       { ico: seal, value: n(prestigeOf(g)), label: 'prestigio mercantile' },
@@ -406,18 +437,22 @@ export const view: ExpansionView = {
     const p = g.player, c = cantinaOf(g), prices = passingPrices(g.state.q);
     if (panel === 'mercato') {
       const made = c.prodotto?.q === g.state.q ? c.prodotto : null;
-      return made && (made.vino || made.manufatti)
-        ? `${h(p)}, quest'anno sono entrati in magazzino ${list([made.vino ? qtyOf('vino', made.vino) : '', made.manufatti ? qtyOf('manufatti', made.manufatti) : ''].filter(Boolean))}. I mercanti di passaggio pagano ${prices.vino} scudi la botte e ${prices.manufatti} il pezzo.`
-        : `Il magazzino aspetta, ${h(p)}: piantate vigneti e costruite opifici, e qui arriveranno vino e manufatti da vendere.`;
+      const b = beniDi(p.feudo), fatti = MERCI.filter(m => (made?.[m] ?? 0) > 0);
+      return fatti.length
+        ? `${h(p)}, quest'anno sono entrati in magazzino ${list(fatti.map(m => qtyOf(m, made![m]!)))}. I mercanti di passaggio pagano ${prices[b.campo]} scudi ${UNITA[b.campo][0] === 'botte' ? 'la botte' : `l'unità`} di ${NOME_MERCE[b.campo]} e ${prices[b.officina]} quella di ${NOME_MERCE[b.officina]}.`
+        : `Il magazzino aspetta, ${h(p)}: piantate ${campoDi(p.feudo, 2)} e costruite officine, e qui arriveranno ${NOME_MERCE[b.campo]} e ${NOME_MERCE[b.officina]} da vendere.`;
     }
-    if (panel === 'vigne') return `${SPECIALITA[p.feudo].kind === 'vino' ? `Le colline di ${FEUDI[p.feudo]} sono fatte per la vite, ${h(p)}: qui il vino rende di più.` : `La vite rende più del grano, ${h(p)}, ma il vino non sfama nessuno.`}`;
+    if (panel === 'vigne') {
+      const m = beniDi(p.feudo).campo;
+      return SPECIALITA[p.feudo].kind === 'campi' ? `Le terre di ${FEUDI[p.feudo]} sono fatte per i ${campoDi(p.feudo, 2)}, ${h(p)}: qui ${m === 'lana' ? 'la lana rende' : `l'${m === 'olio' ? 'olio' : 'vino'} rende`} di più.` : `I ${campoDi(p.feudo, 2)} rendono più del grano, ${h(p)}, ma non sfamano nessuno.`;
+    }
     if (panel === 'fiera') {
       const f = fairNow(g, ms(g)), todo = impegniOf(ms(g), g.state.current).filter(x => !x.spedito);
       if (f) return f.quote[g.state.current] < 0 ? `${h(p)}, la fiera è aperta! Pagate la quota d'ingresso: più investite, più contratti vedrete.` : `Fate le vostre offerte, ${h(p)}. Chiedete poco e vincerete, ma badate di avere la merce.`;
       if (todo.length) return `${h(p)}, i mercanti forestieri aspettano la vostra merce. Spedite prima, e incasserete prima.`;
       return `La fiera torna ogni ${FIERA_OGNI} anni, ${h(p)}. Riempite i magazzini.`;
     }
-    if (panel === 'feste') return pick([`Il vino che non si vende si beve, ${h(p)}: e un banchetto ben dato vale più di cento botti vendute per poco.`, `La fama di un signore si misura dalle sue feste, ${h(p)}.`]);
+    if (panel === 'feste') return pick([`Quel che non si vende si mette in tavola, ${h(p)}: e un banchetto ben dato vale più di cento botti vendute per poco.`, `La fama di un signore si misura dalle sue feste, ${h(p)}.`]);
     if (panel === 'banco') {
       return p.scudi < 0
         ? `${h(p)}, i vostri conti sono in rosso: gli usurai chiedono il ${g.state.scalars.usura}%. Un prestito fra signori può costare meno.`
@@ -495,6 +530,11 @@ export const view: ExpansionView = {
         const r = buyPassing(g, good, qty);
         return { say: reaction(r, `Dai mercanti di passaggio: ${qtyOf(good, qty)} per ${n(r.cost ?? 0)} scudi, già nei vostri magazzini.`, p) };
       }
+      case 'buyRoute': {
+        const good = data.good as Merce, j = Number(data.con), qty = field(`rotta-${j}-${good}`);
+        const r = buyRoute(g, j, good, qty);
+        return { say: reaction(r, `Dai mercanti della rotta con ${esc(g.state.players[j]?.name ?? '')}: ${qtyOf(good, qty)} per ${n(r.cost ?? 0)} scudi, già nei vostri magazzini.`, p) };
+      }
       case 'joinFair': {
         const t = Number(data.tier);
         const r = joinFair(g, t);
@@ -513,7 +553,7 @@ export const view: ExpansionView = {
       }
       case 'banquet': {
         const k = data.kind as Banchetto, r = banquet(g, k);
-        return { say: reaction(r, `Che banchetto, ${h(p)}! ${n(BANCHETTI[k]?.vino ?? 0)} botti vuotate, e ${n(r.prestigio ?? 0)} di prestigio.${r.umore ? ' Il popolo brinda alla vostra salute.' : ''}`, p) };
+        return { say: reaction(r, `Che banchetto, ${h(p)}! ${n(BANCHETTI[k]?.tavola ?? 0)} ${CLASSE_NOME.tavola} serviti, e ${n(r.prestigio ?? 0)} di prestigio.${r.umore ? ' Il popolo brinda alla vostra salute.' : ''}`, p) };
       }
       case 'feast': {
         const r = feast(g);
@@ -529,7 +569,7 @@ export const view: ExpansionView = {
       }
       case 'smuggle': {
         const qty = field('smuggle-qty');
-        return fromAside("Il contrabbando del Corno d'Oro", reaction(playSmuggle(g, qty), `La nave salpa a luna nuova con ${n(qty)} manufatti, ${h(p)}. Arriverà fra due anni. Non ne parlate con nessuno.`, p));
+        return fromAside("Il contrabbando del Corno d'Oro", reaction(playSmuggle(g, qty), `La nave salpa a luna nuova con ${n(qty)} beni d'arredo, ${h(p)}. Arriverà fra due anni. Non ne parlate con nessuno.`, p));
       }
       case 'console': {
         const id = field('console-k'), k = st.fiera?.contratti.find(x => x.id === id);
@@ -540,7 +580,7 @@ export const view: ExpansionView = {
         return fromAside('Il mercante fallito', reaction(r, `Comprato tutto per ${n(r.cost ?? 0)} scudi: la merce arriverà da Pisa nel ${900 + (r.arrive ?? 0)}. Speriamo non sia tutta marcia.`, p));
       }
       case 'plant':
-        return { say: reaction(plant(g), `Le barbatelle sono a dimora, ${h(p)}: ora avete ${cantinaOf(g).vigneti} ${cantinaOf(g).vigneti === 1 ? 'vigneto' : 'vigneti'}. La prima vendemmia, l'anno prossimo.`, p) };
+        return { say: reaction(plant(g), `${beniDi(p.feudo).campo === 'lana' ? 'Il pascolo è recintato' : beniDi(p.feudo).campo === 'olio' ? 'Gli ulivi sono a dimora' : 'Le barbatelle sono a dimora'}, ${h(p)}: ora avete ${cantinaOf(g).vigneti} ${campoDi(p.feudo, cantinaOf(g).vigneti)}. Il primo raccolto, l'anno prossimo.`, p) };
       case 'postLoan': {
         const amount = field('loan-amount'), rate = field('loan-rate'), years = field('loan-years');
         return { say: reaction(postLoan(g, amount, rate, years), `Registrato: ${n(amount)} scudi al ${rate}% per ${years} ${years === 1 ? 'anno' : 'anni'}. Se qualcuno li prende, lo saprete.`, p) };
@@ -562,7 +602,7 @@ export const view: ExpansionView = {
     if (op === 'console') return 2000;
     if (op === 'bankrupt') {
       const c = (st.imprese?.[g.state.current] ?? []).find(x => x.id === 'fallito');
-      return c ? ((c.vino ?? 0) + (c.manufatti ?? 0)) * 5 : 0;
+      return c ? fondacoQty(c) * 5 : 0;
     }
     if (op === 'joinFair') {
       const f = fairNow(g, st), had = f?.quote[g.state.current] ?? -1, t = QUOTE[Number(data.tier)];
@@ -576,10 +616,13 @@ export const view: ExpansionView = {
     const fair = fairChronicle(f.kind, d) ?? consumiChronicle(f.kind, d) ?? impresaChronicle(f.kind, d);
     if (fair) return fair;
     switch (f.kind) {
-      case 'vineyard': return d.n === 1 ? 'Piantò il suo primo vigneto.' : `Piantò nuove vigne: i vigneti del feudo divennero ${d.n}.`;
+      case 'vineyard': return d.n === 1 ? 'Piantò il suo primo campo di vigne, ulivi o pascolo.' : `Piantò nuovi campi: i campi del feudo divennero ${d.n}.`;
       case 'passing': return `Vendette ai mercanti di passaggio ${qtyOf(MERCI[d.good], d.qty)}, per ${n(d.gain)} scudi.`;
       case 'lotPost': return `Portò al fondaco ${qtyOf(MERCI[d.good], d.qty)}, a ${d.price} scudi l'unità.`;
       case 'passingBuy': return `Comprò dai mercanti di passaggio ${qtyOf(MERCI[d.good], d.qty)}, per ${n(d.cost)} scudi.`;
+      case 'routeOpen': return `Con il trattato si aprì la rotta dei mercanti verso il feudo di ${P(d.con)}.`;
+      case 'routeBuy': return `Comprò sulla rotta con ${P(d.con)} ${qtyOf(MERCI[d.good], d.qty)}, per ${n(d.cost)} scudi.`;
+      case 'routeToll': return `Incassò ${n(d.gain)} scudi di pedaggio sulle merci che ${P(d.da)} comprò dalla sua rotta.`;
       case 'lotBuy': return `Comprò al fondaco ${qtyOf(MERCI[d.good], d.qty)} dal banco di ${P(d.seller)}, a ${d.price} scudi l'unità.`;
       case 'loanOffer': return `Offrì al banco un prestito di ${n(d.amount)} scudi al ${d.rate}%.`;
       case 'loanMerchants': return `Prestò ${n(d.amount)} scudi ai mercanti di passaggio, che si impegnarono a renderne ${n(d.due)}.`;
