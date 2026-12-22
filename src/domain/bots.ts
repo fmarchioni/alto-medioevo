@@ -30,7 +30,7 @@ import type { Game } from './turn';
 import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, FELLONI_ID, felloneDi, sospetti, speseLegali, vociSu } from './felloni';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
-import { chiusaVicina, compraMaxCitta, datiVicina, donoMax, scudiPerPunto, VICINE } from './vicine';
+import { casusDi, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, costoPatto, datiVicina, donoMax, perchéNoGuerra, perchéNonSottomessa, perchéNoPatto, scudiPerPunto, VICINE } from './vicine';
 import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
@@ -140,6 +140,8 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
     const scudi = Math.min(donoMax(p, j, m), Math.ceil((VICINE.soglie.fredda + 5 - v.animo) * scudiPerPunto(p, j)));
     if (scudi > 0 && scudi * 20 < p.scudi && g.donaCitta(j, scudi).ok) log.push(`dona ${n(scudi)} scudi a ${d.nome}`);
   });
+  // le città vicine (src/domain/vicine.ts, POTERE): si risponde a quello che chiedono, si sottomette chi si può, si fa il patto
+  if (sc.vicine) cittaDelBot(g, level, log);
   // da messere del contado si occupa il consigliere, alla chiusura della Delibera
   if (p.contado) return Math.min(feed, p.grano);
   (sc.borghi ?? []).forEach((r, i) => {
@@ -911,4 +913,31 @@ export function playBotTurn(g: Game): BotTurnReport {
   invest(c, level);
   g.nextYear();
   return { log: c.log, event: c.event };
+}
+
+/**
+ * Il bot e le città vicine: paga il tributo se costa poco (meno di un decimo del tesoro) o se rifiutando perderebbe il borgo;
+ * manda l'aiuto chiesto se può (il facile mai); minaccia chi può sottomettere (non il facile); fa il patto con le amiche se
+ * costa meno di un quinto del tesoro (il difficile con quelle che mandano uomini, gli altri con tutte).
+ */
+function cittaDelBot(g: Game, level: BotLevel, log: string[]): void {
+  const p = g.player, q = g.state.q, forza = g.forzaSignore();
+  (p.vicine ?? []).forEach((v, j) => {
+    const d = datiVicina(p, j), r = v.richiesta;
+    if (r?.q === q) {
+      let si = r.tipo === 'tributo' ? r.qty * 10 <= p.scudi || ((v.rifiuti ?? 0) >= 1 && r.qty * 3 <= p.scudi)
+        : level !== 'facile' && (r.tipo === 'uomini' || r.qty * 3 <= Math.max(0, p.grano - g.state.scalars.domanda));
+      // nella guerra fra le città sta con la mercantile assalita, che gli tiene aperti i mercati
+      if (r.controCitta !== undefined && p.guerraVicine?.q === q && j !== p.guerraVicine.dif) si = false;
+      // rifiutato il tributo si difende, se se la sente (il facile lascia saccheggiare)
+      const lotta = !si && r.tipo === 'tributo' && level !== 'facile' && chanceDifesa(p, j, forza) >= 0.4;
+      const e = g.rispondiCitta(j, si, lotta ? {} : undefined);
+      if (e.ok) log.push(`${si ? 'accoglie' : 'respinge'} la richiesta di ${d.nome}${lotta ? ' e si difende' : ''}`);
+    }
+    // la guerra giusta (src/domain/vicine.ts, GUERRA), quando è probabile vincerla
+    const attacco = g.attaccoSignore();
+    if (level !== 'facile' && casusDi(v, q) && !perchéNoGuerra(p, j, q, attacco) && chanceGuerra(p, j, attacco) >= 0.65 && g.guerraCitta(j).ok) log.push(`muove guerra a ${d.nome}`);
+    if (level !== 'facile' && !perchéNonSottomessa(p, j, forza) && g.sottomettiCitta(j).ok) log.push(`sottomette ${d.nome}`);
+    if (!perchéNoPatto(p, j) && costoPatto(p, j) * 5 <= p.scudi && (level !== 'difficile' || d.vocazione !== 'mercantile') && g.pattoCitta(j).ok) log.push(`stringe un patto con ${d.nome}`);
+  });
 }

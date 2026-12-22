@@ -4,7 +4,7 @@
  * confrontare una partita con l'originale in VICE usando C64Rnd.
  */
 import { granoUtile } from './sazieta';
-import { allineaPrezzi, assaltaCovo, BORGHI, chiamaUomini, chiedonoUomini, offronoUomini, partonoUomini, serviMancanti, crescitaBorghi, disoccupati, mandaUomini, tornanoUomini, vassallaggioBorghi, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, compraDalBorgo, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
+import { allineaPrezzi, assaltaCovo, perdeSoccorso, BORGHI, chiamaUomini, chiedonoUomini, offronoUomini, partonoUomini, serviMancanti, crescitaBorghi, disoccupati, mandaUomini, tornanoUomini, vassallaggioBorghi, mercatiPeste, pesteFinita, borgoDeiProfughi, borgoMalato, chiudiBorghi, compraDalBorgo, costoLazzaretto, covoDeiBriganti, creaBorghi, creaEpidemie, daiAlBorgo, domandaDopoPeste, forzeCovo, haLazzaretto, inizioBorghi, mortiPeste, pesoCovi, pesoDecime, pesteCitta, pesteOra, puoLazzaretto, richiesteBorghi, tiraPeste, voceBorghi, type AssaltoCombattuto, type EsitoCovo, type ForzeCovo, type SceltaBorgo } from './borghi';
 import { buyGrain, collectRendite, computeRendite, feedServants, granoMaggiorato, INT, type RateKind, RENDITA, sellGrain, setRate, spoilGrain, startOfTurn, USURA_MIN } from './economy';
 import { fattoreRaccolto, spesaCitta } from './citta';
 import { costruisciOpera } from './ere';
@@ -16,8 +16,8 @@ import {
   INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitantiDi } from './borghi';
-import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, fineAnnoVicine, mercatiVicine, vendiAllaCitta } from './vicine';
-import { animoAllInvestitura, cerchio, consigliereContado, stileIniziale, STILI_CONTADO, type StileContado } from './contado';
+import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, faiPatto, fineAnnoPotere, fineAnnoVicine, mercatiVicine, muoviGuerra, richiesteVicine, rispondiAllaCitta, sottometti, vendiAllaCitta, type AttoriPotere, type CampoCitta, type EsitoGuerra, type EsitoRisposta } from './vicine';
+import { animoAllInvestitura, cerchio, consigliereContado, stileIniziale, STILI_CONTADO, type AnnoContado, type StileContado } from './contado';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
@@ -47,7 +47,7 @@ import { RIOT_EVENT } from './gabelle';
 import { annoDelRe, convocaDieta, LEGIT_VOCI, muoviLegit } from './legittimita';
 import { consigliereDi, pagaConsigliere } from './consigliere';
 import type { Rng } from './rng';
-import type { ActionResult, AnnataKind, BotLevel, ChronicleFact, EsitoScontro, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
+import type { ActionResult, AnnataKind, CadutiSoccorso, BotLevel, ChronicleFact, EsitoScontro, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
 
 export interface NewPlayer {
@@ -1490,7 +1490,11 @@ export class Game {
     allineaPrezzi(rr, sc);
     sc.borghi = rr;
     // le città vicine del cerchio, da duca in su (src/domain/vicine.ts)
-    if (p.vicine?.length) sc.vicine = mercatiVicine(p, st.q, delFeudo, sc);
+    if (p.vicine?.length) {
+      sc.vicine = mercatiVicine(p, st.q, delFeudo, sc);
+      // quello che chiedono le città quest'anno: un tributo, o aiuto nella loro guerra (src/domain/vicine.ts, POTERE)
+      richiesteVicine(p, st.q, this.forzaSignore(), this.soldatiSignore());
+    }
     else delete sc.vicine;
     // i borghi derubati dai ladri di un altro signore: adesso si viene a sapere
     for (const b of p.borghi) if (b.derubato) {
@@ -1529,7 +1533,7 @@ export class Game {
   /** Dà grano al borgo i: vendendolo, donandolo o prestandolo. */
   borgo(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number; redento?: boolean } {
     this.expect('commercio');
-    if (this.player.contado) return { ok: false, reason: 'del contado si occupa il consigliere' };
+    if (this.player.contado) return { ok: false, reason: 'del contado si occupa Frate Anselmo' };
     return this.dono(i, scelta, qty);
   }
 
@@ -1548,7 +1552,7 @@ export class Game {
   /** Compra grano dall'eccedenza del borgo i, se è in buoni rapporti. */
   compraBorgo(i: number, qty: number): ActionResult & { scudi?: number } {
     this.expect('commercio');
-    if (this.player.contado) return { ok: false, reason: 'del contado si occupa il consigliere' };
+    if (this.player.contado) return { ok: false, reason: 'del contado si occupa Frate Anselmo' };
     return this.compraDalContado(i, qty);
   }
 
@@ -1609,12 +1613,88 @@ export class Game {
     return e;
   }
 
+  /** La forza del signore di turno contro le città vicine: servi armati e soldati, per le mura (come contro le fazioni). */
+  forzaSignore(): number {
+    const d = this.rules?.factionDefense?.(this) ?? { soldati: 0, mura: 1 };
+    return defenseFrom(this.player, d.soldati, d.mura).total;
+  }
+
+  /** La forza del signore di turno in campo aperto, contro una città: servi armati e soldati, senza le mura. */
+  attaccoSignore(): number {
+    const d = this.rules?.factionDefense?.(this) ?? { soldati: 0, mura: 1 };
+    return defenseFrom(this.player, d.soldati, 1).total;
+  }
+
+  /** I soldati del signore di turno (Spade e Castelli; 0 senza). */
+  soldatiSignore(): number {
+    return Math.max(0, this.rules?.factionDefense?.(this).soldati ?? 0);
+  }
+
+  /** Quello che serve alle città dal resto del gioco: togliere i soldati caduti, gli abitanti dei borghi. */
+  private attoriPotere(): AttoriPotere {
+    const p = this.player, q = this.state.q;
+    return { perdeSoldati: n => this.rules?.perdeSoldati?.(this, n), abitanti: i => (p.borghi?.[i] ? abitantiDi(p.borghi[i], i, q) : 0) };
+  }
+
+  /** La risposta a quello che chiede la città j (un tributo, o aiuto nella sua guerra): `si` paga o manda. */
+  rispondiCitta(j: number, si: boolean, difesa?: { campo?: CampoCitta & { soccorso?: CadutiSoccorso } }): ActionResult & { esito?: EsitoRisposta } {
+    this.expect('commercio');
+    const p = this.player;
+    const r = rispondiAllaCitta(p, j, si, this.state.q, this.attoriPotere(), difesa && { forza: this.forzaSignore(), soldati: this.levaSoldati(), ...(difesa.campo ? { campo: difesa.campo } : {}) });
+    if (!r.ok || !r.esito) return r;
+    const dd = r.esito.difesa;
+    // i caduti dei borghi e delle città che vi hanno aiutato
+    if (dd && difesa?.campo?.soccorso) perdeSoccorso(p, this.state.q, difesa.campo.soccorso);
+    this.log(`${si ? 'accoglie' : 'respinge'} la richiesta di ${datiVicina(p, j).nome}${dd ? `, e si difende: ${dd.win ? 'vince' : 'perde'}` : ''}`);
+    this.record({ t: 'vicine', risposta: r.esito });
+    this.sync();
+    return r;
+  }
+
+  /** La città j si sottomette alla minaccia (con il triplo della sua forza). */
+  sottomettiCitta(j: number): ActionResult {
+    this.expect('commercio');
+    const p = this.player, r = sottometti(p, j, this.state.q, this.forzaSignore());
+    if (!r.ok) return r;
+    const nome = datiVicina(p, j).nome;
+    this.log(`sottomette ${nome}`);
+    this.record({ t: 'vicine', sottomessa: nome });
+    this.sync();
+    return r;
+  }
+
+  /**
+   * Muove guerra alla città j (una volta l'anno, con una volta e mezza la sua forza in campo). `campo`: la battaglia combattuta
+   * sul campo (battaglie animate), al posto dei dadi.
+   */
+  guerraCitta(j: number, campo?: CampoCitta): ActionResult & { esito?: EsitoGuerra } {
+    this.expect('commercio');
+    const p = this.player, r = muoviGuerra(p, j, this.state.q, { attacco: this.attaccoSignore(), soldati: this.levaSoldati(), ...(campo ? { campo } : {}) }, this.attoriPotere());
+    if (!r.ok || !r.esito) return r;
+    this.log(`muove guerra a ${datiVicina(p, j).nome}${r.esito.giusta ? '' : ' senza ragione'}: ${r.esito.win ? 'vince' : 'perde'}`);
+    this.record({ t: 'vicine', guerra: r.esito });
+    this.sync();
+    return r;
+  }
+
+  /** Il patto con la città amica j. */
+  pattoCitta(j: number): ActionResult {
+    this.expect('commercio');
+    const p = this.player, r = faiPatto(p, j, this.state.q);
+    if (!r.ok) return r;
+    const nome = datiVicina(p, j).nome;
+    this.log(`stringe un patto con ${nome}`);
+    this.record({ t: 'vicine', patto: nome });
+    this.sync();
+    return r;
+  }
+
   /** Lo stile del consigliere che si occupa del contado (solo da messere, finché c'è il contado). */
   stileContado(stile: StileContado): ActionResult {
     if (!this.player.contado) return { ok: false, reason: 'non c\'è un contado da affidare' };
     if (!STILI_CONTADO.includes(stile)) return { ok: false, reason: 'stile sconosciuto' };
     this.player.contado = stile;
-    this.log(`affida il contado al consigliere: ${stile}`);
+    this.log(`affida il contado a Frate Anselmo: ${stile}`);
     this.sync();
     return { ok: true };
   }
@@ -1632,6 +1712,30 @@ export class Game {
       },
     });
     if (anno) p.contadoAnno = anno;
+  }
+
+  /**
+   * Che cosa farebbe Frate Anselmo col contado se la Delibera si chiudesse adesso, provato su una copia della partita: col grano
+   * che resta dopo quello che il signore ha già fatto, e dopo il pane del popolo (quello messo da parte o, se non l'ha ancora
+   * messo, quello che il popolo chiede). Null: non c'è il contado, o non siamo nella Delibera.
+   */
+  previsioneContado(): { anno: AnnoContado; pane: number; panePresunto: boolean } | null {
+    const st = this.state;
+    if (!this.player.contado || st.phase.kind !== 'commercio') return null;
+    try {
+      const copia = new Game(structuredClone(st), new Mulberry32(st.rngState[0] ?? 1), this.rules);
+      const p = copia.player, sc = copia.state.scalars, presunto = sc.pane === undefined;
+      const pane = presunto ? Math.max(0, Math.min(Math.floor(p.grano), sc.domanda)) : sc.pane!;
+      if (!presunto) {
+        p.grano += pane;
+        delete sc.pane;
+      }
+      delete p.contadoAnno;
+      copia.consigliaContado(pane);
+      return p.contadoAnno ? { anno: p.contadoAnno, pane, panePresunto: presunto } : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Le forze davanti al covo del borgo i (null: non è un covo, o quest'anno è già stato assalito). */
@@ -2420,7 +2524,15 @@ export class Game {
       }
       crescitaBorghi(p, st.scalars.borghi, st.q);
     }
-    if (p.vicine) fineAnnoVicine(p, st.scalars.vicine);
+    if (p.vicine) {
+      fineAnnoVicine(p, st.scalars.vicine);
+      // le richieste senza risposta valgono un rifiuto; le sottomesse pagano o si ribellano; i patti con chi è fredda si rompono
+      const potere = fineAnnoPotere(p, st.q, this.forzaSignore(), this.attoriPotere());
+      if (potere.risposte.length || potere.tributi.length || potere.ribelli.length || potere.pattiRotti.length || potere.guerre?.length) {
+        this.record({ t: 'vicine', potere });
+        p.potereVicine = { ...potere, q: st.q };
+      } else delete p.potereVicine;
+    }
     // il cerchio si allarga col titolo; all'investitura a conte il contado si divide nei tre borghi (src/domain/contado.ts)
     if (st.options.contado) {
       p.cerchio = cerchio(p);

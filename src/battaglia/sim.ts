@@ -104,6 +104,12 @@ export interface Setup {
     /** chi difende è il computer e chiede aiuto da sé (aiutoDelComputer): quando il nemico entra, o ha perso SOCCORSO.disperati dei suoi */
     computer?: true;
   };
+  /**
+   * I soldati delle città vicine amiche (src/domain/vicine.ts), che marciano verso la città (RINFORZI): `km` quanti ne hanno
+   * ancora da fare quando la battaglia comincia; `avvisati` se sono partiti all'allarme delle torri di guardia (sono già per
+   * strada), se no partono quando il messaggero passa e arriva da loro.
+   */
+  rinforzi?: { citta: number; nome: string; soldati: number; km: number; avvisati: boolean }[];
 }
 
 export interface Unita {
@@ -141,8 +147,10 @@ export interface Unita {
   messo?: true;
   /** l'arciere di vedetta in cima a una torre di guardia (Assalto.vedette): ci resta finché la torre non crolla */
   vedetta?: Struttura;
-  /** venuto dai borghi (SOCCORSO): non è del feudo, e i suoi caduti li contano i borghi (soccorsoPerso) */
+  /** venuto dai borghi (SOCCORSO) o da una città vicina (RINFORZI): non è del feudo, e i suoi caduti li contano loro */
   soccorso?: true;
+  /** venuto da una città vicina: l'indice in Setup.rinforzi (rinforziPersi) */
+  rinforzo?: number;
   ozio: number;
   /** a cavallo (le fazioni): più veloce e più forte, e il primo colpo è una carica */
   cavallo?: boolean;
@@ -219,7 +227,7 @@ export interface Ordine {
 }
 
 export type Fine = 'bottino' | 'conquista' | 'rotta' | 'tramonto' | 'ritirata' | 'resa' | 'sbaragliati';
-export type Evento = { tipo: 'crollo' | 'colpo' | 'scheggia' | 'incendio' | 'olio' | 'ariete' | 'campo' | 'rotta' | 'sacco' | 'ondata' | 'vita' | 'schermaglia' | 'incursione' | 'carica' | 'aiuto'; gx: number; gy: number; s?: Struttura; chi?: Gruppo | 'difensori'; z?: number; aiuto?: StatoAiuto };
+export type Evento = { tipo: 'crollo' | 'colpo' | 'scheggia' | 'incendio' | 'olio' | 'ariete' | 'campo' | 'rotta' | 'sacco' | 'ondata' | 'vita' | 'schermaglia' | 'incursione' | 'carica' | 'aiuto' | 'rinforzi'; gx: number; gy: number; s?: Struttura; chi?: Gruppo | 'difensori'; z?: number; aiuto?: StatoAiuto; r?: number };
 /** Il messaggero ai borghi: corre, l'hanno preso, è passato, il soccorso è arrivato. */
 export type StatoAiuto = 'corre' | 'preso' | 'passato' | 'arrivato';
 
@@ -252,6 +260,14 @@ export const SOCCORSO = {
   vista: 8, vistaCav: 16, inseguitori: 4, vita: 0.5, ritardo: 20, campagna: 5, passo: 0.85, frecce: 0.3,
   disperati: 0.4,
 };
+/**
+ * I soldati delle città vicine (Setup.rinforzi) vengono a piedi: `ore` le ore di luce di un giorno di battaglia (DURATA), `marcia`
+ * i km all'ora a piedi, `cavallo` quelli del messaggero. Chi è avvisato dai fuochi delle torri è già per strada; gli altri
+ * partono quando il messaggero arriva da loro (km / cavallo ore dopo che è passato). Chi arriva dopo il tramonto non arriva.
+ */
+export const RINFORZI = { ore: 12, marcia: 4, cavallo: 15 };
+/** In quanti secondi di battaglia si fanno `km` a piedi (RINFORZI). */
+export const secondiDiMarcia = (km: number, cavallo = 0): number => ((cavallo ? km / RINFORZI.cavallo : 0) + km / RINFORZI.marcia) * (DURATA / RINFORZI.ore);
 /** quanti fanti al più si staccano dal saccheggio per inseguire chi esce allo scoperto, e da quanto lontano dalla piazza */
 const CACCIA = { max: 2, oltre: 3, restano: 3 };
 /**
@@ -603,6 +619,12 @@ export class Assalto {
    */
   aiuto?: { stato: StatoAiuto; messo: number; strada: [number, number][]; passo: number; uscita: [number, number]; arriva?: number; arrivati?: { fanti: number; milizia: number } };
   private campoSoccorso = new Float32Array(W * H);
+  /**
+   * Le città vicine che mandano soldati (Setup.rinforzi): quando arrivano (secondi di battaglia; undefined: non sono ancora partiti,
+   * aspettano il messaggero), e quanti omini sono arrivati.
+   */
+  rinforzi: { arriva?: number; arrivati?: number }[] = [];
+  private annunciati = false;
   private incursa = 0;
   private prossimo = 0;
   private olio = 2;
@@ -639,6 +661,8 @@ export class Assalto {
     if (setup.campale) this.schieraCampo(n(setup.difensori), n(milizia));
     else this.guarnigione(n(setup.difensori), n(milizia));
     this.vedetteSulleTorri();
+    // le città avvisate dalle torri sono già in marcia; con la battaglia a tabella o in campo aperto non vengono
+    if (!setup.campale && !setup.tabella) this.rinforzi = (setup.rinforzi ?? []).map(r => (r.avvisati ? { arriva: Math.max(2, secondiDiMarcia(r.km)) } : {}));
     this.aggiorna();
     this.coraggio = 0.8 + 0.4 * hash(this.seme, 7, 7);
     this.ardire = hash(this.seme, 9, 9);
@@ -1303,7 +1327,7 @@ export class Assalto {
     }
     this.campo(mete, false, this.campoRaduno);
     // il soccorso dei borghi: verso tutti gli assalitori in piedi, anche quelli ancora fuori dalle mura
-    if (this.aiuto?.stato === 'arrivato') this.campo(vivi.filter(u => u.parte === 'att' && !u.rotta).map(u => cella(u.x, u.y)), false, this.campoSoccorso);
+    if (this.aiuto?.stato === 'arrivato' || this.rinforzi.some(r => r.arrivati)) this.campo(vivi.filter(u => u.parte === 'att' && !u.rotta).map(u => cella(u.x, u.y)), false, this.campoSoccorso);
     // le vie di fuga: il campo per chi assale, il palazzo per chi difende
     if (vivi.some(u => u.rotta)) {
       this.campo(Array.from({ length: 13 }, (_, i) => cella(5 + i, Y1)), false, this.campoFuga);
@@ -1999,7 +2023,7 @@ export class Assalto {
   /** L'aiuto dei borghi si può chiedere: ci sono borghi amici (Setup.soccorso), non lo si è già chiesto, e si combatte (non con la tabella). */
   get aiutoPossibile(): boolean {
     const s = this.setup.soccorso;
-    return !!s && s.soldati + s.servi > 0 && !this.aiuto && !this.fine && !this.vita && !this.setup.campale && !this.regista?.attiva && this.t > 0;
+    return !!s && (s.soldati + s.servi > 0 || this.rinforzi.some(r => r.arriva === undefined)) && !this.aiuto && !this.fine && !this.vita && !this.setup.campale && !this.regista?.attiva && this.t > 0;
   }
 
   /** Chi difende manda il messaggero ai borghi (SOCCORSO): esce a cavallo da una casa vicino alla porta. */
@@ -2105,6 +2129,14 @@ export class Assalto {
       u.via = true;
       k.stato = 'passato';
       k.arriva = this.t + SOCCORSO.ritardo;
+      // e corre anche alle città vicine che non hanno visto i fuochi delle torri
+      (this.setup.rinforzi ?? []).forEach((r, i) => {
+        const x = this.rinforzi[i];
+        if (x && x.arriva === undefined) {
+          x.arriva = this.t + secondiDiMarcia(r.km, 1);
+          this.eventi.push({ tipo: 'rinforzi', aiuto: 'passato', gx: u.x, gy: u.y, r: i });
+        }
+      });
       this.eventi.push({ tipo: 'aiuto', aiuto: 'passato', gx: u.x, gy: u.y });
       return;
     }
@@ -2149,6 +2181,7 @@ export class Assalto {
 
   /** Il messaggero preso, o il soccorso che arriva: escono dal punto in cui è passato lui, e vanno da soli addosso al nemico. */
   private soccorre(): void {
+    this.rinforzano();
     const k = this.aiuto, s = this.setup.soccorso;
     if (!k || !s) return;
     const m = this.unita[k.messo];
@@ -2175,11 +2208,55 @@ export class Assalto {
     this.eventi.push({ tipo: 'aiuto', aiuto: 'arrivato', gx: ux + 0.5, gy: uy + 0.5 });
   }
 
+  /**
+   * I soldati delle città vicine arrivano (RINFORZI): entrano dal bordo del campo, dalla parte dove è uscito il messaggero o,
+   * se non è uscito, da una strada a sorte, e vanno addosso al nemico come il soccorso dei borghi.
+   */
+  private rinforzano(): void {
+    const rr = this.setup.rinforzi ?? [];
+    // al via, chi è già in marcia: l'avviso dice quanto è lontano
+    if (!this.annunciati && this.t > 0) {
+      this.annunciati = true;
+      this.rinforzi.forEach((x, i) => {
+        if (x.arriva !== undefined) this.eventi.push({ tipo: 'rinforzi', aiuto: 'corre', gx: C, gy: C, r: i });
+      });
+    }
+    this.rinforzi.forEach((x, i) => {
+      const r = rr[i];
+      if (!r || x.arrivati !== undefined || x.arriva === undefined || this.t < x.arriva || this.fine) return;
+      const [ux, uy] = this.aiuto?.uscita ?? this.viaDelMesso()?.uscita ?? [X0, C], posti: [number, number][] = [];
+      for (let gx = ux - 5; gx <= ux + 5; gx++) for (let gy = uy - 5; gy <= uy + 5; gy++) if (this.libera(gx, gy) && fuori(gx, gy, 1)) posti.push([gx, gy]);
+      posti.sort((p, q) => Math.hypot(p[0] - ux, p[1] - uy) - Math.hypot(q[0] - ux, q[1] - uy));
+      if (!posti.length) posti.push([ux, uy]);
+      const fanti = r.soldati > 0 ? Math.max(1, Math.round(r.soldati / this.per)) : 0;
+      for (let k = 0; k < fanti; k++) {
+        const [gx, gy] = posti[k % Math.min(posti.length, 24)];
+        const u = this.nuova('dif', 'fante', gx + 0.2 + this.rnd() * 0.6, gy + 0.2 + this.rnd() * 0.6);
+        u.soccorso = true;
+        u.rinforzo = i;
+      }
+      x.arrivati = fanti;
+      this.aggiorna();
+      this.eventi.push({ tipo: 'rinforzi', aiuto: 'arrivato', gx: ux + 0.5, gy: uy + 0.5, r: i });
+    });
+  }
+
+  /** I caduti dei soldati delle città vicine arrivati in battaglia (Setup.rinforzi): per città, mandati e caduti. */
+  rinforziPersi(): { citta: number; mandati: number; caduti: number }[] {
+    const rr = this.setup.rinforzi ?? [];
+    return this.rinforzi.flatMap((x, i) => {
+      const r = rr[i];
+      if (!r || !x.arrivati) return [];
+      const vivi = this.unita.filter(u => u.rinforzo === i && u.morto === undefined).length;
+      return [{ citta: r.citta, mandati: r.soldati, caduti: Math.round(r.soldati * (1 - vivi / x.arrivati)) }];
+    });
+  }
+
   /** I caduti del soccorso dei borghi, soldati e servi (Setup.soccorso), nella parte degli omini caduti. */
   soccorsoPerso(): { soldati: number; servi: number } {
     const s = this.setup.soccorso, n = this.aiuto?.arrivati;
     if (!s || !n) return { soldati: 0, servi: 0 };
-    const vivi = (t: Tipo) => this.unita.filter(u => u.soccorso && u.tipo === t && u.morto === undefined).length;
+    const vivi = (t: Tipo) => this.unita.filter(u => u.soccorso && u.rinforzo === undefined && u.tipo === t && u.morto === undefined).length;
     return {
       soldati: n.fanti ? Math.round(s.soldati * (1 - vivi('fante') / n.fanti)) : 0,
       servi: n.milizia ? Math.round(s.servi * (1 - vivi('milizia') / n.milizia)) : 0,

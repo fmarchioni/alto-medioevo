@@ -158,6 +158,8 @@ export interface Borgo {
   prestito?: { qty: number; q: number };
   /** anno in cui il borgo è diventato un covo di briganti */
   covo?: number;
+  /** il borgo l'ha preso una città vicina (l'indice in Player.vicine): il vassallaggio va a lei, finché non la sottomettete */
+  presoDa?: number;
   /** anno dell'ultimo assalto al covo */
   assalto?: number;
   /** anno in cui la banda dispersa non ruba */
@@ -638,6 +640,7 @@ export function soccorsoBorghi(p: Player, q: number): { soldati: number; servi: 
  */
 export function perdeSoccorso(p: Player, q: number, s: CadutiSoccorso): { borgo: number; n: number }[] {
   if (s.reclute > 0) arruolaDaiBorghi(p, q, s.reclute);
+  for (const c of s.citta ?? []) perdeVicina(p, c.citta, c.mandati, c.caduti);
   const tot = s.da.reduce((a, d) => a + d.n, 0), caduti = Math.min(Math.max(0, Math.round(s.caduti)), tot);
   let resto = caduti;
   return s.da.flatMap((d, j) => {
@@ -687,7 +690,7 @@ export function crescitaBorghi(p: Player, rr: RichiestaBorgo[], q: number): void
 export function vassallaggioBorghi(p: Player, q: number, rango: number, perGrado: number): { borgo: number; scudi: number }[] {
   const scudi = INT(Math.max(0, rango - 1) * perGrado * BORGHI.vassallaggio);
   if (scudi <= 0) return [];
-  return (p.borghi ?? []).flatMap((b, borgo) => (b.covo !== undefined || borgoMalato(p, borgo, q) ? [] : [{ borgo, scudi }]));
+  return (p.borghi ?? []).flatMap((b, borgo) => (b.covo !== undefined || b.presoDa !== undefined || borgoMalato(p, borgo, q) ? [] : [{ borgo, scudi }]));
 }
 
 // ---------------------------------------------------------------- gli uomini per i borghi

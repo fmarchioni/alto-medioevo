@@ -1497,3 +1497,20 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 .war-table tr.riga-pace th, .war-table tr.riga-pace td { background: rgba(77, 139, 58, .1); }
 .tr-situazione { margin-top: 14px; }
 .chiama-borghi { margin: 12px 0 4px; }
+/* le regole di una schermata di scelta, chiuse (src/ui/regole.ts) */
+details.regole { margin: 8px 0 4px; font-size: 11px; }
+details.regole > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+details.regole > summary:hover { color: inherit; }
+details.regole .hint { margin: 6px 0 0; font-size: 11px; line-height: 1.55; }
+details.regole .hint p { margin: 0 0 6px; }
+.anselmo { margin: 6px 0 10px; }
+.anselmo .say { margin: 0; }
+/* le città: la richiesta, il patto, la sottomissione, sotto la riga della città (src/ui/borghi.ts, potereCitta) */
+.ext-table.borghi tr.citta-potere td { white-space: normal; font-size: 11px; line-height: 1.5; padding-top: 0; }
+.ext-table.borghi tr.citta-potere p { margin: 2px 0 6px; white-space: normal; }
+.ext-table.borghi tr.citta-potere button { font-size: 11px; padding: 2px 8px; }
+
+/* ---------- i trucchi per provare (opzione trucchi) ---------- */
+.trucchi { position: fixed; right: 12px; bottom: 12px; z-index: 39; display: flex; gap: 6px; }
+.trucchi button { padding: 4px 8px; font-size: 12px; opacity: .85; background: #5a1e1e; color: #f3e6c8; border: 1px solid #2a0e0e; }
+.trucchi button:hover { opacity: 1; }

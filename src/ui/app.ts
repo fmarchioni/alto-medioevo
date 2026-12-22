@@ -6,7 +6,7 @@ import { ANNATA_LABEL } from '../domain/annate';
 import type { RateKind } from '../domain/economy';
 import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/gabelle';
 import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni';
-import { aiutoScelto, battagliaBriganti, battagliaCovo, battagliaFazione, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
+import { aiutoScelto, battagliaBriganti, battagliaControCitta, battagliaCovo, battagliaDifesaCitta, battagliaFazione, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
 import { CAVALLETTE_SCIAMI, CAVALLETTE_SECONDI, fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionNo, optionText, pactsStrip, renderFactionOutcome, sceltaFrase, scopertiHead, scopertiText, tornatiHead } from './fazioni';
@@ -68,7 +68,7 @@ import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, tit
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
-import { datiVicina } from '../domain/vicine';
+import { datiVicina, perchéNoGuerra } from '../domain/vicine';
 import { anteprimaCompra, borghiQuestion, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
@@ -112,6 +112,8 @@ interface UiState {
     soloAsk?: boolean; soloOk?: boolean;
     /** battaglie animate: assalti e guerre di chi gioca si combattono sul campo */
     battaglie: boolean;
+    /** i trucchi per provare (+10.000 scudi, +500 abitanti): solo in locale, spenti di regola */
+    trucchi?: boolean;
     /** Settings, "Applica": la taratura della partita da cominciare (le differenze dal disco) */
     taratura: Valori };
   /** una battaglia animata è aperta: i bottoni che la lanciano non ripartono */
@@ -554,7 +556,10 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const aperte = screen && screen === lastScreen ? [...root.querySelectorAll<HTMLElement>('details[data-piega][open]')].map(d => d.dataset.piega) : [];
     lastScreen = screen;
     chiudiTip();
-    root.innerHTML = c64ify(page + deed + overlay + modal);
+    // i trucchi per provare: due pulsanti in basso a destra, per chi gioca
+    const trucchi = g && g.state.options.trucchi && !g.player.bot && g.state.phase.kind !== 'fine'
+      ? '<div class="trucchi"><button data-act="truccoScudi" title="trucco: 10.000 scudi in più">+10.000 scudi</button><button data-act="truccoServi" title="trucco: 500 servi in più">+500 abitanti</button></div>' : '';
+    root.innerHTML = c64ify(page + deed + overlay + modal + trucchi);
     for (const id of aperte) root.querySelector(`details[data-piega="${id}"]`)?.setAttribute('open', '');
     // il tema di guerra dura fino alla fine dell'anno della battaglia
     annoMusica(g && g.state.phase.kind !== 'fine' ? g.state.q : null);
@@ -735,6 +740,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (t.name === 'sorte') ui.setup.sorte = t.value as Sorte;
     if (t.name === 'battaglie') ricordaBattaglie(ui.setup.battaglie = t.checked);
     if (t.name === 'aiuto') ricordaAiuto(t.checked);
+    if (t.name === 'trucchi') ui.setup.trucchi = t.checked;
     if (t.name === 'count') {
       ui.setup.count = Number(t.value);
       render();
@@ -899,7 +905,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
         // il contado del messere (src/domain/contado.ts) vale solo nella vista moderna: con un'espansione o la Dinastia
         const moderne = exp || ui.setup.obiettivo === 'dinastia' ? { ...chosen, contado: true } : chosen;
-        const options = ui.setup.obiettivo === 'dinastia' ? { ...moderne, dinastia: true } : moderne;
+        const conDinastia = ui.setup.obiettivo === 'dinastia' ? { ...moderne, dinastia: true } : moderne;
+        // i trucchi per provare valgono solo in locale
+        const options = ui.setup.trucchi && !rete ? { ...conDinastia, trucchi: true } : conDinastia;
         if (rete) return rete.crea({ players, options, expansion: exp?.rules.id ?? null, taratura: { ...ui.setup.taratura } });
         ui.game = Game.create(players, makeRng(ui.rngKind), options, exp?.rules ?? null);
         if (Object.keys(ui.setup.taratura).length) ui.game.state.taratura = { ...ui.setup.taratura };
@@ -926,6 +934,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         }
         return render();
       }
+      case 'truccoScudi':
+        if (ui.game?.state.options.trucchi && !ui.game.player.bot) ui.game.player.scudi += 10000;
+        return render();
+      case 'truccoServi':
+        if (ui.game?.state.options.trucchi && !ui.game.player.bot) ui.game.player.servi += 500;
+        return render();
       case 'impostazioni':
         applicaTaratura(ui.setup.taratura);
         apriImpostazioni({ valori: valoriAttuali(), onApplica: cambi => { ui.setup.taratura = cambi; applicaTaratura(cambi); render(); } });
@@ -1245,6 +1259,58 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           const vendi = a === 'cittaVendi', qty = num(`${vendi ? 'citta-vendi' : 'citta-compra'}-${j}`);
           const r = vendi ? g!.vendiCitta(j, qty) : g!.compraCitta(j, qty);
           ui.trade.advisor = !r.ok ? refusal(r.reason, g!.player) : vendi ? `I carri partono per ${nome} con ${fmt(qty)} misure: ${fmt(r.scudi ?? 0)} scudi.` : `I carri di ${nome} portano ${fmt(qty)} misure nei vostri granai, per ${fmt(r.scudi ?? 0)} scudi.`;
+        }
+        return render();
+      }
+      case 'cittaDifendi': case 'cittaGuerra': {
+        const p = g!.player, j = Number(btn.dataset.i), nome = p.vicine?.[j] ? datiVicina(p, j).nome : '', guerra = a === 'cittaGuerra';
+        const uomini = (servi: number, soldati: number) => [soldati ? `${soldati} soldati` : '', servi ? `${servi} servi` : ''].filter(Boolean).join(' e ') || 'nessuno';
+        const fatto = (r: ReturnType<Game['rispondiCitta']> | ReturnType<Game['guerraCitta']>) => {
+          if (!r.ok) ui.trade.advisor = refusal(r.reason, p);
+          else if (guerra) {
+            const e = (r as ReturnType<Game['guerraCitta']>).esito!;
+            const resi = (e.borghi ?? []).map(i => p.borghi?.[i]?.nome).filter(Boolean).join(' e ');
+            ui.trade.advisor = e.win
+              ? `${nome} ha piegato il capo: ci è sottomessa, e ci paga ${e.bottino ?? 0} scudi di preda${resi ? `; ${resi} torna nostro` : ''}. Abbiamo perso ${uomini(e.servi, e.soldati)}.${e.giusta ? '' : ' Ma era una guerra senza ragione: le altre città ci guardano con sospetto.'}`
+              : `Respinti sotto le mura di ${nome}: abbiamo perso ${uomini(e.servi, e.soldati)}, e le dobbiamo ${e.tributo ?? 0} scudi di tributo di guerra.${e.giusta ? '' : ' E senza una ragione: le altre città non lo dimenticheranno.'}`;
+            suonaEffetto('spade');
+          } else {
+            const e = (r as ReturnType<Game['rispondiCitta']>).esito, d = e?.difesa;
+            const borgo = e?.sacco && e.sacco.borgo >= 0 ? p.borghi?.[e.sacco.borgo]?.nome ?? 'un borgo' : 'il contado';
+            ui.trade.advisor = d?.win
+              ? `Li abbiamo respinti! ${nome} ha lasciato sul campo ${d.nemici} uomini, e per qualche anno non ci chiederà più niente. Noi abbiamo perso ${uomini(d.servi, d.soldati)}.`
+              : `Non abbiamo retto: gli uomini di ${nome} hanno saccheggiato ${borgo}${e?.sacco?.preso ? ', e ora è loro' : ''}. Abbiamo perso ${uomini(d?.servi ?? 0, d?.soldati ?? 0)}.`;
+            suonaEffetto('spade');
+          }
+          render();
+        };
+        // con le battaglie animate si combatte sul campo, e il suo esito prende il posto dei dadi
+        if (g!.state.options.battaglieAnimate && !p.bot && !ui.inBattaglia) {
+          const prima = guerra ? perchéNoGuerra(p, j, g!.state.q, g!.attaccoSignore()) : p.vicine?.[j]?.richiesta?.tipo === 'tributo' ? '' : 'la città non vi chiede un tributo';
+          if (prima) {
+            ui.trade.advisor = refusal(prima, p);
+            return render();
+          }
+          ui.inBattaglia = true;
+          if (guerra) void battagliaControCitta(g!, j).then(campo => { ui.inBattaglia = false; fatto(g!.guerraCitta(j, campo)); });
+          else void battagliaDifesaCitta(g!, j).then(campo => { ui.inBattaglia = false; fatto(g!.rispondiCitta(j, false, { campo })); });
+          return;
+        }
+        return fatto(guerra ? g!.guerraCitta(j) : g!.rispondiCitta(j, false, {}));
+      }
+      case 'cittaRispondi': case 'cittaPatto': case 'cittaSottometti': {
+        const p = g!.player, j = Number(btn.dataset.i), nome = p.vicine?.[j] ? datiVicina(p, j).nome : '', richiesta = p.vicine?.[j]?.richiesta;
+        if (a === 'cittaRispondi') {
+          const si = btn.dataset.si === '1', r = g!.rispondiCitta(j, si);
+          ui.trade.advisor = !r.ok ? refusal(r.reason, p)
+            : !si ? (richiesta?.tipo === 'tributo' ? `Come volete: ${nome} non avrà un soldo. Teniamoci pronti, che verranno a prenderselo nei borghi.` : `${nome} combatterà da sola: non lo dimenticherà.`)
+            : richiesta?.tipo === 'tributo' ? `Il tributo è pagato: per quest'anno ${nome} ci lascia in pace.` : `Gli aiuti partono per ${nome}: vi sarà grata.`;
+        } else if (a === 'cittaPatto') {
+          const r = g!.pattoCitta(j);
+          ui.trade.advisor = r.ok ? `Il patto con ${nome} è stretto: ci aiuterà come un'alleata, e i suoi mercati ci sono aperti senza dazi.` : refusal(r.reason, p);
+        } else {
+          const r = g!.sottomettiCitta(j);
+          ui.trade.advisor = r.ok ? `Davanti ai nostri soldati ${nome} ha piegato il capo: ci pagherà un tributo ogni anno. Ma non ci ama.` : refusal(r.reason, p);
         }
         return render();
       }
@@ -1632,6 +1698,7 @@ function renderSetup(ui: UiState, insieme = false): string {
       </select></label>
       <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
       <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto battaglie <small>(sul campo il consigliere di guerra grida l'ordine, e nella pulsantiera lampeggiano il reparto e l'ordine da dare)</small></label>
+      ${insieme ? '' : `<label class="check"><input type="checkbox" name="trucchi" ${ui.setup.trucchi ? 'checked' : ''}> Cheats abilitati <small>(per provare: in basso a destra +10.000 scudi e +500 abitanti)</small></label>`}
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}

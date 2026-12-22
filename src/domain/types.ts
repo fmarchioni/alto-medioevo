@@ -129,6 +129,10 @@ export interface Player {
   vicine?: import('./vicine').CittaVicina[];
   /** l'anno (q) in cui il cerchio ha aperto le ultime città vicine */
   vicineDal?: number;
+  /** quello che è successo con le città a fine anno q (tributi, ribellioni, patti rotti, richieste lasciate cadere): per le notizie */
+  potereVicine?: import('./vicine').AnnoPotere & { q: number };
+  /** la guerra fra la guerriera e la mercantile del cerchio, quest'anno (src/domain/vicine.ts, GUERRA.rivalita) */
+  guerraVicine?: import('./vicine').GuerraFraCitta;
   /** il cerchio più largo raggiunto (src/domain/contado.ts): quello che si vede, anche se il titolo si perde */
   cerchio?: number;
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
@@ -330,6 +334,8 @@ export interface Options {
   felloni?: boolean;
   /** la rendita maggiorata: tutte le voci della rendita (bevere, macina, mercati, opifici) per RENDITA.moltiplicatore (src/domain/economy.ts) */
   rendita?: boolean;
+  /** i trucchi, per provare in fretta: in basso a destra +10.000 scudi e +500 abitanti. Solo in locale, scelti all'avvio (provvisori) */
+  trucchi?: boolean;
 }
 
 /**
@@ -470,8 +476,10 @@ export interface EsitoScontro {
 export interface CadutiSoccorso {
   reclute: number;
   caduti: number;
-  /** `citta`: uomini mandati da una città vicina (l'indice in Player.vicine), non da un borgo */
+  /** `citta`: uomini mandati da una città vicina (l'indice in Player.vicine), non da un borgo (partite di prima della 1.42) */
   da: { borgo: number; n: number; citta?: number }[];
+  /** i soldati delle città vicine arrivati in battaglia (Setup.rinforzi): per città, quanti mandati e quanti caduti */
+  citta?: { citta: number; mandati: number; caduti: number }[];
 }
 
 export interface RenditePreview {
@@ -578,7 +586,7 @@ export type ChronicleFact =
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo | 'compra'; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
   | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number; /** fine anno: l'investitura a conte, il contado si divide nei tre borghi */ diviso?: true }
-  | { t: 'vicine'; /** fine anno: le città che il cerchio apre (l'investitura a duca o granduca) */ nuove?: string[]; /** scudi mandati dalle città dopo una battaglia */ aiuti?: { nome: string; scudi: number }[]; /** grano scambiato o doni */ scambio?: { nome: string; vendute?: number; comprate?: number; donati?: number } }
+  | { t: 'vicine'; /** fine anno: le città che il cerchio apre (l'investitura a duca o granduca) */ nuove?: string[]; /** scudi mandati dalle città dopo una battaglia */ aiuti?: { nome: string; scudi: number }[]; /** grano scambiato o doni */ scambio?: { nome: string; vendute?: number; comprate?: number; donati?: number }; /** fine anno: tributi, ribellioni, patti rotti, richieste senza risposta */ potere?: import('./vicine').AnnoPotere; /** la risposta a una città */ risposta?: import('./vicine').EsitoRisposta; /** la città sottomessa, o col patto */ sottomessa?: string; patto?: string; /** la guerra mossa a una città */ guerra?: import('./vicine').EsitoGuerra }
   /** la semina dell'anno, decisa quando si nutre il popolo */
   | { t: 'semina'; tipo: import('./semina').TipoSemina; seme: number }
   /** il raccolto della semina dell'anno prima */

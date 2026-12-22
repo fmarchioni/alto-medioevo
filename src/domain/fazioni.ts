@@ -550,7 +550,7 @@ function combattutaSul(p: Player, f: FactionId, q: number, out: FactionOutcome, 
   // chi è venuto dai borghi e non torna: lo piangono i borghi, non la città
   if (c.soccorso) perdeSoccorso(p, q, c.soccorso);
   // le città vicine amiche che non mandano uomini mandano scudi (src/domain/vicine.ts)
-  aiutoInScudi(p, q);
+  aiutoInScudi(p, q, (c.soccorso?.citta ?? []).map(x => x.citta));
   if (c.restauro > 0) k.scudi(-c.restauro);
   if (c.campi > 0) k.grano(Math.min(CAMPI_MAX, c.campi * CAMPO_BRUCIATO));
   if (resa) {

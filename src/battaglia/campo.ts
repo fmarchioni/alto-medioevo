@@ -21,7 +21,7 @@ import { quantoResa, type CondizioniGuerra } from '../domain/resa';
 import type { Duello } from './duello';
 import { AI, NOMI, SU } from './regista';
 import { TABELLA, type Reparto as RepartoTabella } from './tabella';
-import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, SCHERMAGLIA, SOCCORSO, sgombro, type StatoAiuto, type Gruppo, type Struttura, type Unita } from './sim';
+import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, RINFORZI, SCHERMAGLIA, SOCCORSO, sgombro, type StatoAiuto, type Gruppo, type Struttura, type Unita } from './sim';
 
 import './battaglia.css';
 
@@ -647,9 +647,9 @@ function statoAiuto(): string {
 type Soccorso = NonNullable<Setup['soccorso']>;
 /** Gli avvisi del messaggero ai borghi, per chi difende e per chi assale (nel duello li vedono tutti e due). */
 const AIUTO_DIF: Record<StatoAiuto, (s: Soccorso) => string> = {
-  corre: () => "Il messaggero esce al galoppo verso i borghi: se il nemico non lo prende, arriva l'aiuto!",
+  corre: s => `Il messaggero esce al galoppo verso ${s.soldati + s.servi > 0 ? 'i borghi' : (s.amici ?? 'i borghi').replace(/^a /, '')}: se il nemico non lo prende, arriva l'aiuto!`,
   preso: () => 'Hanno preso il messaggero: ai borghi non arriverà nessuna notizia.',
-  passato: () => `Il messaggero è passato! I borghi arrivano fra ${SOCCORSO.ritardo} secondi.`,
+  passato: s => (s.soldati + s.servi > 0 ? `Il messaggero è passato! I borghi arrivano fra ${SOCCORSO.ritardo} secondi.` : 'Il messaggero è passato!'),
   arrivato: s => `Arrivano ${s.amici ? 'gli aiuti' : 'i borghi'}: ${n(s.soldati)} soldati${s.servi ? ` e ${n(s.servi)} servi` : ''} vanno addosso al nemico!`,
 };
 const AIUTO_ATT: Record<StatoAiuto, (s: Soccorso) => string> = {
@@ -658,6 +658,36 @@ const AIUTO_ATT: Record<StatoAiuto, (s: Soccorso) => string> = {
   passato: () => 'Il messaggero è scappato: presto arriverà gente dai borghi.',
   arrivato: () => 'Arriva gente dai borghi, alle vostre spalle!',
 };
+/** Fra quante ore di luce arriva chi arriva al secondo `t` di battaglia (RINFORZI), a parole; null: dopo il tramonto. */
+function fraOre(t: number): string | null {
+  if (t > DURATA) return null;
+  const ore = Math.max(0, (t - a.t) / (DURATA / RINFORZI.ore));
+  return ore < 0.75 ? 'arrivano a momenti' : `arrivano fra circa ${Math.round(ore) === 1 ? "un'ora" : `${Math.round(ore)} ore`} (${Math.ceil(t - a.t)} s)`;
+}
+/** quando è stato scritto l'ultimo avviso dei rinforzi: quelli dello stesso momento si mettono in fila */
+let avvisoInsieme = -1;
+/** Gli avvisi dei soldati delle città vicine (Setup.rinforzi), per chi difende e per chi assale. */
+function avvisoRinforzi(stato: StatoAiuto, i: number): string {
+  const r = a.setup.rinforzi?.[i], x = a.rinforzi[i];
+  if (!r || !x) return '';
+  const quando = x.arriva === undefined ? null : fraOre(x.arriva);
+  if (!DIFENDO) {
+    if (stato === 'arrivato') return `Arrivano ${n(r.soldati)} soldati da ${r.nome}, alle vostre spalle!`;
+    return quando ? `Da ${r.nome} marciano ${n(r.soldati)} soldati in aiuto della città: ${quando}.` : '';
+  }
+  if (stato === 'arrivato') return `Arrivano i soldati di ${r.nome}: ${n(r.soldati)} uomini vanno addosso al nemico!`;
+  // al via, coi fuochi: una frase per città, che si mettono in fila dopo "Le torri hanno acceso i fuochi:"
+  if (stato === 'corre') return `i soldati di ${r.nome} ${r.km < 1 ? 'sono già qui' : `sono a ${n(Math.round(r.km))} km`}: ${quando ?? 'non arriveranno prima del tramonto'}`;
+  return quando ? `Il messaggero corre anche a ${r.nome}, a ${n(r.km)} km: i suoi soldati ${quando}.` : `${r.nome} è a ${n(r.km)} km: i suoi soldati arriverebbero dopo il tramonto.`;
+}
+/** Com'è andato l'aiuto delle città vicine, per il riepilogo. */
+function esitoRinforzi(): string {
+  const rr = a.setup.rinforzi ?? [], persi = a.rinforziPersi();
+  return rr.map((r, i) => {
+    const p = persi.find(x => x.citta === r.citta);
+    return p ? `${r.nome}: caduti ${n(p.caduti)} su ${n(p.mandati)}` : `${r.nome}: ${a.rinforzi[i]?.arriva === undefined ? 'nessuno li ha avvisati' : 'non sono arrivati in tempo'}`;
+  }).join('; ');
+}
 /** Com'è andato l'aiuto dei borghi, per il riepilogo. */
 function esitoAiuto(): string {
   const k = a.aiuto, s = a.setup.soccorso;
@@ -935,7 +965,7 @@ function mostraFine(): void {
   const k = a.conti(), b = a.preso(), [titolo, testo0] = FAZ?.esito(a) ?? (DIFENDO ? ESITI_DIFESA : ESITI)[a.fine!], testo = (a.condizioni ? testoPatti() : DUELLO && DIFENDO && a.fine === 'resa' ? 'Le condizioni le detta il vincitore: le saprete coi dispacci.' : testo0) + sganciati(), r = (x: string, y: string | number) => `<tr><td>${x}</td><td>${y}</td></tr>`;
   $('fine').hidden = false;
   if (!FAZ && VITTORIE[DIFENDO ? 'difesa' : 'attacco'].includes(a.fine!)) suoni.grida('t-vittoria');
-  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${a.condizioni?.qty ? r('Condizioni della resa', quantoResa(a.condizioni.in, a.condizioni.qty)) : ''}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${a.aiuto ? r('Aiuto dei borghi', esitoAiuto()) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
+  scrivi($('fine'), `<div>${cfg.titolo ? `<p class="chi">${cfg.titolo}</p>` : ''}<h1>${titolo}</h1><p>${testo}</p><table>${a.fine === 'conquista' || CAMPALE ? '' : r('Bottino', b.parte ? `${n(b.scudi)} scudi e ${n(b.grano)} di grano` : 'niente')}${a.condizioni?.qty ? r('Condizioni della resa', quantoResa(a.condizioni.in, a.condizioni.qty)) : ''}${r(CAMPALE ? 'Briganti caduti' : DIFENDO ? 'Assalitori caduti' : 'Soldati perduti', `${k.caduti} su ${setup.soldati}`)}${r(CAMPALE ? 'Dei tuoi caduti' : 'Difensori caduti', `${k.nemici} su ${a.difesa}`)}${CAMPALE ? '' : `${DIFENDO ? r('Schermaglie', a.schermaglie) : ''}${a.aiuto && (setup.soccorso?.soldati ?? 0) + (setup.soccorso?.servi ?? 0) > 0 ? r('Aiuto dei borghi', esitoAiuto()) : ''}${setup.rinforzi?.length && !setup.tabella ? r('Aiuto delle città', esitoRinforzi()) : ''}${r('Mura, torri e porte abbattute', k.brecce)}${r('Case e botteghe bruciate', k.case)}${danni()}`}${a.rifiuti ? r('Rese rifiutate', a.rifiuti) : ''}${r('Durata', `${Math.round(a.t)} secondi`)}${cfg.prova ? `${r('Rango degli assalitori, poi', ranghiDopo('att', false, k.caduti / setup.soldati))}${r('Rango dei difensori, poi', ranghiDopo('dif', !a.vinta, k.nemici / Math.max(1, a.difesa)))}${r('Vittoria con le regole di oggi', `${Math.round(probabilitaRegole(setup) * 100)} su 100`)}` : ''}</table>${cfg.prova ? '<button data-c="rivincita" class="via">Riprova</button>' : '<button data-c="chiudi" class="via">Prosegui</button>'}</div>`);
 }
 
 // ---------------------------------------------------------------- comandi
@@ -1662,6 +1692,18 @@ function eventi(): void {
     if (e.tipo === 'incursione') {
       avviso = DIFENDO ? 'Le macchine tirano sulle case: i tuoi escono dalla porta a bruciarle!' : 'Tiri sulle case: i difensori escono dalla porta contro le tue macchine!';
       scade = clock + 5;
+      continue;
+    }
+    if (e.tipo === 'rinforzi' && e.aiuto && e.r !== undefined) {
+      const t = avvisoRinforzi(e.aiuto, e.r);
+      if (t) {
+        // più città nello stesso momento (al via, coi fuochi): un avviso solo
+        const fuochi = !!DIFENDO && e.aiuto === 'corre', insieme = avvisoInsieme === clock && !!avviso;
+        avviso = fuochi ? (insieme ? `${avviso.replace(/\.$/, '')}; ${t}.` : `Le torri hanno acceso i fuochi: ${t}.`) : insieme ? `${avviso} ${t}` : t;
+        avvisoInsieme = clock;
+        scade = clock + 8;
+        if (e.aiuto === 'arrivato') suoni.corno();
+      }
       continue;
     }
     if (e.tipo === 'aiuto' && e.aiuto) {

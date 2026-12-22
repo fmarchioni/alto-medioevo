@@ -1058,7 +1058,7 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
     // chi è venuto dai borghi in aiuto e non torna: lo piangono i borghi, non la città
     if (e.soccorso) perdeSoccorso(d, g.state.q, e.soccorso);
     // le città vicine amiche che non mandano uomini mandano scudi (src/domain/vicine.ts)
-    aiutoInScudi(d, g.state.q);
+    aiutoInScudi(d, g.state.q, (e.soccorso?.citta ?? []).map(x => x.citta));
   }
 
   let scudi = 0, grano = 0, rings = 0, resa: WarResult['resa'];
