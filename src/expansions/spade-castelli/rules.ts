@@ -70,7 +70,7 @@ import { haOpera, prossimaOpera, RISPARMIO_DA } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
 import { forzaInBattaglia, rangoArruolando, rangoDopoBattaglia } from '../../domain/ranghi';
 import { ACRI_PER_ACQUISTO, CANTIERI, COSTS, MAX_ACRI } from '../../domain/investments';
-import { rankOf, RANK_THRESHOLDS, wealthIndex } from '../../domain/rank';
+import { rankOf, soglieRango, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
@@ -2579,7 +2579,7 @@ function botDefend(c: BotCtx): void {
   const muri = muraTotaliOf(st, me);
   // le ere: vicini alla soglia del rango, le cerchie che l'opera chiede (il facile non ci pensa)
   const opera = level !== 'facile' && g.state.options.ere ? prossimaOpera(p, muri) : null;
-  const soglia = RANK_THRESHOLDS[p.era ?? 0];
+  const soglia = soglieRango(g.state.options)[p.era ?? 0];
   const perOpera = !!opera && soglia !== undefined && muri < opera.mura && wealthIndex(p) >= soglia * RISPARMIO_DA;
   const wantWalls = muraNuoveOf(st, me) === 0 && (perOpera || (
     level === 'difficile' ? defense < threat * (hit ? 1.3 : 0.9) || (rich && muri < 4)

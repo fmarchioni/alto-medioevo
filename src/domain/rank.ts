@@ -17,6 +17,13 @@ export const FEUDI = ['Taurinum', 'Mediolanum', 'Verona', 'Ravenna', 'Roma', 'Be
 
 /** Soglie di ka (righe 2020-2070) e condizione di vittoria (riga 2080). */
 export const RANK_THRESHOLDS = [10000, 50000, 95000, 160000] as const;
+/**
+ * Le soglie della vista moderna (opzione `contado`, docs/espansione-citta.md): più basse da duca in su, perché il ducato e
+ * il granducato, con le città che gravitano attorno, arrivino quando la partita ha ancora tempo. Si tarano con
+ * tools/taratura/ranghi-anni.run.ts (RANGHI_SOGLIE).
+ */
+export const SOGLIE_MODERNE: number[] = [10000, 50000, 95000, 160000];
+export const soglieRango = (o: Options): readonly number[] => (o.contado ? SOGLIE_MODERNE : RANK_THRESHOLDS);
 export const VICTORY_THRESHOLD = 367000;
 export const TRIBUTE_PER_RANK = 100;
 /** Con la città: quota della rendita del vassallo che, al più, va a ciascun signore di rango più alto. */
@@ -43,9 +50,16 @@ export const palazzoServi = (r: number, certa: boolean) => {
 export interface Victory {
   threshold: number;
   palazzo: boolean;
+  /** le soglie dei ranghi (soglieRango; assenti: RANK_THRESHOLDS) */
+  soglie?: readonly number[];
+  /** la vista moderna: il titolo non scende e le opere non lo frenano */
+  moderna?: boolean;
 }
 export const LISTING_VICTORY: Victory = { threshold: VICTORY_THRESHOLD, palazzo: false };
-export const victoryRule = (o: Options): Victory => (o.palazzoReale ? { threshold: THRONE_THRESHOLD, palazzo: true } : LISTING_VICTORY);
+export const victoryRule = (o: Options): Victory => ({
+  ...(o.palazzoReale ? { threshold: THRONE_THRESHOLD, palazzo: true } : { threshold: VICTORY_THRESHOLD, palazzo: false }),
+  ...(o.contado ? { soglie: SOGLIE_MODERNE, moderna: true } : {}),
+});
 /** Piani di palazzo che mancano per poter salire al trono (0 se non servono). */
 export const missingFloors = (p: Player, v: Victory) => (v.palazzo ? Math.max(0, MAX_PALAZZO - p.palazzo) : 0);
 /** Riga 2080, più il palazzo completo se la regola lo chiede. */
@@ -96,15 +110,16 @@ export function wealthIndex(p: Player): number {
 /**
  * Righe 2020-2070: il titolo diventa quello dell'ultima soglia superata.
  * Sotto 10000 resta invariato (quindi può anche scendere, ma non a messere).
- * Con `soloSale` (la vista moderna, opzione `contado`) il titolo non scende mai: è una conquista che resta, come le opere.
+ * Con `moderna` (la vista moderna, opzione `contado`, docs/espansione-citta.md) il titolo non scende mai, è una conquista
+ * che resta come le opere, e le opere non lo frenano: segue la sola ricchezza.
  */
-export function updateTitle(p: Player, ka: number, soloSale = false): void {
+export function updateTitle(p: Player, ka: number, moderna = false, soglie: readonly number[] = RANK_THRESHOLDS): void {
   const prima = p.title;
-  RANK_THRESHOLDS.forEach((th, i) => {
-    // le ere: senza l'opera dell'era il rango non sale oltre quello che l'era consente
-    if (ka > th) p.title = Math.min(i + 2, rangoMassimo(p)) - 1 + p.gender;
+  soglie.forEach((th, i) => {
+    // le ere: senza l'opera dell'era il rango non sale oltre quello che l'era consente (non nella vista moderna)
+    if (ka > th) p.title = Math.min(i + 2, rangoMassimo(p, moderna)) - 1 + p.gender;
   });
-  if (soloSale && p.title < prima) p.title = prima;
+  if (moderna && p.title < prima) p.title = prima;
 }
 
 /**
@@ -144,7 +159,7 @@ export interface YearEndResult {
 
 /** Righe 1960-2090 in ordine; con `pignoramenti` il debito oltre il credito si salda con i beni, dopo l'usura. */
 export function endOfPlayerYear(
-  players: Player[], a: number, sc: Scalars, usuryScale = 1, pignoramenti = false, victory: Victory = LISTING_VICTORY, esente?: (a: number, b: number) => boolean, soloSale = false,
+  players: Player[], a: number, sc: Scalars, usuryScale = 1, pignoramenti = false, victory: Victory = LISTING_VICTORY, esente?: (a: number, b: number) => boolean,
 ): YearEndResult {
   const p = players[a];
   p.baseMercati = marketBase(p);
@@ -159,7 +174,7 @@ export function endOfPlayerYear(
   if (seized?.mercati) p.baseMercati = marketBase(p);
   if (seized?.opifici) p.baseOpifici = INT((base * (p.opificio - 1)) / (p.opificio - 1 + seized.opifici));
   const ka = wealthIndex(p);
-  updateTitle(p, ka, soloSale);
+  updateTitle(p, ka, !!victory.moderna, victory.soglie);
   const extra = seized ? { seized } : {};
   if (reachesThrone(p, ka, victory)) return { won: true, usury, tribute: [], ...extra };
   return { won: false, usury, tribute: calculateVassalTribute(players, a, esente), ...extra };

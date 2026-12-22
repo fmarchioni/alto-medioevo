@@ -7,7 +7,7 @@ import { trustFactor } from '../domain/economy';
 import { fiduciaOf, livelloMid, livelloOf, MARKET_MULT, OPIFICIO_MULT, umoreOf, workFactor } from '../domain/gabelle';
 import { ACRI_IN_BLOCCO, ACRI_PER_ACQUISTO, COSTS, costoDi, canInvest, canInvestTimes, MAX_ACRI, maxBotteghe, MAX_GRANAI, MAX_PALAZZO, type InvestmentKind } from '../domain/investments';
 import { GRANAIO_CAPACITY, granaryCapacity, SETTLER_GRAIN } from '../domain/gabelle';
-import { LISTING_VICTORY, missingFloors, PALAZZO_SERVI, palazzoServiMin, RANK_THRESHOLDS, titleName, victoryRule, wealthIndex, type Victory } from '../domain/rank';
+import { LISTING_VICTORY, missingFloors, PALAZZO_SERVI, palazzoServiMin, RANK_THRESHOLDS, titleName, soglieRango, victoryRule, wealthIndex, type Victory } from '../domain/rank';
 import { addettiDi, addettiNecessari, CITTA, contadiniNecessari, serviLiberi, spesaCitta } from '../domain/citta';
 import { ha, PERSONAGGI } from '../domain/personaggi';
 import { botteghe, ERE, prossimaOpera, puoCostruireOpera, rangoMassimo, tettoBotteghe } from '../domain/ere';
@@ -39,13 +39,13 @@ const kindsFor = (p: Player) => KINDS.filter(k => k !== 'granaio' || p.granai !=
 /** Prossimo traguardo di ricchezza: titolo superiore o trono (con il palazzo reale serve anche il palazzo completo). */
 export function nextGoal(p: Player, v: Victory = LISTING_VICTORY): { label: string; target: number; from: number; floors?: number } {
   const ka = wealthIndex(p);
-  const idx = RANK_THRESHOLDS.findIndex(t => ka <= t);
+  const S = v.soglie ?? RANK_THRESHOLDS, idx = S.findIndex(t => ka <= t);
   if (idx === -1) {
     // floors: piani di palazzo che mancano ancora per il trono
     const floors = missingFloors(p, v);
-    return { label: p.gender === 1 ? 'il trono di re' : 'il trono di regina', target: v.threshold, from: RANK_THRESHOLDS[RANK_THRESHOLDS.length - 1], ...(floors ? { floors } : {}) };
+    return { label: p.gender === 1 ? 'il trono di re' : 'il trono di regina', target: v.threshold, from: S[S.length - 1], ...(floors ? { floors } : {}) };
   }
-  return { label: titleName(idx + 1 + p.gender), target: RANK_THRESHOLDS[idx], from: idx === 0 ? 0 : RANK_THRESHOLDS[idx - 1] };
+  return { label: titleName(idx + 1 + p.gender), target: S[idx], from: idx === 0 ? 0 : S[idx - 1] };
 }
 
 /** Quanti ne possono esistere al massimo (righe 1725-1820). */
@@ -213,11 +213,12 @@ const ERA_NOME = ['prima', 'seconda', 'terza', 'quarta', 'quinta'];
 const RANGO_NOME = ['messere', 'conte', 'duca', 'granduca', 'principe'];
 
 /** Le ere: la ricchezza per il titolo seguente c'è già, ma manca l'opera dell'era. */
-function titoloInAttesa(p: Player, ka: number): string {
+function titoloInAttesa(p: Player, ka: number, soglie: readonly number[], moderna: boolean): string {
   const o = prossimaOpera(p);
   if (!o) return '';
+  if (moderna) return '';
   const r = rangoMassimo(p);
-  if (r >= 5 || ka <= RANK_THRESHOLDS[r - 1]) return '';
+  if (r >= 5 || ka <= soglie[r - 1]) return '';
   return `<p class="warn">La ricchezza per diventare <b>${titleName(r + p.gender)}</b> c'è già: manca l'opera dell'era, ${o.nome.toLowerCase()}.</p>`;
 }
 
@@ -300,7 +301,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = '', fondo = ''):
     <div class="goal">
       <div class="goal-label">Ricchezza <b>${n(ka)}</b> · prossimo traguardo: <b>${goal.label}</b> ${ka > goal.target ? '(ricchezza raggiunta)' : `oltre ${n(goal.target)}`}${goal.floors ? `, con il palazzo completo (mancano <b>${goal.floors}</b> ${goal.floors === 1 ? 'piano' : 'piani'})` : ''}</div>
       <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
-      ${titoloInAttesa(p, ka)}
+      ${titoloInAttesa(p, ka, soglieRango(g.state.options), !!g.state.options.contado)}
     </div>
     <div class="build-cards">${lazzarettoCard(g)}${operaCard(p, g.cerchieOpera())}${cards}${extra}${uominiCard(g)}${fondo}${menuBuildCard(fineAnnoArt, 'Fine anno', 'Chiude i dispendimenti: si passa alla fine dell\'anno.', 'data-act="next"', 'Fine anno', 'fine-anno-card')}</div>
     <p>Tesoro: <b>${n(p.scudi)}</b> scudi · credito degli usurai fino a <b>${n(-p.credito)}</b></p>

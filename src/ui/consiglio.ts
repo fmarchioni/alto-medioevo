@@ -17,7 +17,7 @@ import { pesteCitta } from '../domain/borghi';
 import { livelloOf } from '../domain/gabelle';
 import { costoDieta, DIETA, dietaBlock, gradoLegit, LEGIT_POTENZA, LEGIT_STANCHEZZA, LEGIT_VOCI } from '../domain/legittimita';
 import { prossimaOpera, puoCostruireOpera, rangoMassimo } from '../domain/ere';
-import { DEBITO_ARRESTO, FEUDI, RANK_THRESHOLDS, rankOf, THRONE_THRESHOLD, titleName, wealthIndex } from '../domain/rank';
+import { DEBITO_ARRESTO, FEUDI, rankOf, soglieRango, THRONE_THRESHOLD, titleName, wealthIndex } from '../domain/rank';
 import type { Game } from '../domain/turn';
 import type { Player } from '../domain/types';
 import { SPADE_ID, subExt, VIE_ID, vietato } from '../domain/vocazioni';
@@ -53,11 +53,11 @@ function feudo(g: Game, sp: SpadeState | undefined): Paragrafo {
     frasi.push(`Le casse sono in debito di ${n(-p.scudi)} scudi: gli usurai pazientano fino a ${n(DEBITO_ARRESTO)}, e ne restano ${n(Math.max(0, margine))} prima delle guardie.`);
     if (margine < DEBITO_ARRESTO / 2) { urgenza = 10; consiglio = `rimettere in sesto le casse prima di ogni altra impresa: con altri ${n(Math.max(0, margine))} scudi di debito finireste in ceppi`; }
   }
-  const soglia = RANK_THRESHOLDS[r - 1];
+  const soglia = soglieRango(g.state.options)[r - 1];
   if (soglia !== undefined) {
     const opera = prossimaOpera(p, g.cerchieOpera());
     if (ka < soglia) frasi.push(`Per il titolo di ${titleName(r + p.gender)} vi mancano ${n(soglia - ka)} di ricchezza.`);
-    else if (r >= rangoMassimo(p) && opera) {
+    else if (r >= rangoMassimo(p, !!g.state.options.contado) && opera) {
       frasi.push(`La ricchezza basterebbe per il titolo di ${titleName(r + p.gender)}, ma manca l'opera della vostra era: ${opera.nome.toLowerCase()}.`);
       if (urgenza < 4) {
         // che cosa manca davvero: le botteghe, le mura, gli scudi o il grano (il motivo lo dice il regolamento delle ere)

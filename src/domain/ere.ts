@@ -8,7 +8,7 @@
  *   bottega in meno: la cerchia nuova di ogni era ne prende il posto.
  * - L'opera apre l'era nuova: più botteghe, il suo vantaggio, e il rango che sblocca. Si diventa
  *   conte solo con la prima opera, duca con la seconda, granduca con la terza, principe con la
- *   quarta; il trono le vuole tutte.
+ *   quarta; il trono le vuole tutte. Nella vista moderna (opzione `contado`) il rango segue la sola ricchezza.
  * - Chi perde un titolo non perde le opere.
  *
  * I numeri stanno in ERE (modificabile solo dalla taratura, tools/taratura).
@@ -65,8 +65,11 @@ export const haOpera = (p: Player, id: OperaId) => p.era !== undefined && p.era 
 /** Mercati (o opifici) che il signore può avere nella sua era; Infinity senza le ere. */
 export const tettoBotteghe = (p: Player) => (p.era === undefined ? Infinity : ERE.tetto[Math.min(p.era, ERE.tetto.length - 1)]);
 
-/** Rango massimo che l'era consente (1 messere .. 5 principe); 5 senza le ere. */
-export const rangoMassimo = (p: Player) => (p.era === undefined ? 5 : Math.min(5, p.era + 1));
+/**
+ * Rango massimo che l'era consente (1 messere .. 5 principe); 5 senza le ere. Nella vista moderna (`moderna`, opzione
+ * `contado`) le opere non frenano il rango, che segue la sola ricchezza: servono ancora per le botteghe e per il trono.
+ */
+export const rangoMassimo = (p: Player, moderna = false) => (p.era === undefined || moderna ? 5 : Math.min(5, p.era + 1));
 
 /**
  * Quota della soglia del rango da cui i bot risparmiano per le botteghe e le mura dell'opera. Prima no: nei primi anni

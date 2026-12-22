@@ -2347,7 +2347,7 @@ export class Game {
     if (ha(p, 'cerotto')) p.servi += INT(Math.max(0, p.servi) * PERSONAGGI.cerotto.nati);
     const kin =st.dinastia?.persone ? (a: number, b: number) => parenti(st.dinastia!, a, b) : undefined;
     delete p.vassalliBorghi;
-    const end = endOfPlayerYear(st.players, st.current, st.scalars, this.rules?.usuryScale?.(this) ?? 1, !!st.options.pignoramenti, victoryRule(st.options), kin, !!st.options.contado);
+    const end = endOfPlayerYear(st.players, st.current, st.scalars, this.rules?.usuryScale?.(this) ?? 1, !!st.options.pignoramenti, victoryRule(st.options), kin);
     const usuryA = this.versaUsura(end.usury);
     // Dinastia: il trono non chiude la partita; chi ne ha le condizioni, a trono vacante, è candidato all'elezione di fine anno
     const din = st.dinastia;

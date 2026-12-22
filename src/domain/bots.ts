@@ -23,7 +23,7 @@ import { etaP, fazioniSposabili, figliDi, nozzeDi, pretendenti, prudente, ripudi
 import { canInvest, COSTS, type InvestmentKind } from './investments';
 import { scadenza } from './imprese';
 import { hasSensale, hireSensale, SENSALI, sensaleCost, sensaleNow, sensaleOfTurn, sensaleUseful, sensaleVerdict } from './sensale';
-import { RANK_THRESHOLDS, wealthIndex } from './rank';
+import { soglieRango, wealthIndex } from './rank';
 import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
@@ -693,7 +693,7 @@ const bottegheLibere = (p: Player): InvestmentKind[] => (['mercato', 'opificio']
  * (le alza l'espansione, prima dei dispendimenti): allora l'anno si risparmia per l'opera.
  */
 function bottegaPerOpera(g: Game, reserve: number, buy: (k: InvestmentKind) => boolean, log: string[]): boolean {
-  const p = g.player, cerchie = g.cerchieOpera(), o = prossimaOpera(p, cerchie), soglia = RANK_THRESHOLDS[p.era ?? 0];
+  const p = g.player, cerchie = g.cerchieOpera(), o = prossimaOpera(p, cerchie), soglia = soglieRango(g.state.options)[p.era ?? 0];
   if (!o || !g.state.options.ere || soglia === undefined || wealthIndex(p) < soglia * RISPARMIO_DA) return false;
   for (let n = 0; botteghe(p) < o.requisito && n < o.requisito; n++) {
     const k = bottegheLibere(p)[0];
@@ -779,7 +779,7 @@ function invest(c: Ctx, level: BotLevel): void {
       const can = (k: InvestmentKind) => canInvest(p, k).ok && p.scudi - COSTS[k] >= reserve;
       let pick: InvestmentKind | null = null;
       // palazzo reale: da duca in su completa il palazzo, che serve per il trono e attira servi
-      if (reale && wealthIndex(p) > RANK_THRESHOLDS[1] && can('palazzo')) pick = 'palazzo';
+      if (reale && wealthIndex(p) > soglieRango(g.state.options)[1] && can('palazzo')) pick = 'palazzo';
       else if (p.rateCommerzio > 0 || p.mercato > 1) {
         const perM = marketYield(p) / COSTS.mercato;
         const perO = opificioYield(p) / COSTS.opificio;
