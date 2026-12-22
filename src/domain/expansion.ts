@@ -81,6 +81,8 @@ export interface ExpansionRules {
   combatteSoldati?(g: Game, caduti: number, vinta: boolean): void;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
+  /** tutti i soldati del signore di turno, nel fortino e lontani (assente: partita senza soldati): per la fama d'armi */
+  esercito?(g: Game): number;
   /** soldati nel fortino e cerchie di mura finite del signore i, come li vede chi è in città (assente: partita senza soldati) */
   guarnigione?(g: Game, i: number): { soldati: number; mura: number };
   /** le offerte del signore i alla fiera dei mercanti ancora aperta: un fellone può spiarle (assente: niente fiere) */

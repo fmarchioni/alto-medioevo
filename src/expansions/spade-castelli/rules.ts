@@ -3119,6 +3119,8 @@ export const rules: ExpansionRules = {
 
   // cigno nero, la leva dei Franchi: gli uomini partono per la guerra contro gli Ungari; dopo LEVA_ANNI
   // anni ne torna a casa una parte (dal 50 all'80%), come una schiera che rientra da una campagna
+  esercito: g => Math.max(0, ss(g).soldati[g.state.current] ?? 0) + awayOf(ss(g), g.state.current),
+
   leva: {
     soldati: g => ss(g).soldati[g.state.current],
     parti(g, dalFortino, totale) {

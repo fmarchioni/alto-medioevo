@@ -23,7 +23,8 @@ import { etaP, fazioniSposabili, figliDi, nozzeDi, pretendenti, prudente, ripudi
 import { canInvest, COSTS, type InvestmentKind } from './investments';
 import { scadenza } from './imprese';
 import { hasSensale, hireSensale, SENSALI, sensaleCost, sensaleNow, sensaleOfTurn, sensaleUseful, sensaleVerdict } from './sensale';
-import { soglieRango, wealthIndex } from './rank';
+import { rankOf, soglieRango, wealthIndex } from './rank';
+import { FAMA, famaOf } from './fama';
 import { Mulberry32, type Rng } from './rng';
 import { bestRates, currentRates, KINDS, maxBuyable, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from './strategy';
 import type { Game } from './turn';
@@ -433,6 +434,23 @@ function fatto(g: Game, level: BotLevel, rng: Rng): void {
 /** Dinastia: probabilità di vittoria sotto cui un signore prudente non combatte */
 export const PRUDENZA_VITTORIA = 0.8;
 
+/**
+ * La fama d'armi nelle scelte dei bot (vista moderna, da conte in su, quando le città sono vicine o stanno per arrivare):
+ * quanto in meno di probabilità di vittoria basta per combattere invece di pagare. Con fama scarsa `scarsa`, e `ancora` in
+ * più se l'anno scorso ha già pagato una fazione (pagare due volte di fila costa di più); con fama buona niente.
+ */
+export const FAMA_BOT = { scarsa: 0.1, ancora: 0.05, difesa: 0.1 };
+
+/** Di quanto il bot abbassa la soglia per combattere, per non perdere fama d'armi (0 se la fama non conta). */
+export function spintaFama(g: Game): number {
+  const p = g.player;
+  if (!g.state.options.contado || rankOf(p) < 1) return 0;
+  const f = famaOf(p);
+  if (f >= FAMA.inizio) return 0;
+  const ancora = p.fazionePagata !== undefined && p.fazionePagata >= g.state.q - 1 ? FAMA_BOT.ancora : 0;
+  return (f < FAMA.soglie[1] ? FAMA_BOT.scarsa : FAMA_BOT.scarsa / 2) + ancora;
+}
+
 function factionChoice(c: Ctx, level: BotLevel, f: FactionId): FactionOption {
   const { g, rnd } = c;
   const p = g.player;
@@ -441,7 +459,8 @@ function factionChoice(c: Ctx, level: BotLevel, f: FactionId): FactionOption {
   if (level === 'facile') return opts[Math.floor(rnd() * opts.length)];
   // Dinastia: un signore vecchio, o senza un erede adulto, combatte solo a vittoria quasi certa
   const careful = prudente(g.state, g.state.current);
-  const win = careful && g.factionWinChance() < PRUDENZA_VITTORIA ? 0 : g.factionWinChance();
+  // la fama d'armi: con fama bassa il bot combatte anche un po' sotto la sua soglia (il prudente no)
+  const win = careful && g.factionWinChance() < PRUDENZA_VITTORIA ? 0 : Math.min(1, g.factionWinChance() + spintaFama(g));
   const fight = opts.find(o => BATTLE_OPTIONS.includes(o))!;
   // cigno nero: il difficile resiste se è più probabile vincere che perdere, il medio tira a sorte con la sua probabilità
   // la leva dei Franchi: chi ha i soldati nel fortino li dà; chi dovrebbe arruolare i servi li dà solo se la guerra è persa in partenza
@@ -922,15 +941,18 @@ export function playBotTurn(g: Game): BotTurnReport {
  */
 function cittaDelBot(g: Game, level: BotLevel, log: string[]): void {
   const p = g.player, q = g.state.q, forza = g.forzaSignore();
+  // la fama d'armi (src/domain/fama.ts): con fama bassa il bot si difende più volentieri e manda più volentieri l'aiuto
+  const spinta = level === 'facile' ? 0 : spintaFama(g), fama = famaOf(p);
   (p.vicine ?? []).forEach((v, j) => {
     const d = datiVicina(p, j), r = v.richiesta;
     if (r?.q === q) {
-      let si = r.tipo === 'tributo' ? r.qty * 10 <= p.scudi || ((v.rifiuti ?? 0) >= 1 && r.qty * 3 <= p.scudi)
-        : level !== 'facile' && (r.tipo === 'uomini' || r.qty * 3 <= Math.max(0, p.grano - g.state.scalars.domanda));
+      const resiste = r.tipo === 'tributo' && spinta > 0 && chanceDifesa(p, j, forza) >= 0.4 - FAMA_BOT.difesa;
+      let si = r.tipo === 'tributo' ? !resiste && (r.qty * 10 <= p.scudi || ((v.rifiuti ?? 0) >= 1 && r.qty * 3 <= p.scudi))
+        : level !== 'facile' && (r.tipo === 'uomini' || r.qty * (spinta > 0 ? 2 : 3) <= Math.max(0, p.grano - g.state.scalars.domanda));
       // nella guerra fra le città sta con la mercantile assalita, che gli tiene aperti i mercati
       if (r.controCitta !== undefined && p.guerraVicine?.q === q && j !== p.guerraVicine.dif) si = false;
       // rifiutato il tributo si difende, se se la sente (il facile lascia saccheggiare)
-      const lotta = !si && r.tipo === 'tributo' && level !== 'facile' && chanceDifesa(p, j, forza) >= 0.4;
+      const lotta = !si && r.tipo === 'tributo' && level !== 'facile' && chanceDifesa(p, j, forza) >= 0.4 - (spinta > 0 ? FAMA_BOT.difesa : 0);
       const e = g.rispondiCitta(j, si, lotta ? {} : undefined);
       if (e.ok) log.push(`${si ? 'accoglie' : 'respinge'} la richiesta di ${d.nome}${lotta ? ' e si difende' : ''}`);
     }
@@ -938,6 +960,8 @@ function cittaDelBot(g: Game, level: BotLevel, log: string[]): void {
     const attacco = g.attaccoSignore();
     if (level !== 'facile' && casusDi(v, q) && !perchéNoGuerra(p, j, q, attacco) && chanceGuerra(p, j, attacco) >= 0.65 && g.guerraCitta(j).ok) log.push(`muove guerra a ${d.nome}`);
     if (level !== 'facile' && !perchéNonSottomessa(p, j, forza) && g.sottomettiCitta(j).ok) log.push(`sottomette ${d.nome}`);
-    if (!perchéNoPatto(p, j) && costoPatto(p, j) * 5 <= p.scudi && (level !== 'difficile' || d.vocazione !== 'mercantile') && g.pattoCitta(j).ok) log.push(`stringe un patto con ${d.nome}`);
+    // il difficile fa il patto con la mercantile solo se lo paga lei: quando ha fama da protettore
+    const protettore = g.state.options.contado && fama >= FAMA.mercantile.protettore;
+    if (!perchéNoPatto(p, j) && costoPatto(p, j) * 5 <= p.scudi && (level !== 'difficile' || d.vocazione !== 'mercantile' || protettore) && g.pattoCitta(j).ok) log.push(`stringe un patto con ${d.nome}`);
   });
 }

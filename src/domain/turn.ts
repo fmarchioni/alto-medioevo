@@ -2535,7 +2535,7 @@ export class Game {
     }
     // la fama d'armi: l'imbelle, da conte in su senza un soldato (solo dove i soldati ci sono), poi torna verso la media
     if (st.options.contado) {
-      if (this.rules?.factionDefense && rankOf(p) >= 1 && this.soldatiSignore() <= 0) cambiaFama(p, 'imbelle', st.q);
+      if (this.rules?.esercito && rankOf(p) >= 1 && this.rules.esercito(this) <= 0) cambiaFama(p, 'imbelle', st.q);
       fineAnnoFama(p);
     }
     if (p.vicine) {
