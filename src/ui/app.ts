@@ -68,7 +68,7 @@ import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, tit
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
-import { anteprimaCompra, borghiQuestion, borgoReaction, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
+import { anteprimaCompra, borghiQuestion, borgoReaction, STILE_CONTADO, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
 import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloneOzioso, missioneDaLeggere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
@@ -76,6 +76,7 @@ import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { seminaQuestion, seminaReaction } from './semina';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
+import type { StileContado } from '../domain/contado';
 import { bottegheBar } from './botteghe-bar';
 import { preparaSchedaTip } from './scheda-tip';
 
@@ -895,7 +896,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const exp = findExpansion(ui.setup.obiettivo === 'dinastia' ? VOCAZIONI_ID : ui.setup.expansion);
         const rules = opts.personaggi === false ? { ...GAME_OPTIONS, personaggi: false } : GAME_OPTIONS;
         const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
-        const options = ui.setup.obiettivo === 'dinastia' ? { ...chosen, dinastia: true } : chosen;
+        // il contado del messere (src/domain/contado.ts) vale solo nella vista moderna: con un'espansione o la Dinastia
+        const moderne = exp || ui.setup.obiettivo === 'dinastia' ? { ...chosen, contado: true } : chosen;
+        const options = ui.setup.obiettivo === 'dinastia' ? { ...moderne, dinastia: true } : moderne;
         if (rete) return rete.crea({ players, options, expansion: exp?.rules.id ?? null, taratura: { ...ui.setup.taratura } });
         ui.game = Game.create(players, makeRng(ui.rngKind), options, exp?.rules ?? null);
         if (Object.keys(ui.setup.taratura).length) ui.game.state.taratura = { ...ui.setup.taratura };
@@ -1230,6 +1233,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         // si parte da quel che manca alla domanda, o da tutto quello che si può pagare senza debiti
         const manca = sc.domanda - p.grano, contanti = Math.max(0, Math.floor((p.scudi * 1000) / Math.max(1, sc.borghi?.[i]?.prezzo ?? 1)));
         ui.trade.compra = { i, qty: Math.max(0, Math.min(max, contanti, manca > 0 ? Math.ceil(manca) : Infinity)) };
+        return render();
+      }
+      case 'stileContado': {
+        const r = g!.stileContado(btn.dataset.stile as StileContado);
+        ui.trade.advisor = r.ok ? `Come volete: d'ora in poi tratterò il contado da ${STILE_CONTADO[btn.dataset.stile as StileContado].nome.toLowerCase()}.` : refusal(r.reason, g!.player);
         return render();
       }
       case 'borgoCompraNo':
@@ -1815,7 +1823,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         // il rapporto del proprio fellone, insieme agli altri dispacci
         const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciFellone(g, !ext.seen);
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
-        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? 'I borghi vicini' : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
+        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? (g.player.contado ? 'Il contado' : 'I borghi vicini') : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
       }
       break;
     }

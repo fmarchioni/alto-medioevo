@@ -5,6 +5,7 @@
 import { mancante } from '../domain/acquisto';
 import { ANNATA_LABEL } from '../domain/annate';
 import { animoBorgo, disoccupati, serviMancanti, uominiChiamati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
+import { CONTADO, STILI_CONTADO, type StileContado } from '../domain/contado';
 import type { Game } from '../domain/turn';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
@@ -82,12 +83,14 @@ const lazzarettoArt = `<svg viewBox="0 0 64 48" class="card-art" aria-hidden="tr
 /** La carta dei borghi nella Delibera (vuota senza l'opzione). */
 export function borghiCard(g: Game): string {
   if (!g.state.scalars.borghi) return '';
+  if (g.player.contado) return contadoCard(g);
   const { chiedono: k, fame: carestia } = richieste(g);
   const peste = dovePeste(g);
   const sub = peste ? `<span class="warn">peste ${peste}${pesteCitta(g.player, g.state.q) ? ': porte chiuse' : ''}</span>` : k ? `${k === 1 ? 'un borgo chiede' : `${k} borghi chiedono`} grano${carestia ? ' · c\'è chi muore di fame' : ''}` : 'nessuno chiede grano';
   const v = venditori(g), vende = v ? `<br>${v === 1 ? 'un borgo amico vende' : `${v} borghi amici vendono`} grano` : '';
   const rubato = (g.state.scalars.borghiInizio?.furti ?? []).reduce((a, x) => a + x.qty, 0);
-  return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">I borghi vicini</span><span class="card-sub">${sub}${vende}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
+  const nuovo = g.player.contadoDiviso === g.state.q - 1 ? '<br><b>da conte, ora ve ne occupate voi</b>' : '';
+  return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">I borghi vicini</span><span class="card-sub">${sub}${vende}${nuovo}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
 }
 
 const ANIMO: Record<ReturnType<typeof animoBorgo>, string> = {
@@ -144,7 +147,7 @@ const variazione = (v: number | undefined) => (v ? ` <span class="${v > 0 ? 'cre
 /** I borghi nei dispendimenti: chi chiede uomini per un anno, e chi è tornato (vuota senza l'opzione). */
 export function uominiCard(g: Game): string {
   const p = g.player, q = g.state.q, bb = p.borghi ?? [], rr = g.state.scalars.borghi;
-  if (!rr || !bb.length) return '';
+  if (!rr || !bb.length || p.contado) return '';
   const liberi = disoccupati(p), soldati = !!g.rules?.arruolati;
   const tornati = (g.state.scalars.uominiTornati ?? []).map(u => `<div class="build-owned">tornati <b>${n(u.n)}</b> uomini da ${bb[u.borgo].nome}${u.morti ? ` · <span class="warn">${n(u.morti)} morti di peste</span>` : ''}</div>`).join('');
   const righe = bb.map((b, i) => {
@@ -198,6 +201,7 @@ export const uominiReaction = (nome: string, k: number, scudi: number) => `${k =
 
 /** Il pannello dei borghi. */
 export function renderBorghi(g: Game, say: string): string {
+  if (g.player.contado) return renderContado(g, say);
   const p = g.player, sc = g.state.scalars, rr = sc.borghi ?? [], bb = p.borghi ?? [];
   const mille = (s: SceltaBorgo) => n(genteDalBorgo(p, 1000, s));
   const chiuse = pesteCitta(p, g.state.q);
@@ -225,7 +229,8 @@ export function renderBorghi(g: Game, say: string): string {
         <button data-act="borgo" data-i="${i}" data-scelta="presta" ${max && !b.prestito ? '' : 'disabled'}>Prestate</button></div></td></tr>`;
   }).join('');
   const carta = cartaBorghi(p.feudo, bb.flatMap((b, i) => (rr[i] ? [{ nome: b.nome, stato: borgoMalato(p, i, g.state.q) ? 'fame' as const : statoBorgo(rr[i]), covo: b.covo !== undefined }] : [])));
-  return `${carta}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
+  const diviso = p.contadoDiviso === g.state.q - 1 ? `<div class="dispatches"><p><b>Siete conte!</b> Il contado non è più affare del consigliere: ${bb.map(b => b.nome).join(', ').replace(/, ([^,]*)$/, ' e $1')} vi mandano i loro messi, e ognuno va trattato per sé. Da quest'anno vi chiedono uomini, vi mandano reclute, vi soccorrono quando vi assediano e vi pagano il vassallaggio.</p></div>` : '';
+  return `${carta}${diviso}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
     <p class="hint borghi-prezzi">Prezzi ogni mille misure. In città il grano si compra a ${sc.prezzo} e si vende a ${sc.prezzoVendita ?? sc.prezzo}: nei borghi costa al più il ${Math.round(BORGHI.scarto * 100)}% in più o in meno.</p>
     <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     <div class="borghi-piede"><p class="hint">Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando
@@ -279,6 +284,7 @@ export function borgoReaction(nome: string, scelta: SceltaBorgo | 'compra', qty:
 /** Che cosa dice il consigliere aprendo il pannello. */
 export function borghiQuestion(g: Game): string {
   const { chiedono: k, fame } = richieste(g);
+  if (g.player.contado) return contadoQuestion(g, k, fame);
   if (pesteCitta(g.player, g.state.q)) return 'C\'è la peste in città: finché le porte sono chiuse, dai borghi non entra e non esce nessuno.';
   if (!k && pesteOra(g.player, g.state.q)) return `C'è la peste ${dovePeste(g)}: finché dura, con quel borgo non si tratta. Poi chiederà più grano.`;
   const v = venditori(g), vende = v ? `${v === 1 ? 'Un borgo amico ha' : `${v} borghi amici hanno`} grano in più, e ve lo vende${v === 1 ? '' : 'ranno'} volentieri.` : '';
@@ -287,4 +293,73 @@ export function borghiQuestion(g: Game): string {
   const x = pesteOra(g.player, g.state.q), q = g.state.q;
   const attenti = x && !x.casa && x.dal !== undefined && !x.grano && BORGHI.peste.citta[q + 2 - x.dal] ? ` Attenti, però: c'è la peste ${dovePeste(g)}, e se l'anno prossimo passa a un borgo a cui abbiamo mandato grano, i carri la riporteranno in città.` : '';
   return `${k === 1 ? 'Un borgo vi manda' : `${k} borghi vi mandano`} i loro messi a chiedere grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}. Che cosa rispondiamo?${vende ? ` ${vende}` : ''}${attenti}`;
+}
+
+// ---------------------------------------------------------------- il contado del messere (src/domain/contado.ts)
+
+const pct = (x: number) => Math.round(x * 100);
+
+/** Gli stili del consigliere, a parole. */
+export const STILE_CONTADO: Record<StileContado, { nome: string; testo: string }> = {
+  prudente: { nome: 'Prudente', testo: `Tiene il grano in città: ai borghi vende solo quello che avanza oltre un anno di scorta, e compra il loro grano in più solo se costa meno che al mercato.` },
+  mercante: { nome: 'Mercante', testo: `Fa affari, e tiene solo un quarto d'anno di scorta: vende a chi paga almeno quanto il mercato della città, compra al mercato per rivendere quando un borgo paga di più, e fa scorta del grano dei borghi quando costa poco. Spende al più ${pct(CONTADO.tesoro.mercante)} scudi su cento del tesoro.` },
+  largo: { nome: 'Largo', testo: `Sfama il contado: tiene mezzo anno di scorta e dona il grano a chi muore di fame, comprandolo al mercato se serve, e vende agli altri quello che avanza. Rende meno, ma i borghi vi saranno grati, e da conte ve lo ricorderanno. Spende al più ${pct(CONTADO.tesoro.largo)} scudi su cento del tesoro.` },
+};
+
+/** Il contado in breve: anime, chi chiede grano, chi muore di fame. */
+function sommaContado(g: Game): { anime: number; chiedono: number; fame: number } {
+  const rr = g.state.scalars.borghi ?? [], { chiedono, fame } = richieste(g);
+  return { anime: rr.reduce((a, r) => a + r.abitanti, 0), chiedono, fame };
+}
+
+/** La carta del contado nella Delibera, da messere. */
+function contadoCard(g: Game): string {
+  const p = g.player, { chiedono, fame } = sommaContado(g), peste = dovePeste(g);
+  const covi = (p.borghi ?? []).filter(b => b.covo !== undefined).length;
+  const rubato = (g.state.scalars.borghiInizio?.furti ?? []).reduce((a, x) => a + x.qty, 0);
+  const stato = peste ? `<span class="warn">peste ${peste}${pesteCitta(p, g.state.q) ? ': porte chiuse' : ''}</span>` : fame ? '<span class="warn">c\'è chi muore di fame</span>' : chiedono ? 'il contado chiede grano' : 'il contado ha di che mangiare';
+  const briganti = covi ? `<br><span class="warn">${covi === 1 ? 'un covo' : `${covi} covi`} di briganti${rubato ? `: rubate ${n(rubato)} misure` : ''}</span>` : '';
+  return `<button class="action-card larga${fame ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">Il contado</span><span class="card-sub">${stato}<br>se ne occupa il consigliere: <b>${STILE_CONTADO[p.contado!].nome.toLowerCase()}</b>${briganti}</span></button>`;
+}
+
+/** Che cosa dice il consigliere aprendo il contado. */
+function contadoQuestion(g: Game, chiedono: number, fame: number): string {
+  if (pesteCitta(g.player, g.state.q)) return 'C\'è la peste in città: finché le porte sono chiuse, col contado non si tratta.';
+  const ora = chiedono ? `Il contado chiede grano${fame ? ', e c\'è chi muore di fame' : ''}.` : 'Quest\'anno il contado ha di che mangiare.';
+  return `${ora} Ci penso io quando chiudete la Delibera, col grano che resta dopo il pane del popolo: ditemi soltanto come.`;
+}
+
+/** Che cosa ha fatto il consigliere col contado l'anno scorso. */
+function annoContado(g: Game): string {
+  const a = g.player.contadoAnno;
+  if (!a || a.q !== g.state.q - 1) return '';
+  const righe = [
+    a.comprato ? `ha comprato <b>${n(a.comprato)}</b> misure dal grano in più dei borghi, per ${n(a.spesi)} scudi` : '',
+    a.mercato ? `ha comprato <b>${n(a.mercato)}</b> misure al mercato per i borghi, per ${n(a.spesiMercato)} scudi` : '',
+    a.venduto ? `ha venduto <b>${n(a.venduto)}</b> misure ai borghi, per ${n(a.incassati)} scudi` : '',
+    a.donato ? `ha donato <b>${n(a.donato)}</b> misure a chi moriva di fame` : '',
+  ].filter(Boolean);
+  const gente = a.gente ? ` Dai borghi sono venuti a servirvi <b>${n(a.gente)}</b> servi.` : '';
+  const uomini = a.uomini ? ` A fine anno ha mandato <b>${n(a.uomini)}</b> servi senza lavoro a lavorare nei borghi, che hanno pagato ${n(a.scudiUomini ?? 0)} scudi.` : '';
+  return `<p>L'anno scorso il consigliere (${STILE_CONTADO[a.stile].nome.toLowerCase()}) ${righe.length ? righe.join('; ').replace(/; ([^;]*)$/, ' e $1') + '.' : 'non ha trattato grano col contado.'}${gente}${uomini}</p>`;
+}
+
+/** Il pannello del contado, da messere: lo stile del consigliere, quello che ha fatto, i covi da assalire. */
+function renderContado(g: Game, say: string): string {
+  const p = g.player, { anime, chiedono, fame } = sommaContado(g);
+  const stato = chiedono ? `${chiedono === 1 ? 'un borgo chiede' : `${chiedono} borghi chiedono`} grano${fame ? `, e ${fame === 1 ? 'uno muore' : `${fame} muoiono`} di fame` : ''}` : 'nessuno chiede grano';
+  const stili = STILI_CONTADO.map(s => `<button data-act="stileContado" data-stile="${s}" class="${s === p.contado ? 'primary' : 'ghost'}" aria-pressed="${s === p.contado}">${STILE_CONTADO[s].nome}</button>`).join('');
+  const anno = annoContado(g);
+  return `${inizio(g)}${anno ? `<div class="dispatches">${anno}</div>` : ''}${say ? `<p class="say">${say}</p>` : ''}
+    <p>Attorno alla città vivono <b>${n(anime)}</b> anime, in tre borghi: ${stato}.</p>
+    <h4>Come tratta il consigliere</h4>
+    <div class="contado-stili">${stili}</div>
+    <p class="contado-stile"><b>${STILE_CONTADO[p.contado!].nome}.</b> ${STILE_CONTADO[p.contado!].testo}</p>
+    ${covi(g)}
+    <div class="borghi-piede"><p class="hint">Il consigliere tratta col contado quando chiudete la Delibera, col grano che resta dopo il pane del popolo, e non presta mai.
+      Chi nelle carestie resta senza niente, a lungo andare, diventa un covo di briganti; chi è stato sfamato vi manda grano quando la carestia è vostra.
+      Anche con la peste nei dintorni il consigliere continua a commerciare: se il contagio passa a un borgo che ha avuto il vostro grano, i carri lo riportano in città.
+      A fine anno, se un borgo cerca braccia e paga bene, il consigliere gli manda per un anno i servi senza lavoro.
+      Da messere i borghi non vi mandano uomini né reclute e non vi soccorrono in battaglia: quando sarete conte ve ne occuperete voi, borgo per borgo, e vi pagheranno il vassallaggio.
+    <button data-act="tradeBack" class="ghost">Torna indietro</button></div>`;
 }

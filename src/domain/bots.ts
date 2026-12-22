@@ -132,6 +132,8 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
     const e = g.assaltaCovo(i);
     if (e.ok) log.push(`assalta i briganti di ${b.nome}: ${e.esito}`);
   });
+  // da messere del contado si occupa il consigliere, alla chiusura della Delibera
+  if (p.contado) return Math.min(feed, p.grano);
   (sc.borghi ?? []).forEach((r, i) => {
     const b = p.borghi?.[i];
     if (!b) return;

@@ -345,6 +345,7 @@ function quotidiano(py: PlayerYear, players: Player[], view: ExpansionView | nul
     if (f.rifiutati?.length) put(2, `Negò il grano a ${f.rifiutati.join(' e ')}, che ${f.rifiutati.length > 1 ? 'morivano' : 'moriva'} di fame.`);
     if (f.peste?.length) put(4, `La peste scoppiò a ${f.peste.join(' e a ')}, alle porte del feudo.`);
     if (f.tributo) put(1, `I borghi vicini gli pagarono il vassallaggio: ${n(f.tributo)} scudi.`);
+    if (f.diviso) put(2, 'Fatto conte, prese in mano i borghi del contado, che fino ad allora aveva lasciato al consigliere.');
     if (f.ripresa) put(3, 'Finita la peste, i mercanti tornarono in folla e i commerci ripresero di slancio.');
     for (const nome of f.covi ?? []) put(3, `${nome}, abbandonato alla fame, divenne un covo di briganti.`);
   }

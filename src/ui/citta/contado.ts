@@ -124,8 +124,10 @@ function statoDi(covo: boolean, crescita: number): StatoBorgo {
   return covo ? 'covo' : crescita <= -0.1 ? 'peste' : crescita < 0 ? 'magro' : crescita >= 0.03 ? 'florido' : 'tranquillo';
 }
 
-/** I borghi del signore come sono nell'anno `q`; null se la partita non li ha. */
+/** I borghi del signore come sono nell'anno `q`; null se la partita non li ha, o se sono ancora il contado del messere. */
 export function contadoDi(p: Player, q: number, seed: number): Contado | null {
+  // da messere i borghi non si vedono: sono il contado, di cui si occupa il consigliere (src/domain/contado.ts)
+  if (p.contado) return null;
   const bb = (p.borghi ?? []).slice(0, POSTI.length);
   if (!bb.length) return null;
   const borghi = bb.map((b, i): BorgoVisto => {

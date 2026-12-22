@@ -582,7 +582,8 @@ export function animoBorgo(b: Borgo, abitanti: number): 'covo' | 'freddo' | 'ric
 
 /** Le reclute che ciascun borgo amico può ancora mandare quest'anno, dal più grato. Nessuna da un borgo appestato, né con la peste in città. */
 export function recluteBorghi(p: Player, q: number): { i: number; nome: string; animo: 'riconoscente' | 'devoto'; resta: number }[] {
-  if (p.caduto !== undefined || pesteCitta(p, q)) return [];
+  // da messere (il contado, src/domain/contado.ts) i borghi non mandano reclute né soccorso
+  if (p.caduto !== undefined || p.contado || pesteCitta(p, q)) return [];
   return (p.borghi ?? []).flatMap((b, i) => {
     const abitanti = abitantiDi(b, i, q), animo = animoBorgo(b, abitanti);
     if ((animo !== 'riconoscente' && animo !== 'devoto') || borgoMalato(p, i, q)) return [];
@@ -764,7 +765,7 @@ export const uominiChiamati = (p: Player, q: number, i?: number) =>
  */
 export function offronoUomini(p: Player, i: number, r: RichiestaBorgo, q: number): { max: number; resta: number; paga: number } | null {
   const b = p.borghi?.[i], l = BORGHI.lavoro;
-  if (!b || b.covo !== undefined || pesteCitta(p, q) || borgoMalato(p, i, q) || !buoniRapporti(b, r)) return null;
+  if (!b || p.contado || b.covo !== undefined || pesteCitta(p, q) || borgoMalato(p, i, q) || !buoniRapporti(b, r)) return null;
   const max = Math.max(5, Math.round((abitantiDi(b, i, q) + uominiChiamati(p, q, i)) * l.dati / 5) * 5);
   return { max, resta: Math.max(0, max - uominiChiamati(p, q, i)), paga: l.paga[r.annata] };
 }

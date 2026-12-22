@@ -116,6 +116,17 @@ export interface Player {
   uominiDentro?: import('./borghi').UominiFuori[];
   /** la parte di `vassalli` che viene dai borghi (solo con `borghi`) */
   vassalliBorghi?: number;
+  /**
+   * il contado del messere (opzione `contado`, src/domain/contado.ts): finché c'è, dei borghi si occupa il consigliere con
+   * questo stile, e il signore non li tratta uno per uno; sparisce all'investitura a conte
+   */
+  contado?: import('./contado').StileContado;
+  /** quello che il consigliere ha fatto col contado nell'ultimo anno */
+  contadoAnno?: import('./contado').AnnoContado;
+  /** l'anno in cui il contado si è diviso nei tre borghi (l'investitura a conte) */
+  contadoDiviso?: number;
+  /** il cerchio più largo raggiunto (src/domain/contado.ts): quello che si vede, anche se il titolo si perde */
+  cerchio?: number;
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
   peste?: Peste;
   /** il lazzaretto costruito per l'epidemia cominciata in quest'anno (q) */
@@ -300,6 +311,11 @@ export interface Options {
   sazieta?: boolean;
   /** i borghi vicini: chiedono grano nelle loro carestie, lo pagano con scudi e gente, e aiutano chi è stato generoso (src/domain/borghi.ts) */
   borghi?: boolean;
+  /**
+   * il contado del messere (src/domain/contado.ts): da messere i borghi sono una voce sola, di cui si occupa il consigliere,
+   * e si trattano uno per uno da conte in su. Solo nella vista moderna (espansioni, Dinastia, multiplayer): la mette chi crea la partita
+   */
+  contado?: boolean;
   /** la semina: frumento, segale o maggese per l'anno dopo, con il presagio di Frate Anselmo e la terra che si stanca (src/domain/semina.ts) */
   semina?: boolean;
   /** i personaggi: ognuno ne sceglie uno fra quello della sua città e un sorteggiato (src/domain/personaggi.ts) */
@@ -554,7 +570,7 @@ export type ChronicleFact =
   /** grano dato a un borgo vicino, o comprato dalla sua eccedenza */
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo | 'compra'; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
-  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number }
+  | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number; /** fine anno: l'investitura a conte, il contado si divide nei tre borghi */ diviso?: true }
   /** la semina dell'anno, decisa quando si nutre il popolo */
   | { t: 'semina'; tipo: import('./semina').TipoSemina; seme: number }
   /** il raccolto della semina dell'anno prima */

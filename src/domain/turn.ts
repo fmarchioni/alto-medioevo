@@ -16,6 +16,7 @@ import {
   INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitantiDi } from './borghi';
+import { animoAllInvestitura, cerchio, consigliereContado, stileIniziale, STILI_CONTADO, type StileContado } from './contado';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
@@ -1467,7 +1468,11 @@ export class Game {
       delete sc.borghi;
       return;
     }
-    p.borghi ??= creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
+    if (!p.borghi) {
+      p.borghi = creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
+      // da messere i borghi sono il contado, e se ne occupa il consigliere (src/domain/contado.ts)
+      if (st.options.contado && cerchio(p) === 0) p.contado = stileIniziale(p);
+    }
     st.epidemie ??= creaEpidemie(!!st.options.dinastia, st.rngState.reduce((a, v) => (a ^ v) >>> 0, 0), st.q);
     tiraPeste(p, st.q, st.epidemie);
     const peste = pesteOra(p, st.q);
@@ -1517,6 +1522,7 @@ export class Game {
   /** Dà grano al borgo i: vendendolo, donandolo o prestandolo. */
   borgo(i: number, scelta: SceltaBorgo, qty: number): ActionResult & { scudi?: number; gente?: number; redento?: boolean } {
     this.expect('commercio');
+    if (this.player.contado) return { ok: false, reason: 'del contado si occupa il consigliere' };
     return this.dono(i, scelta, qty);
   }
 
@@ -1535,6 +1541,11 @@ export class Game {
   /** Compra grano dall'eccedenza del borgo i, se è in buoni rapporti. */
   compraBorgo(i: number, qty: number): ActionResult & { scudi?: number } {
     this.expect('commercio');
+    if (this.player.contado) return { ok: false, reason: 'del contado si occupa il consigliere' };
+    return this.compraDalContado(i, qty);
+  }
+
+  private compraDalContado(i: number, qty: number): ActionResult & { scudi?: number } {
     const p = this.player, sc = this.state.scalars, b = p.borghi?.[i], r = sc.borghi?.[i];
     if (!b || !r) return { ok: false, reason: 'non c\'è un borgo così' };
     const e = compraDalBorgo(p, b, r, qty);
@@ -1545,6 +1556,31 @@ export class Game {
     this.record({ t: 'borgo', nome: b.nome, scelta: 'compra', qty, scudi: e.scudi ?? 0, gente: 0 });
     this.sync();
     return e;
+  }
+
+  /** Lo stile del consigliere che si occupa del contado (solo da messere, finché c'è il contado). */
+  stileContado(stile: StileContado): ActionResult {
+    if (!this.player.contado) return { ok: false, reason: 'non c\'è un contado da affidare' };
+    if (!STILI_CONTADO.includes(stile)) return { ok: false, reason: 'stile sconosciuto' };
+    this.player.contado = stile;
+    this.log(`affida il contado al consigliere: ${stile}`);
+    this.sync();
+    return { ok: true };
+  }
+
+  /** Alla chiusura della Delibera: il consigliere tratta il grano col contado (`pane`: quello del popolo, che non tocca). */
+  private consigliaContado(pane: number): void {
+    const p = this.player;
+    if (!p.contado) return;
+    const anno = consigliereContado(p, this.state.scalars, this.state.q, pane, {
+      compraBorgo: (i, qty) => this.compraDalContado(i, qty).ok,
+      compraMercato: qty => this.buy(qty).ok,
+      dai: (i, scelta, qty) => {
+        const e = this.dono(i, scelta, qty);
+        return e.ok ? { gente: e.gente ?? 0 } : null;
+      },
+    });
+    if (anno) p.contadoAnno = anno;
   }
 
   /** Le forze davanti al covo del borgo i (null: non è un covo, o quest'anno è già stato assalito). */
@@ -1641,6 +1677,8 @@ export class Game {
       this.player.grano += this.state.scalars.pane;
       delete this.state.scalars.pane;
     }
+    // da messere il consigliere tratta col contado il grano che non va al popolo
+    if (this.player.contado && qty <= this.player.grano) this.consigliaContado(qty);
     const serviBefore = this.player.servi, domanda = this.state.scalars.domanda;
     // il popolo sazio: oltre una volta e mezza la domanda il grano conta sempre meno
     const utile = this.state.options.sazieta ? granoUtile(qty, domanda) : qty;
@@ -2188,6 +2226,8 @@ export class Game {
 
   /** Gli uomini che il borgo i chiede per un anno, e quanti se ne possono mandare adesso (null: non ne chiede). `no`: perché non si può. */
   uominiPerBorgo(i: number): { chiesti: number; resta: number; paga: number; max: number; no?: string } | null {
+    // da messere li manda il consigliere del contado, a fine anno (uominiDelContado)
+    if (this.player.contado) return null;
     const r = this.state.scalars.borghi?.[i], c = r ? chiedonoUomini(this.player, i, r, this.state.q) : null;
     if (!c) return null;
     const no = (this.rules?.arruolati?.(this) ?? 0) > 0 ? 'avete già arruolato soldati: chi voleva partire è al fortino' : disoccupati(this.player) <= 0 ? 'non avete servi senza lavoro' : undefined;
@@ -2226,6 +2266,30 @@ export class Game {
     return e;
   }
 
+  /**
+   * Da messere, a fine anno: il consigliere del contado manda ai borghi che cercano braccia i servi senza lavoro, se la paga
+   * vale più di quel che rendono in città (lo stesso conto dei bot); chi ha arruolato soldati non ne ha da mandare.
+   */
+  private uominiDelContado(): void {
+    const p = this.player, rr = this.state.scalars.borghi, q = this.state.q;
+    if (!p.contado || !rr || (this.rules?.arruolati?.(this) ?? 0) > 0) return;
+    const rende = p.servi > 0 ? Math.max(0, p.credito - p.vassalli) / p.servi : 0;
+    const chi = rr.flatMap((r, i) => { const c = chiedonoUomini(p, i, r, q); return c && c.resta > 0 && c.paga > rende ? [{ i, r, c }] : []; });
+    for (const { i, r, c } of chi.sort((a, b) => b.c.paga - a.c.paga)) {
+      const n = Math.min(c.resta, disoccupati(p));
+      if (n <= 0) break;
+      const e = mandaUomini(p, i, r, n, q);
+      if (!e.ok) continue;
+      const nome = p.borghi![i].nome;
+      this.log(`il consigliere manda ${n} uomini a ${nome}: ${e.scudi} scudi`);
+      this.record({ t: 'uomini', nome, n, scudi: e.scudi });
+      if (p.contadoAnno?.q === q) {
+        p.contadoAnno.uomini = (p.contadoAnno.uomini ?? 0) + n;
+        p.contadoAnno.scudiUomini = (p.contadoAnno.scudiUomini ?? 0) + (e.scudi ?? 0);
+      }
+    }
+  }
+
   /** Saldo dei cittadini (opzione `migrazioni`): le voci per il signore di turno, del gioco base e dell'espansione. */
   vociMigrazione(): VoceMigrazione[] {
     const borghi = this.state.scalars.borghi ? voceBorghi(this.player, this.state.scalars.borghi) : null;
@@ -2252,6 +2316,7 @@ export class Game {
     const st = this.state;
     const p = this.player;
     const titleBefore = p.title;
+    this.uominiDelContado();
     if (st.options.granai) {
       const lost = storeGrain(p);
       if (lost.over + lost.rot > 0) this.record({ t: 'granaio', ...lost });
@@ -2282,7 +2347,7 @@ export class Game {
     if (ha(p, 'cerotto')) p.servi += INT(Math.max(0, p.servi) * PERSONAGGI.cerotto.nati);
     const kin =st.dinastia?.persone ? (a: number, b: number) => parenti(st.dinastia!, a, b) : undefined;
     delete p.vassalliBorghi;
-    const end = endOfPlayerYear(st.players, st.current, st.scalars, this.rules?.usuryScale?.(this) ?? 1, !!st.options.pignoramenti, victoryRule(st.options), kin);
+    const end = endOfPlayerYear(st.players, st.current, st.scalars, this.rules?.usuryScale?.(this) ?? 1, !!st.options.pignoramenti, victoryRule(st.options), kin, !!st.options.contado);
     const usuryA = this.versaUsura(end.usury);
     // Dinastia: il trono non chiude la partita; chi ne ha le condizioni, a trono vacante, è candidato all'elezione di fine anno
     const din = st.dinastia;
@@ -2303,6 +2368,16 @@ export class Game {
         this.record({ t: 'borghi', tributo });
       }
       crescitaBorghi(p, st.scalars.borghi, st.q);
+    }
+    // il cerchio si allarga col titolo; all'investitura a conte il contado si divide nei tre borghi (src/domain/contado.ts)
+    if (st.options.contado) {
+      p.cerchio = cerchio(p);
+      if (p.contado && p.cerchio >= 1) {
+        animoAllInvestitura(p, p.contado, st.q);
+        delete p.contado;
+        p.contadoDiviso = st.q;
+        this.record({ t: 'borghi', diviso: true });
+      }
     }
     // con più signori chi supera la soglia attende la fine dell'anno: se sono più d'uno, vince il più ricco
     const wait = end.won && st.options.tieBreakWealth && st.players.length > 1;

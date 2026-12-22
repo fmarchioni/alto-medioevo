@@ -784,6 +784,9 @@ b, strong { color: var(--gold); }
 .borghi-piede { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
 .borghi-piede .hint { flex: 1; margin: 0; font-size: 10px; line-height: 1.5; }
 .borghi-piede button { flex: none; font-size: 12px; }
+.contado-stili { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.contado-stili button { min-width: 110px; }
+.contado-stile { font-size: 12px; line-height: 1.5; margin: 4px 0 10px; }
 .borgo-dai { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .borgo-dai input { flex: 0 0 6em; width: 6em; padding: 4px; margin-right: 0; font-size: 12px; }
 .borgo-dai button { padding: 4px 5px; font-size: 11px; }

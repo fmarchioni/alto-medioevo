@@ -96,12 +96,15 @@ export function wealthIndex(p: Player): number {
 /**
  * Righe 2020-2070: il titolo diventa quello dell'ultima soglia superata.
  * Sotto 10000 resta invariato (quindi può anche scendere, ma non a messere).
+ * Con `soloSale` (la vista moderna, opzione `contado`) il titolo non scende mai: è una conquista che resta, come le opere.
  */
-export function updateTitle(p: Player, ka: number): void {
+export function updateTitle(p: Player, ka: number, soloSale = false): void {
+  const prima = p.title;
   RANK_THRESHOLDS.forEach((th, i) => {
     // le ere: senza l'opera dell'era il rango non sale oltre quello che l'era consente
     if (ka > th) p.title = Math.min(i + 2, rangoMassimo(p)) - 1 + p.gender;
   });
+  if (soloSale && p.title < prima) p.title = prima;
 }
 
 /**
@@ -141,7 +144,7 @@ export interface YearEndResult {
 
 /** Righe 1960-2090 in ordine; con `pignoramenti` il debito oltre il credito si salda con i beni, dopo l'usura. */
 export function endOfPlayerYear(
-  players: Player[], a: number, sc: Scalars, usuryScale = 1, pignoramenti = false, victory: Victory = LISTING_VICTORY, esente?: (a: number, b: number) => boolean,
+  players: Player[], a: number, sc: Scalars, usuryScale = 1, pignoramenti = false, victory: Victory = LISTING_VICTORY, esente?: (a: number, b: number) => boolean, soloSale = false,
 ): YearEndResult {
   const p = players[a];
   p.baseMercati = marketBase(p);
@@ -156,7 +159,7 @@ export function endOfPlayerYear(
   if (seized?.mercati) p.baseMercati = marketBase(p);
   if (seized?.opifici) p.baseOpifici = INT((base * (p.opificio - 1)) / (p.opificio - 1 + seized.opifici));
   const ka = wealthIndex(p);
-  updateTitle(p, ka);
+  updateTitle(p, ka, soloSale);
   const extra = seized ? { seized } : {};
   if (reachesThrone(p, ka, victory)) return { won: true, usury, tribute: [], ...extra };
   return { won: false, usury, tribute: calculateVassalTribute(players, a, esente), ...extra };
