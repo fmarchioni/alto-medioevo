@@ -51,6 +51,8 @@ import { buildInterlude, renderInterlude, snapshot, type Interlude, type YearSna
 import { impreseAside, renderImpresa } from './imprese';
 import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
 import { c64ify, loadTheme, loadVista, saveTheme, saveVista, type Theme, type Vista } from './theme';
+import { mostraVeduta } from './veduta';
+import { conVeduta, datiVeduta } from './veduta/dati';
 import { abilitaCitta, cacciaPreda, udienzaCitta, INCENDIO_SECONDI, cityExtra, cityModel, sceneOf, showCity, vedutaReame } from './citta';
 import { renderTutorial, renderWelcome, TUTORIAL_PAGES, welcomeText } from './tutorial';
 import { ANSELMO, honorific } from './advisor';
@@ -637,8 +639,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const rv = ui.realmReview, fine = g.state.phase.kind === 'fine' ? g.state.phase.winner : -1;
         const i = rv ? g.state.players.findIndex(x => x.feudo === rv.player.feudo) : g.state.players[fine] ? fine : g.state.current;
         const chi = rv ? rv.player : g.state.players[i], citta = cityModel(chi, cityExtra(g.state, i, rv ? 'autunno' : undefined));
-        // la veduta del reame (a fine anno, e con la karta): l'inquadratura si allarga fino ai borghi
-        showCity(slot, rv || g.state.phase.kind === 'reame' ? vedutaReame(citta, chi, rv ? rv.year - 900 : g.state.q) : citta, sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined, rv ? null : ui.udienza));
+        // la veduta del reame (a fine anno, e con la karta): l'inquadratura si allarga fino ai borghi; da duca in su la carta
+        // del reame con la geografia vera, le città del cerchio e le frecce dell'anno (src/ui/veduta)
+        const reame = !!rv || g.state.phase.kind === 'reame', q = rv ? rv.year - 900 : g.state.q;
+        if (reame && conVeduta(g.state, chi)) mostraVeduta(slot, datiVeduta(g.state, i, chi, citta, q));
+        else showCity(slot, reame ? vedutaReame(citta, chi, q) : citta, sceneOf(g.state, i, !!rv, rv ? rv.year - 900 : undefined, rv ? null : ui.udienza));
       }
       // il messo è arrivato e il signore gli è davanti: si legge il trattato
       const attesa = inColonna && !ui.udienza?.pronta ? ui.udienza : undefined;
