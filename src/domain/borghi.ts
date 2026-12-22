@@ -209,16 +209,26 @@ export interface RichiestaBorgo {
   gente?: number;
 }
 
-const NOMI = [
-  'Pieve di Sotto', 'Villanova', 'Montalto', 'Casalvecchio', 'Borgo San Michele', 'Castelnuovo', 'Fontanella', 'Rivalta', 'Campagnola',
-  'Sant\'Angelo', 'Pratovecchio', 'Valdiporto', 'Colle Alto', 'Ponte di Pietra', 'Casale', 'San Vito', 'Torricella', 'Vigna Vecchia',
-  'Molino del Rio', 'Selvapiana', 'Borgo dei Frati', 'Acquaviva', 'San Lorenzo', 'Poggio Rosso', 'Castagneto', 'Canneto', 'Roccabruna',
+/**
+ * I nomi dei borghi: dal 2026-12-22 quelli veri, attorno a ogni città, nell'ordine dei borghi (piccolo, medio, grande: BORGHI.abitanti).
+ * Termini Imerese, troppo lungo, è Corleone. Le partite salvate prima tengono i nomi di fantasia, che hanno ancora il loro stemma
+ * (src/ui/stemmi-borghi.ts).
+ */
+const NOMI: readonly (readonly [string, string, string])[] = [
+  ['Collegno', 'Testona', 'Rivoli'],
+  ['Vimercate', 'Castelseprio', 'Monza'],
+  ['Soave', 'Legnago', 'Peschiera'],
+  ['Cervia', 'Forlì', 'Faenza'],
+  ['Marino', 'Albano', 'Tuscolo'],
+  ['Montesarchio', "Sant'Agata de' Goti", 'Avellino'],
+  ['Acerra', 'Nola', 'Pozzuoli'],
+  ['Modugno', 'Giovinazzo', 'Bitonto'],
+  ['Carini', 'Cefalù', 'Corleone'],
 ];
-
 export const mix = (...xs: number[]) => xs.reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261);
 
 /** Il nome del borgo i della città `feudo`. */
-export const nomeBorgo = (feudo: number, i: number) => NOMI[(feudo * 3 + i) % NOMI.length];
+export const nomeBorgo = (feudo: number, i: number) => NOMI[((feudo % 9) + 9) % 9][i % 3];
 
 /** I tre borghi di un signore (il nome dipende dal feudo). */
 export function creaBorghi(p: Player, salt: number): Borgo[] {

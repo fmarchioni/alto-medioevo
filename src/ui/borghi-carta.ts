@@ -12,17 +12,20 @@ const W = 340, H = 80;
 /** Sotto questa riga della carta c'è la cornice graduata. */
 const FONDO = 766;
 
-/** Dove sta ogni borgo sulla carta (sulla terraferma), nell'ordine dei borghi del feudo. */
+/**
+ * Dove sta ogni borgo sulla carta (sulla terraferma), nell'ordine dei borghi del feudo. Dal 2026-12-22, coi nomi veri, i posti sono
+ * dati da ovest a est come stanno i borghi veri (la carta antica non è fedele: conta solo chi sta a sinistra e chi a destra).
+ */
 const POS: readonly (readonly [number, number])[][] = [
-  [[290, 248], [345, 218], [118, 218]], // Taurinum: Pieve di Sotto, Villanova, Montalto
-  [[215, 225], [420, 230], [455, 190]], // Mediolanum: Casalvecchio, Borgo San Michele, Castelnuovo
-  [[335, 165], [372, 208], [492, 206]], // Verona: Fontanella, Rivalta, Campagnola
-  [[415, 222], [465, 264], [600, 266]], // Ravenna: Sant'Angelo, Pratovecchio, Valdiporto
-  [[685, 380], [515, 404], [665, 424]], // Roma: Colle Alto, Ponte di Pietra, Casale
-  [[705, 440], [870, 474], [735, 473]], // Beneventum: San Vito, Torricella, Vigna Vecchia
-  [[790, 450], [835, 490], [652, 452]], // Neapolis: Molino del Rio, Selvapiana, Borgo dei Frati
-  [[768, 424], [818, 460], [892, 464]], // Barium: Acquaviva, San Lorenzo, Poggio Rosso
-  [[672, 754], [720, 750], [768, 735]], // Panormus: Castagneto, Canneto, Roccabruna
+  [[290, 248], [345, 218], [118, 218]], // Collegno, Testona, Rivoli
+  [[455, 190], [215, 225], [420, 230]], // Vimercate, Castelseprio, Monza
+  [[372, 208], [492, 206], [335, 165]], // Soave, Legnago, Peschiera
+  [[600, 266], [465, 264], [415, 222]], // Cervia, Forlì, Faenza
+  [[515, 404], [665, 424], [685, 380]], // Marino, Albano, Tuscolo
+  [[735, 473], [705, 440], [870, 474]], // Montesarchio, Sant'Agata de' Goti, Avellino
+  [[790, 450], [835, 490], [652, 452]], // Acerra, Nola, Pozzuoli
+  [[892, 464], [768, 424], [818, 460]], // Modugno, Giovinazzo, Bitonto
+  [[672, 754], [768, 735], [720, 750]], // Carini, Cefalù, Corleone
 ];
 
 export interface BorgoSullaCarta { nome: string; stato: 'fame' | 'chiede' | 'quieto'; /** covo di briganti */ covo?: boolean }
