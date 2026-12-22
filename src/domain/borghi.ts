@@ -21,6 +21,7 @@ import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
 import { INT, natiMediPerMisura } from './economy';
 import { winChance } from './fazioni';
 import { Mulberry32 } from './rng';
+import { perdeVicina } from './vicine';
 import type { ActionResult, AnnataKind, CadutiSoccorso, Player, Scalars } from './types';
 
 export const BORGHI = {
@@ -643,6 +644,11 @@ export function perdeSoccorso(p: Player, q: number, s: CadutiSoccorso): { borgo:
     const b = p.borghi?.[d.borgo];
     const k = j === s.da.length - 1 ? resto : Math.min(resto, Math.round((caduti * d.n) / Math.max(1, tot)));
     resto -= k;
+    // gli uomini di una città vicina (src/domain/vicine.ts): li piange la città
+    if (d.citta !== undefined) {
+      perdeVicina(p, d.citta, d.n, k);
+      return [];
+    }
     if (!b || k <= 0) return [];
     const ora = abitantiDi(b, d.borgo, q), inizio = BORGHI.abitanti[d.borgo % BORGHI.abitanti.length];
     b.anime = Math.max(Math.round(inizio * BORGHI.anime.min), ora - k);

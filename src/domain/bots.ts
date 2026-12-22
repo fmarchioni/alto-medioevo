@@ -30,6 +30,7 @@ import type { Game } from './turn';
 import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, FELLONI_ID, felloneDi, sospetti, speseLegali, vociSu } from './felloni';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
+import { chiusaVicina, compraMaxCitta, datiVicina, donoMax, scudiPerPunto, VICINE } from './vicine';
 import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
@@ -131,6 +132,13 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
     if ((g.covo(i)?.chance ?? 0) < COVO_PRUDENZA) return;
     const e = g.assaltaCovo(i);
     if (e.ok) log.push(`assalta i briganti di ${b.nome}: ${e.esito}`);
+  });
+  // il difficile tiene amiche le città che possono mandargli uomini, se i doni pesano poco sul tesoro
+  if (level === 'difficile') (sc.vicine ?? []).forEach((m, j) => {
+    const v = p.vicine?.[j], d = datiVicina(p, j);
+    if (!v || d.vocazione === 'mercantile' || d.km > VICINE.aiuto.km || v.animo >= VICINE.soglie.fredda + 5) return;
+    const scudi = Math.min(donoMax(p, j, m), Math.ceil((VICINE.soglie.fredda + 5 - v.animo) * scudiPerPunto(p, j)));
+    if (scudi > 0 && scudi * 20 < p.scudi && g.donaCitta(j, scudi).ok) log.push(`dona ${n(scudi)} scudi a ${d.nome}`);
   });
   // da messere del contado si occupa il consigliere, alla chiusura della Delibera
   if (p.contado) return Math.min(feed, p.grano);
@@ -298,11 +306,27 @@ function trade(c: Ctx, level: BotLevel): void {
       q -= k;
       log.push(`compra ${n(k)} misure di grano a ${b.nome} a ${r.prezzo} scudi ogni mille`);
     });
+    // poi le città vicine che vendono a meno del mercato (src/domain/vicine.ts)
+    if (level !== 'facile') (sc.vicine ?? []).forEach((m, j) => {
+      if (m.prezzoVende >= sc.prezzo) return;
+      const k = Math.min(Math.floor(q), compraMaxCitta(p, j, m, g.state.q), affordable());
+      if (k <= 0 || !g.compraCitta(j, k).ok) return;
+      q -= k;
+      log.push(`compra ${n(k)} misure di grano a ${datiVicina(p, j).nome} a ${m.prezzoVende} scudi ogni mille`);
+    });
     q = Math.max(0, Math.min(Math.floor(q), maxBuyable(p, sc), useCredit ? Infinity : affordable()));
     if (q > 0 && g.buy(q).ok) log.push(`compra ${n(q)} misure di grano a ${sc.prezzo} scudi ogni mille`);
   };
   const sell = (q: number) => {
     q = Math.max(0, Math.min(Math.floor(q), p.grano));
+    // prima alle città vicine che pagano più del mercato (il facile non ci pensa)
+    if (level !== 'facile') (sc.vicine ?? []).forEach((m, j) => {
+      if (m.prezzoCompra <= (sc.prezzoVendita ?? sc.prezzo) || chiusaVicina(p, j, g.state.q)) return;
+      const k = Math.min(q, m.compra);
+      if (k <= 0 || !g.vendiCitta(j, k).ok) return;
+      q -= k;
+      log.push(`vende ${n(k)} misure di grano a ${datiVicina(p, j).nome} a ${m.prezzoCompra} scudi ogni mille`);
+    });
     if (q > 0 && p.scudi >= SELL_DEBT_LIMIT && g.sell(q).ok) log.push(`vende ${n(q)} misure di grano`);
   };
 

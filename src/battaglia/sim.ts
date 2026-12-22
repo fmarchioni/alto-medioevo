@@ -99,6 +99,8 @@ export interface Setup {
   /** l'aiuto che i borghi amici manderebbero a chi difende, se il messaggero passa (SOCCORSO): soldati e servi armati */
   soccorso?: {
     soldati: number; servi: number;
+    /** a chi si chiede aiuto, se non solo ai borghi: per esempio "ai borghi e a Capua" (le città vicine, src/domain/vicine.ts) */
+    amici?: string;
     /** chi difende è il computer e chiede aiuto da sé (aiutoDelComputer): quando il nemico entra, o ha perso SOCCORSO.disperati dei suoi */
     computer?: true;
   };

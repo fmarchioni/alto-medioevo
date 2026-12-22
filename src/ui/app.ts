@@ -68,7 +68,8 @@ import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, tit
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
-import { anteprimaCompra, borghiQuestion, borgoReaction, STILE_CONTADO, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
+import { datiVicina } from '../domain/vicine';
+import { anteprimaCompra, borghiQuestion, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
 import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloneOzioso, missioneDaLeggere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
@@ -1235,6 +1236,18 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         ui.trade.compra = { i, qty: Math.max(0, Math.min(max, contanti, manca > 0 ? Math.ceil(manca) : Infinity)) };
         return render();
       }
+      case 'cittaVendi': case 'cittaCompra': case 'cittaDona': {
+        const j = Number(btn.dataset.i), nome = g!.player.vicine?.[j] ? datiVicina(g!.player, j).nome : '';
+        if (a === 'cittaDona') {
+          const scudi = num(`citta-dona-${j}`), r = g!.donaCitta(j, scudi);
+          ui.trade.advisor = r.ok ? `I notabili di ${nome} accettano ${fmt(scudi)} scudi, e parlano bene di voi.` : refusal(r.reason, g!.player);
+        } else {
+          const vendi = a === 'cittaVendi', qty = num(`${vendi ? 'citta-vendi' : 'citta-compra'}-${j}`);
+          const r = vendi ? g!.vendiCitta(j, qty) : g!.compraCitta(j, qty);
+          ui.trade.advisor = !r.ok ? refusal(r.reason, g!.player) : vendi ? `I carri partono per ${nome} con ${fmt(qty)} misure: ${fmt(r.scudi ?? 0)} scudi.` : `I carri di ${nome} portano ${fmt(qty)} misure nei vostri granai, per ${fmt(r.scudi ?? 0)} scudi.`;
+        }
+        return render();
+      }
       case 'stileContado': {
         const r = g!.stileContado(btn.dataset.stile as StileContado);
         ui.trade.advisor = r.ok ? `Come volete: d'ora in poi tratterò il contado da ${STILE_CONTADO[btn.dataset.stile as StileContado].nome.toLowerCase()}.` : refusal(r.reason, g!.player);
@@ -1823,7 +1836,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
         // il rapporto del proprio fellone, insieme agli altri dispacci
         const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciFellone(g, !ext.seen);
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
-        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? (g.player.contado ? 'Il contado' : 'I borghi vicini') : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
+        body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? (g.player.contado ? 'Il contado' : titoloCerchio(g)) : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
       }
       break;
     }

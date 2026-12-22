@@ -11,6 +11,7 @@ import type { VignettaGioco } from '../battaglia/fazioni';
 import type { GiocoBriganti } from '../battaglia/briganti';
 import type { PugnaCombattuta } from '../domain/events';
 import { BORGHI, soccorsoBorghi, type AssaltoCombattuto } from '../domain/borghi';
+import { datiVicina, soccorsoVicine } from '../domain/vicine';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
 import { CAMPI_MAX, CAMPO_BRUCIATO, uominiInCampo } from '../domain/fazioni';
 import { condizioniGuerra, type CondizioniGuerra } from '../domain/resa';
@@ -49,15 +50,19 @@ function caduti(a: Assalto, soldati: number): { soldati: number; servi: number }
  * L'aiuto dei borghi amici, per chi difende la città (il pulsante "Chiedi aiuto ai borghi"): chi manderebbero (soccorsoBorghi),
  * per il campo; nessuno, niente pulsante. Dipende solo dalla partita: nel duello è lo stesso sui due PC.
  */
-function soccorsoDi(g: Game, p: Player): { setup: { soldati: number; servi: number }; da: CadutiSoccorso['da'] } | undefined {
+function soccorsoDi(g: Game, p: Player): { setup: { soldati: number; servi: number }; da: CadutiSoccorso['da']; reclute: number } | undefined {
   const s = soccorsoBorghi(p, g.state.q);
-  return s.soldati + s.servi > 0 ? { setup: { soldati: s.soldati, servi: s.servi }, da: s.da } : undefined;
+  // e gli uomini delle città vicine amiche, entro un giorno di marcia (src/domain/vicine.ts): soldati, non reclute dei borghi
+  const v = soccorsoVicine(p), dalle = v.reduce((a, x) => a + x.n, 0);
+  const soldati = s.soldati + dalle, nomi = v.map(x => `a ${datiVicina(p, x.citta).nome}`);
+  const amici = nomi.length ? [...(s.soldati + s.servi > 0 ? ['ai borghi'] : []), ...nomi].join(', ').replace(/, ([^,]*)$/, ' e $1') : undefined;
+  return soldati + s.servi > 0 ? { setup: { soldati, servi: s.servi, ...(amici ? { amici } : {}) }, da: [...s.da, ...v.map(x => ({ borgo: -1, n: x.n, citta: x.citta }))], reclute: s.soldati } : undefined;
 }
 
 /** Il soccorso dei borghi, se è arrivato, per l'esito: consuma le reclute dell'anno, e i caduti li perdono i borghi (perdeSoccorso). */
-function cadutiSoccorso(a: Assalto, da: CadutiSoccorso['da'] | undefined): { soccorso?: CadutiSoccorso } {
+function cadutiSoccorso(a: Assalto, aiuto: { da: CadutiSoccorso['da']; reclute: number } | undefined): { soccorso?: CadutiSoccorso } {
   const k = a.soccorsoPerso(), s = a.setup.soccorso;
-  return da && s && a.aiuto?.stato === 'arrivato' ? { soccorso: { reclute: s.soldati, caduti: k.soldati + k.servi, da } } : {};
+  return aiuto && s && a.aiuto?.stato === 'arrivato' ? { soccorso: { reclute: aiuto.reclute, caduti: k.soldati + k.servi, da: aiuto.da } } : {};
 }
 
 /**
@@ -130,7 +135,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
     mercati: r.mercati, opifici: r.opifici,
     restauro: r.restauro, campi: a.campiBruciati,
     ...(a.fine === 'resa' ? { resa: true, caduti: a.conti().caduti } : {}),
-    ...cadutiSoccorso(a, aiuto?.da),
+    ...cadutiSoccorso(a, aiuto),
   } };
 }
 
@@ -266,7 +271,7 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
     ...r, campi: a.campiBruciati,
     ...(a.fine === 'resa' ? { resa: a.condizioni ?? { in: 'scudi' as const, qty: 0, valore: 0 } } : {}),
     ...(s.fuoco && a.setup.incendio ? { distruzione: true } : {}),
-    ...cadutiSoccorso(a, aiuto?.da),
+    ...cadutiSoccorso(a, aiuto),
   };
 }
 

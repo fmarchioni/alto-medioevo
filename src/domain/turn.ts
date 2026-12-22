@@ -16,6 +16,7 @@ import {
   INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitantiDi } from './borghi';
+import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, fineAnnoVicine, mercatiVicine, vendiAllaCitta } from './vicine';
 import { animoAllInvestitura, cerchio, consigliereContado, stileIniziale, STILI_CONTADO, type StileContado } from './contado';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
@@ -992,6 +993,7 @@ export class Game {
     if (ph.outcome) this.fattoSuiCampi(ph.outcome);
     // il fatto può avere cambiato il prezzo del grano in città: i borghi lo seguono
     if (this.state.scalars.borghi) allineaPrezzi(this.state.scalars.borghi, this.state.scalars);
+    if (this.state.scalars.vicine) allineaVicine(this.player, this.state.scalars.vicine, this.state.scalars);
     this.state.phase = { kind: 'commercio' };
   }
 
@@ -1109,6 +1111,7 @@ export class Game {
     if (p.fiducia !== undefined && sc.prezzoBase !== undefined) {
       this.prezziDeiMercanti(sc.prezzoBase, fiduciaPrezzi(p));
       if (sc.borghi) allineaPrezzi(sc.borghi, sc);
+      if (sc.vicine) allineaVicine(p, sc.vicine, sc);
     }
     this.usuraDelPersonaggio();
     this.annoDelPersonaggio();
@@ -1466,6 +1469,7 @@ export class Game {
     delete p.cantieri;
     if (!st.options.borghi || p.caduto !== undefined) {
       delete sc.borghi;
+      delete sc.vicine;
       return;
     }
     if (!p.borghi) {
@@ -1485,6 +1489,9 @@ export class Game {
     const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
     allineaPrezzi(rr, sc);
     sc.borghi = rr;
+    // le città vicine del cerchio, da duca in su (src/domain/vicine.ts)
+    if (p.vicine?.length) sc.vicine = mercatiVicine(p, st.q, delFeudo, sc);
+    else delete sc.vicine;
     // i borghi derubati dai ladri di un altro signore: adesso si viene a sapere
     for (const b of p.borghi) if (b.derubato) {
       const { qty, da, preso } = b.derubato, x = { nome: b.nome, qty, ...(da === undefined ? {} : { da }) };
@@ -1554,6 +1561,50 @@ export class Game {
     if (sc.comprato !== undefined) sc.comprato += qty;
     this.log(`compra ${qty} grano a ${b.nome}`);
     this.record({ t: 'borgo', nome: b.nome, scelta: 'compra', qty, scudi: e.scudi ?? 0, gente: 0 });
+    this.sync();
+    return e;
+  }
+
+  /** Vende grano alla città vicina j (src/domain/vicine.ts). */
+  vendiCitta(j: number, qty: number): ActionResult & { scudi?: number } {
+    this.expect('commercio');
+    const p = this.player, m = this.state.scalars.vicine?.[j];
+    if (!m) return { ok: false, reason: 'non c\'è una città così' };
+    const e = vendiAllaCitta(p, j, m, qty, this.state.q, x => granoMaggiorato(this.state.scalars, x));
+    if (!e.ok) return e;
+    const nome = datiVicina(p, j).nome;
+    this.log(`vende ${qty} grano a ${nome}`);
+    this.record({ t: 'vicine', scambio: { nome, vendute: qty } });
+    this.sync();
+    return e;
+  }
+
+  /** Compra grano dalla città vicina j. */
+  compraCitta(j: number, qty: number): ActionResult & { scudi?: number } {
+    this.expect('commercio');
+    const p = this.player, sc = this.state.scalars, m = sc.vicine?.[j];
+    if (!m) return { ok: false, reason: 'non c\'è una città così' };
+    const e = compraDallaCitta(p, j, m, qty, this.state.q);
+    if (!e.ok) return e;
+    // come il grano comprato al mercato: si rivende senza la rendita maggiorata
+    if (sc.comprato !== undefined) sc.comprato += qty;
+    const nome = datiVicina(p, j).nome;
+    this.log(`compra ${qty} grano a ${nome}`);
+    this.record({ t: 'vicine', scambio: { nome, comprate: qty } });
+    this.sync();
+    return e;
+  }
+
+  /** Doni ai notabili della città vicina j: l'animo sale. */
+  donaCitta(j: number, scudi: number): ActionResult & { punti?: number } {
+    this.expect('commercio');
+    const p = this.player, m = this.state.scalars.vicine?.[j];
+    if (!m) return { ok: false, reason: 'non c\'è una città così' };
+    const e = donaAllaCitta(p, j, m, scudi, this.state.q);
+    if (!e.ok) return e;
+    const nome = datiVicina(p, j).nome;
+    this.log(`dona ${scudi} scudi a ${nome}`);
+    this.record({ t: 'vicine', scambio: { nome, donati: scudi } });
     this.sync();
     return e;
   }
@@ -2369,6 +2420,7 @@ export class Game {
       }
       crescitaBorghi(p, st.scalars.borghi, st.q);
     }
+    if (p.vicine) fineAnnoVicine(p, st.scalars.vicine);
     // il cerchio si allarga col titolo; all'investitura a conte il contado si divide nei tre borghi (src/domain/contado.ts)
     if (st.options.contado) {
       p.cerchio = cerchio(p);
@@ -2377,6 +2429,12 @@ export class Game {
         delete p.contado;
         p.contadoDiviso = st.q;
         this.record({ t: 'borghi', diviso: true });
+      }
+      // da duca la città più vicina, da granduca tutte e tre (src/domain/vicine.ts)
+      const nuove = st.options.borghi ? apriVicine(p, p.cerchio, (st.rngState[0] ?? 0) ^ st.q) : [];
+      if (nuove.length) {
+        p.vicineDal = st.q;
+        this.record({ t: 'vicine', nuove });
       }
     }
     // con più signori chi supera la soglia attende la fine dell'anno: se sono più d'uno, vince il più ricco

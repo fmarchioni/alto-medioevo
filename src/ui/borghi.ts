@@ -7,6 +7,7 @@ import { ANNATA_LABEL } from '../domain/annate';
 import { animoBorgo, disoccupati, serviMancanti, uominiChiamati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import { CONTADO, STILI_CONTADO, type StileContado } from '../domain/contado';
 import type { Game } from '../domain/turn';
+import { animoVicina, chiusaVicina, compraMaxCitta, datiVicina, donoMax, forzaVicina, scudiPerPunto, soccorsoVicine, trafficiVicina, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
 import { scenaFigure } from './investiture';
@@ -90,7 +91,8 @@ export function borghiCard(g: Game): string {
   const v = venditori(g), vende = v ? `<br>${v === 1 ? 'un borgo amico vende' : `${v} borghi amici vendono`} grano` : '';
   const rubato = (g.state.scalars.borghiInizio?.furti ?? []).reduce((a, x) => a + x.qty, 0);
   const nuovo = g.player.contadoDiviso === g.state.q - 1 ? '<br><b>da conte, ora ve ne occupate voi</b>' : '';
-  return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">I borghi vicini</span><span class="card-sub">${sub}${vende}${nuovo}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
+  const citta = cittaCard(g);
+  return `<button class="action-card larga${carestia ? ' urgent' : ''}" data-act="tradeMode" data-mode="borghi">${borghiArt}<span class="card-title">${titoloCerchio(g)}</span><span class="card-sub">${sub}${vende}${nuovo}${citta}${rubato ? `<br><span class="warn">i briganti hanno rubato ${n(rubato)} misure</span>` : ''}</span></button>`;
 }
 
 const ANIMO: Record<ReturnType<typeof animoBorgo>, string> = {
@@ -199,6 +201,77 @@ function chiamaDaiBorghi(g: Game): string {
 /** Che cosa dice il capomastro quando gli uomini partono. */
 export const uominiReaction = (nome: string, k: number, scudi: number) => `${k === 1 ? 'Un uomo parte' : `${n(k)} uomini partono`} per ${nome}: torneranno fra un anno, e il borgo ha già pagato ${n(scudi)} scudi.`;
 
+// ---------------------------------------------------------------- le città vicine, da duca (src/domain/vicine.ts)
+
+/** Il nome della carta e del pannello: i borghi, il ducato o il granducato, secondo le città del cerchio. */
+export function titoloCerchio(g: Game): string {
+  const k = g.player.vicine?.length ?? 0;
+  return k >= 3 ? 'Il granducato' : k ? 'Il ducato' : 'I borghi vicini';
+}
+
+const VOCAZIONE: Record<VocazioneCitta, string> = { guerriera: 'guerriera', mercantile: 'mercantile', mista: 'mista' };
+const ANIMO_CITTA: Record<AnimoCitta, string> = { ostile: '<span class="covo">ostile</span>', fredda: 'fredda', amica: 'amica', alleata: '<b>alleata</b>' };
+
+/** Sulla carta del ducato: le città che quest'anno comprano o vendono grano. */
+function cittaCard(g: Game): string {
+  const p = g.player, mm = g.state.scalars.vicine ?? [];
+  if (!mm.length) return '';
+  const nomi = (f: (j: number) => boolean) => mm.flatMap((_, j) => (f(j) ? [datiVicina(p, j).nome] : [])).join(', ').replace(/, ([^,]*)$/, ' e $1');
+  const aperta = (j: number) => !chiusaVicina(p, j, g.state.q);
+  const comprano = nomi(j => aperta(j) && mm[j].compra > 0 && mm[j].annata === 'carestia');
+  const vendono = nomi(j => aperta(j) && mm[j].vende > 0);
+  return [comprano ? `<br>${comprano} ha fame e compra grano` : '', vendono ? `<br>${vendono} vende grano` : ''].join('');
+}
+
+/** Che cosa farebbe la città se vi assediano. */
+function aiutoCitta(g: Game, j: number): string {
+  const p = g.player, v = p.vicine![j], d = datiVicina(p, j), animo = animoVicina(v);
+  if (animo !== 'amica' && animo !== 'alleata') return 'non vi aiuta in guerra';
+  const uomini = soccorsoVicine(p).find(x => x.citta === j);
+  if (uomini) return `se vi assediano manda <b>${n(uomini.n)}</b> soldati`;
+  const perche = d.vocazione === 'mercantile' ? '' : ' (è troppo lontana per gli uomini)';
+  return `se vi assediano manda <b>${n(Math.round(v.gente * VICINE.aiuto.scudi[animo]))}</b> scudi${perche}`;
+}
+
+/** Le notizie delle città: l'investitura e gli scudi mandati dopo una battaglia. */
+function notizieCitta(g: Game): string {
+  const p = g.player, q = g.state.q, vv = p.vicine ?? [];
+  const nuove = p.vicineDal === q - 1 ? vv.slice(vv.length >= 3 ? 1 : 0).map((_, k) => datiVicina(p, (vv.length >= 3 ? 1 : 0) + k).nome) : [];
+  const elenco = nuove.join(', ').replace(/, ([^,]*)$/, ' e $1');
+  const titolo = vv.length >= 3 ? 'Siete granduca!' : 'Siete duca!';
+  const righe = [
+    nuove.length ? `<b>${titolo}</b> ${elenco} ${nuove.length === 1 ? 'vi manda' : 'vi mandano'} un'ambasceria: da quest'anno ${nuove.length === 1 ? 'è' : 'sono'} nel vostro cerchio. Le città non sono vostre: commerciano con voi, e se vi sono amiche vi aiutano quando vi assediano.` : '',
+    ...vv.flatMap((v, j) => (v.aiutoScudi === q && v.scudiMandati ? [`${datiVicina(p, j).nome} ha saputo dell'assedio e vi ha mandato <b>${n(v.scudiMandati)}</b> scudi.`] : [])),
+  ].filter(Boolean);
+  return righe.length ? `<div class="dispatches">${righe.map(r => `<p>${r}</p>`).join('')}</div>` : '';
+}
+
+/** Le città vicine nel pannello: come stanno, il grano che comprano e vendono, i doni. */
+function cittaVicine(g: Game): string {
+  const p = g.player, q = g.state.q, mm = g.state.scalars.vicine ?? [];
+  if (!mm.length) return '';
+  const righe = mm.map((m, j) => {
+    const v = p.vicine![j], d = datiVicina(p, j), no = chiusaVicina(p, j, q);
+    const testa = `<td><b>${d.nome}</b><br><small>${VOCAZIONE[d.vocazione]}, a ${d.km} km</small><br><small>${n(v.gente)} anime${variazione(v.variazione)} · ${n(forzaVicina(p, j))} soldati</small></td>
+      <td>${m.annata === 'carestia' ? '<b class="fame">ha fame</b>' : ANNATA_LABEL[m.annata]}<br><small>${ANIMO_CITTA[animoVicina(v)]} (${Math.round(v.animo)})</small><br><small>${aiutoCitta(g, j)}</small></td>`;
+    if (no) return `<tr>${testa}<td colspan="3">${no}</td></tr>`;
+    const vendi = Math.min(m.compra, Math.floor(p.grano)), compra = compraMaxCitta(p, j, m, q), dono = donoMax(p, j, m);
+    const cella = (nome: string, max: number, act: string, testo: string, sotto: string) => `<td><div class="borgo-dai"><input type="number" name="${nome}-${j}" min="0" max="${max}" step="1" value="${max}" inputmode="numeric" aria-label="${testo} ${d.nome}" ${max ? '' : 'disabled'}>
+        <button data-act="${act}" data-i="${j}" ${max ? '' : 'disabled'}>${testo}</button></div><small>${sotto}</small></td>`;
+    return `<tr${m.annata === 'carestia' ? ' class="fame"' : ''}>${testa}
+      ${cella('citta-vendi', vendi, 'cittaVendi', `Vendete a ${m.prezzoCompra}`, m.compra ? `compra ancora ${n(m.compra)} misure` : 'non compra più grano')}
+      ${cella('citta-compra', compra, 'cittaCompra', `Comprate a ${m.prezzoVende}`, m.vende ? `vende ancora ${n(m.vende)} misure` : 'non ha grano da vendere')}
+      ${cella('citta-dona', dono, 'cittaDona', 'Donate', dono ? `${n(Math.ceil(scudiPerPunto(p, j)))} scudi per un punto` : m.puntiDono ? 'per quest\'anno basta così' : 'tesoro vuoto')}</tr>`;
+  }).join('');
+  const t = (j: number) => n(trafficiVicina(p, j));
+  return `<h4>Le città del cerchio</h4>
+    <table class="ext-table borghi citta-vicine"><thead><tr><th>Città</th><th>Come sta</th><th>Vendere grano (nel granaio ${n(p.grano)})</th><th>Comprare grano</th><th>Doni ai notabili</th></tr></thead><tbody>${righe}</tbody></table>
+    <p class="hint">Ogni città scambia ogni anno grano quanto i suoi traffici (${mm.map((_, j) => `${datiVicina(p, j).nome} ${t(j)} misure`).join(', ')}): ne compra di più quando ha fame, ne vende quando il raccolto è buono.
+      La mercantile paga il vostro grano il ${Math.round(VICINE.premio.mercantile * 100)}% in più, la mista il ${Math.round(VICINE.premio.mista * 100)}%, ma il viaggio costa il ${Math.round(VICINE.viaggio * 20 * 100)}% ogni 20 km. Vino e manufatti non li compra: vanno alla fiera.
+      Commerciare con una città la fa amica, e di più se le vendete grano quando ha fame; anche i doni aiutano, ma non più di ${VICINE.animo.donoMax} punti l'anno. Col tempo l'animo torna verso il mezzo.
+      Se vi assediano e mandate il messaggero, le città amiche entro ${VICINE.aiuto.km} km mandano soldati (la guerriera, la mista la metà); le altre, a battaglia finita, mandano scudi. Con una città ostile non si commercia.</p>`;
+}
+
 /** Il pannello dei borghi. */
 export function renderBorghi(g: Game, say: string): string {
   if (g.player.contado) return renderContado(g, say);
@@ -230,7 +303,8 @@ export function renderBorghi(g: Game, say: string): string {
   }).join('');
   const carta = cartaBorghi(p.feudo, bb.flatMap((b, i) => (rr[i] ? [{ nome: b.nome, stato: borgoMalato(p, i, g.state.q) ? 'fame' as const : statoBorgo(rr[i]), covo: b.covo !== undefined }] : [])));
   const diviso = p.contadoDiviso === g.state.q - 1 ? `<div class="dispatches"><p><b>Siete conte!</b> Il contado non è più affare del consigliere: ${bb.map(b => b.nome).join(', ').replace(/, ([^,]*)$/, ' e $1')} vi mandano i loro messi, e ognuno va trattato per sé. Da quest'anno vi chiedono uomini, vi mandano reclute, vi soccorrono quando vi assediano e vi pagano il vassallaggio.</p></div>` : '';
-  return `${carta}${diviso}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
+  return `${carta}${diviso}${notizieCitta(g)}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
+    ${cittaVicine(g)}${g.state.scalars.vicine?.length ? '<h4>I borghi</h4>' : ''}
     <p class="hint borghi-prezzi">Prezzi ogni mille misure. In città il grano si compra a ${sc.prezzo} e si vende a ${sc.prezzoVendita ?? sc.prezzo}: nei borghi costa al più il ${Math.round(BORGHI.scarto * 100)}% in più o in meno.</p>
     <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     <div class="borghi-piede"><p class="hint">Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando

@@ -650,7 +650,7 @@ const AIUTO_DIF: Record<StatoAiuto, (s: Soccorso) => string> = {
   corre: () => "Il messaggero esce al galoppo verso i borghi: se il nemico non lo prende, arriva l'aiuto!",
   preso: () => 'Hanno preso il messaggero: ai borghi non arriverà nessuna notizia.',
   passato: () => `Il messaggero è passato! I borghi arrivano fra ${SOCCORSO.ritardo} secondi.`,
-  arrivato: s => `Arrivano i borghi: ${n(s.soldati)} soldati e ${n(s.servi)} servi vanno addosso al nemico!`,
+  arrivato: s => `Arrivano ${s.amici ? 'gli aiuti' : 'i borghi'}: ${n(s.soldati)} soldati${s.servi ? ` e ${n(s.servi)} servi` : ''} vanno addosso al nemico!`,
 };
 const AIUTO_ATT: Record<StatoAiuto, (s: Soccorso) => string> = {
   corre: () => 'Un cavaliere esce dalla città al galoppo: va a chiamare aiuto. Fermatelo!',
@@ -700,7 +700,7 @@ function comandiDifesa(): string {
     + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`)
     + (a.unita.some(u => u.parte === 'dif' && u.squadrone) ? `<button data-c="cavalleria" class="${a.cavalleria.dif?.fase !== 'pronta' ? 'scelto' : ''}" ${a.squadrone('dif').length && a.cavalleria.dif?.fase === 'pronta' && !a.fine ? '' : 'disabled'}>C Carica cavalleria: ${a.squadrone('dif').length * a.per}<small>${cavallo('dif', false)}</small></button>` : '')
     // l'aiuto dei borghi amici: un messaggero a cavallo, una volta sola
-    + (a.setup.soccorso ? `<button data-c="aiuto" class="${a.aiuto ? 'scelto' : ''}" ${a.aiutoPossibile ? '' : 'disabled'}>A Chiedi aiuto ai borghi<small>${statoAiuto()}</small></button>` : '')
+    + (a.setup.soccorso ? `<button data-c="aiuto" class="${a.aiuto ? 'scelto' : ''}" ${a.aiutoPossibile ? '' : 'disabled'}>A Chiedi aiuto ${a.setup.soccorso.amici ?? 'ai borghi'}<small>${statoAiuto()}</small></button>` : '')
     + `<button data-c="resa" ${a.resaPossibile ? '' : 'disabled'}>Resa<small>${a.resa ? 'il nemico ci pensa' : a.resaPossibile ? FAZ?.condizioni ? breveResa(FAZ.condizioni(a)) : 'si ferma tutto' :a.t ? 'rifiutata da poco' : 'a battaglia cominciata'}</small></button>`
     // gli arcieri: su chi tirano, nella seconda riga
     + `<div class="b-mire"><span class="b-gruppo">Arcieri:</span>` + mireDif().map((o, i) => `<button data-c="mira-dif-${o.m}" class="${a.miraDif === o.m ? 'scelto' : ''}">${i + 1} ${o.nome}</button>`).join('') + '</div>';

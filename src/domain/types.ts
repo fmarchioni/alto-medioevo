@@ -125,6 +125,10 @@ export interface Player {
   contadoAnno?: import('./contado').AnnoContado;
   /** l'anno in cui il contado si è diviso nei tre borghi (l'investitura a conte) */
   contadoDiviso?: number;
+  /** le città vicine del cerchio, da duca in su (vista moderna, src/domain/vicine.ts): l'indice è quello di VICINE_DATI[feudo] */
+  vicine?: import('./vicine').CittaVicina[];
+  /** l'anno (q) in cui il cerchio ha aperto le ultime città vicine */
+  vicineDal?: number;
   /** il cerchio più largo raggiunto (src/domain/contado.ts): quello che si vede, anche se il titolo si perde */
   cerchio?: number;
   /** l'ultima peste in città o nei borghi (src/domain/borghi.ts) */
@@ -210,6 +214,8 @@ export interface Scalars {
   sprecato?: number;
   /** le richieste dei borghi vicini quest'anno (solo con `borghi`) */
   borghi?: RichiestaBorgo[];
+  /** il mercato delle città vicine quest'anno (src/domain/vicine.ts) */
+  vicine?: import('./vicine').MercatoVicina[];
   /** quota della rendita dei mercati che resta con la peste (assente: niente peste) */
   mercatiPeste?: number;
   /** grano reso e mandato in aiuto dai borghi all'inizio dell'anno (solo con `borghi`) */
@@ -464,7 +470,8 @@ export interface EsitoScontro {
 export interface CadutiSoccorso {
   reclute: number;
   caduti: number;
-  da: { borgo: number; n: number }[];
+  /** `citta`: uomini mandati da una città vicina (l'indice in Player.vicine), non da un borgo */
+  da: { borgo: number; n: number; citta?: number }[];
 }
 
 export interface RenditePreview {
@@ -571,6 +578,7 @@ export type ChronicleFact =
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo | 'compra'; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
   | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number; /** fine anno: l'investitura a conte, il contado si divide nei tre borghi */ diviso?: true }
+  | { t: 'vicine'; /** fine anno: le città che il cerchio apre (l'investitura a duca o granduca) */ nuove?: string[]; /** scudi mandati dalle città dopo una battaglia */ aiuti?: { nome: string; scudi: number }[]; /** grano scambiato o doni */ scambio?: { nome: string; vendute?: number; comprate?: number; donati?: number } }
   /** la semina dell'anno, decisa quando si nutre il popolo */
   | { t: 'semina'; tipo: import('./semina').TipoSemina; seme: number }
   /** il raccolto della semina dell'anno prima */

@@ -16,6 +16,7 @@ import { MAX_PALAZZO } from './investments';
 import type { Rng } from './rng';
 import type { CadutiSoccorso, EventOutcome, Player } from './types';
 import { perdeSoccorso } from './borghi';
+import { aiutoInScudi } from './vicine';
 
 export type FactionId = 'franchi' | 'ungari' | 'longobardi' | 'bizantini' | 'saraceni';
 export const FACTIONS: FactionId[] = ['franchi', 'ungari', 'longobardi', 'bizantini', 'saraceni'];
@@ -548,6 +549,8 @@ function combattutaSul(p: Player, f: FactionId, q: number, out: FactionOutcome, 
   out.servi -= servi;
   // chi è venuto dai borghi e non torna: lo piangono i borghi, non la città
   if (c.soccorso) perdeSoccorso(p, q, c.soccorso);
+  // le città vicine amiche che non mandano uomini mandano scudi (src/domain/vicine.ts)
+  aiutoInScudi(p, q);
   if (c.restauro > 0) k.scudi(-c.restauro);
   if (c.campi > 0) k.grano(Math.min(CAMPI_MAX, c.campi * CAMPO_BRUCIATO));
   if (resa) {
