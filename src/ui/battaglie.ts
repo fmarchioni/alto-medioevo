@@ -11,7 +11,7 @@ import type { VignettaGioco } from '../battaglia/fazioni';
 import type { GiocoBriganti } from '../battaglia/briganti';
 import type { PugnaCombattuta } from '../domain/events';
 import { BORGHI, soccorsoBorghi, type AssaltoCombattuto } from '../domain/borghi';
-import { datiVicina, forzaVicina, levaGuerra, soccorsoVicine, uominiVicina, type CampoCitta } from '../domain/vicine';
+import { datiVicina, forzaVicina, legaDi, levaGuerra, soccorsoVicine, uominiAssalto, type CampoCitta } from '../domain/vicine';
 import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type FactionOption } from '../domain/fazioni';
 import { CAMPI_MAX, CAMPO_BRUCIATO, uominiInCampo } from '../domain/fazioni';
 import { condizioniGuerra, type CondizioniGuerra } from '../domain/resa';
@@ -304,7 +304,7 @@ export async function battagliaDifesaCitta(g: Game, j: number): Promise<CampoCit
   musicaGuerra('difesa', g.state.q);
   const a = await apriBattaglia({
     setup: {
-      soldati: Math.max(1, uominiVicina(p, j)), catapulte: 0, difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo,
+      soldati: Math.max(1, uominiAssalto(p, j)), catapulte: 0, difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo,
       seme: (g.state.q * 7919 + p.feudo * 104729 + j * 31 + 5) >>> 0,
       scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano), acri: Math.max(0, p.acri),
       citta: { signore: p, extra },
@@ -314,7 +314,7 @@ export async function battagliaDifesaCitta(g: Game, j: number): Promise<CampoCit
     },
     ruolo: 'difesa',
     tinte: { aoe: graficaAoe(), feudo: p.feudo },
-    titolo: `${nome} assale ${p.name}`,
+    titolo: legaDi(p, j) !== undefined ? `${nome} e ${datiVicina(p, legaDi(p, j)!).nome} assalgono ${p.name}` : `${nome} assale ${p.name}`,
   });
   const morti = caduti(a, soldati);
   return { win: vinceDifesa(a.fine), servi: morti.servi, soldati: morti.soldati, nemici: Math.max(0, a.conti().caduti), ...cadutiSoccorso(a, aiuto) };
@@ -332,7 +332,7 @@ export async function battagliaControCitta(g: Game, j: number): Promise<CampoCit
     setup: {
       soldati: n, catapulte: 0, difensori, servi: Math.max(0, Math.round(v.gente)), mura: 1, feudo: p.feudo,
       seme: (g.state.q * 7919 + p.feudo * 104729 + j * 31 + 11) >>> 0,
-      scudi: Math.round(v.gente * 0.5), grano: Math.round(v.gente * 2), acri: 0,
+      scudi: Math.round(v.gente * 0.75), grano: Math.round(v.gente * 3), acri: 0,
       rango: { att: rangoDi(g, i), dif: 1 },
     },
     ruolo: 'attacco',

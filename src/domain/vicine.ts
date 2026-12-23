@@ -1,6 +1,6 @@
 /**
- * Le città vicine (vista moderna, opzione `contado`; docs/espansione-citta.md, sezioni 3 e 4): da duca la più vicina delle
- * tre città che gravitano attorno al feudo, da granduca tutte e tre. Non sono signori che giocano per vincere: sono pochi
+ * Le città vicine (vista moderna, opzione `contado`; docs/espansione-citta.md, sezioni 3 e 4): da conte la più vicina delle
+ * tre città che gravitano attorno al feudo, da duca tutte e tre. Non sono signori che giocano per vincere: sono pochi
  * numeri che cambiano ogni anno con regole semplici.
  *
  * - **Gente e forza:** la gente cresce coi buoni raccolti e cala con la carestia; i soldati sono una quota della gente,
@@ -53,10 +53,19 @@ export const VICINE_DATI: readonly (readonly DatiVicina[])[] = [
 ];
 
 export const VICINE = {
+  /**
+   * La scala delle città: sulla carta una città è un po' più piccola di un capoluogo (come un borgo è più piccolo di una
+   * città: capoluogo 2000, città 1500, borgo 1000). La città segue il capoluogo medio del regno (la media dei servi dei
+   * signori in gioco, capoluogoMedio in src/domain/turn.ts): ne ha da `min` (le città più piccole del 900, `gente` 2000 in
+   * VICINE_DATI) a `max` volte (le più grandi, 6000), e ogni anno si avvicina di `segui` della distanza. Così il capoluogo che
+   * cresce come gli altri resta più grande delle sue città; quello che resta indietro (guerre con gli altri capoluoghi,
+   * fazioni, carestie) se le vede sovrastare, da sole o in lega (POTERE.lega).
+   */
+  scala: { min: 0.65, max: 0.85, segui: 0.3 },
   /** soldati, in quote della gente */
   forza: { guerriera: 0.08, mista: 0.05, mercantile: 0.03 } as Record<VocazioneCitta, number>,
   /** grano che la città scambia in un anno normale, in misure per abitante */
-  traffici: { guerriera: 0.5, mista: 1, mercantile: 1.5 } as Record<VocazioneCitta, number>,
+  traffici: { guerriera: 0.75, mista: 1.5, mercantile: 2.25 } as Record<VocazioneCitta, number>,
   /** quanto paga il vostro grano più della città (prima del viaggio) */
   premio: { guerriera: 0, mista: 0.1, mercantile: 0.2 } as Record<VocazioneCitta, number>,
   /** quota del prezzo che si perde per ogni km di viaggio (0.001: il 2% ogni 20 km), a vendere e a comprare */
@@ -68,14 +77,14 @@ export const VICINE = {
   vende: { carestia: 0, media: 0.7, buona: 1.5 } as Record<AnnataKind, number>,
   /** probabilità che la città abbia l'annata del feudo */
   stessaAnnata: 0.4,
-  /** crescita annua della gente, secondo l'annata; la gente resta fra `min` e `max` volte quella del 900 */
-  crescita: { buona: 0.015, media: 0.01, carestia: -0.02, min: 0.5, max: 3 },
+  /** la gente, oltre la crescita della scala, secondo l'annata; resta fra `min` e `max` volte quella attesa (VICINE.scala) */
+  crescita: { buona: 0.03, media: 0, carestia: -0.06, min: 0.5, max: 2 },
   /**
    * l'animo verso di voi: all'arrivo; ogni anno torna di `ritorno` verso `verso`; sale fino a `scambio` punti commerciando
    * quanto i suoi traffici (`fame` se nella sua carestia le vendete grano); i doni: `dono` punti ogni `donoPerAbitante`
    * scudi per abitante, al più `donoMax` punti l'anno; cala di `perdita` punti se cade più di `perdite` degli uomini mandati
    */
-  animo: { inizio: 40, ritorno: 0.1, verso: 50, scambio: 6, fame: 12, dono: 10, donoPerAbitante: 0.1, donoMax: 20, perdite: 0.25, perdita: 15 },
+  animo: { inizio: 40, ritorno: 0.1, verso: 50, scambio: 6, fame: 12, dono: 10, donoPerAbitante: 0.15, donoMax: 20, perdite: 0.25, perdita: 15 },
   /** sotto `ostile` è ostile, sotto `fredda` fredda, sotto `amica` amica, poi alleata */
   soglie: { ostile: 20, fredda: 45, amica: 75 },
   /**
@@ -90,7 +99,7 @@ export const VICINE = {
    * uomini non arrivano mai in tempo (con le torri migliori: (12 + 12) ore a 4 km all'ora), e la città manda scudi.
    */
   aiuto: {
-    uomini: { amica: 0.2, alleata: 0.4 }, mista: 0.5, scudi: { amica: 0.05, alleata: 0.1 },
+    uomini: { amica: 0.2, alleata: 0.4 }, mista: 0.5, scudi: { amica: 0.075, alleata: 0.15 },
     ore: 12, marcia: 4, cavallo: 15, anticipo: [0, 4, 8, 12], km: 96,
   },
 };
@@ -100,6 +109,10 @@ export interface CittaVicina {
   gente: number;
   animo: number;
   seme: number;
+  /** l'ultima razzia di una fazione (POTERE.razzia): l'anno, chi, la gente persa */
+  razziata?: { q: number; da: string; gente: number };
+  /** 1: la gente è nella scala di VICINE.scala (le città aperte prima la avevano a grandezza del 900) */
+  scala?: 1;
   /** gente guadagnata o persa l'anno scorso */
   variazione?: number;
   /** l'anno (q) in cui ha mandato scudi dopo una battaglia, e quanti */
@@ -121,6 +134,10 @@ export interface CittaVicina {
   tregua?: number;
   /** l'anno (q) in cui le avete mosso guerra: una volta l'anno */
   guerra?: number;
+  /** l'anno (q) in cui, vedendovi deboli, si è ribellata e vi ha chiesto il tributo (POTERE.occasione) */
+  ribelle?: number;
+  /** fino a che anno (q) è in allarme perché avete mosso guerra a un'altra città del cerchio (GUERRA.allarme): cerca la lega */
+  allarme?: number;
 }
 
 /**
@@ -137,6 +154,12 @@ export interface RichiestaCitta {
   q: number; tipo: 'tributo' | 'uomini' | 'grano'; qty: number; contro?: string;
   /** la guerra è con un'altra città del cerchio (GuerraFraCitta): il suo indice */
   controCitta?: number;
+  /** il tributo chiesto in lega con un'altra città del cerchio (POTERE.lega): il suo indice; rifiutato, assalgono insieme */
+  con?: number;
+  /** l'aiuto contro una fazione che razzia la città (POTERE.razzia): senza aiuto perde molta gente */
+  razzia?: true;
+  /** perché ora: `debole` le sue spie vi hanno visto deboli (POTERE.occasione), `allarme` avete mosso guerra a un'altra città */
+  perche?: 'debole' | 'allarme';
 }
 
 /** Il mercato di una città vicina in quest'anno (Scalars.vicine). */
@@ -161,18 +184,36 @@ export interface MercatoVicina {
 const mix = (...xs: number[]) => xs.reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-/** Quante città vede il cerchio: da duca una, da granduca tre (docs/espansione-citta.md). */
+/** Quante città vede il cerchio: da conte una, da duca tre (docs/espansione-citta.md). */
 export const cittaAperte = (cerchio: number) => (cerchio >= 3 ? 3 : cerchio >= 2 ? 1 : 0);
+
+/** Quante volte il capoluogo medio ha di solito la città (VICINE.scala): secondo la sua grandezza nel 900. */
+export function rapportoCitta(d: DatiVicina): number {
+  const s = VICINE.scala;
+  return s.min + (s.max - s.min) * clamp((d.gente - 2000) / 4000, 0, 1);
+}
+
+/** Le anime che la città ha di solito, col capoluogo medio del regno (`capoluogo`: la media dei servi dei signori). */
+export const genteAttesa = (d: DatiVicina, capoluogo: number) => Math.max(1, capoluogo) * rapportoCitta(d);
+
+/** La città aperta prima della scala (VICINE.scala): la sua gente torna in proporzione a quella attesa. */
+function inScala(p: Player, j: number, capoluogo: number): void {
+  const v = p.vicine![j], d = datiVicina(p, j);
+  if (v.scala) return;
+  v.gente = Math.max(1, Math.round(Math.min(2, v.gente / d.gente) * genteAttesa(d, capoluogo)));
+  delete v.variazione;
+  v.scala = 1;
+}
 
 /** I dati della città j del signore. */
 export const datiVicina = (p: Player, j: number): DatiVicina => VICINE_DATI[((p.feudo % 9) + 9) % 9][j];
 
 /** Le città del cerchio: aggiunge quelle che il cerchio apre. Ritorna i nomi delle nuove. */
-export function apriVicine(p: Player, cerchio: number, salt: number): string[] {
+export function apriVicine(p: Player, cerchio: number, salt: number, capoluogo: number): string[] {
   const k = cittaAperte(cerchio), vv = (p.vicine ??= []), nuove: string[] = [];
   while (vv.length < k) {
     const j = vv.length, d = datiVicina(p, j);
-    vv.push({ gente: d.gente, animo: VICINE.animo.inizio, seme: mix(salt, p.feudo, j, 0x51c1) });
+    vv.push({ gente: Math.round(genteAttesa(d, capoluogo)), scala: 1, animo: VICINE.animo.inizio, seme: mix(salt, p.feudo, j, 0x51c1) });
     nuove.push(d.nome);
   }
   return nuove;
@@ -303,16 +344,21 @@ export function donaAllaCitta(p: Player, j: number, m: MercatoVicina, scudi: num
   return { ok: true, punti };
 }
 
-/** A fine anno: la gente cresce o cala con l'annata, l'animo segue i commerci e torna piano verso il mezzo. */
-export function fineAnnoVicine(p: Player, mm: MercatoVicina[] | undefined): void {
+/**
+ * A fine anno: la gente cresce o cala con l'annata e si avvicina a quella attesa col capoluogo medio del regno (`capoluogo`,
+ * VICINE.scala); l'animo segue i commerci e torna piano verso il mezzo.
+ */
+export function fineAnnoVicine(p: Player, mm: MercatoVicina[] | undefined, capoluogo: number): void {
   const a = VICINE.animo, c = VICINE.crescita;
   (p.vicine ?? []).forEach((v, j) => {
     const m = mm?.[j], d = datiVicina(p, j);
+    inScala(p, j, capoluogo);
     if (m) {
       const t = Math.max(1, trafficiVicina(p, j));
       v.animo += a.scambio * Math.min(1, m.scambiato / t) + (a.fame - a.scambio) * Math.min(1, m.fame / t);
       const prima = v.gente;
-      v.gente = Math.round(clamp(v.gente * (1 + c[m.annata]), d.gente * c.min, d.gente * c.max));
+      const attesa = genteAttesa(d, capoluogo), g = v.gente * (1 + c[m.annata]);
+      v.gente = Math.round(clamp(g + (attesa - g) * VICINE.scala.segui, attesa * c.min, attesa * c.max));
       v.variazione = v.gente - prima;
     }
     v.animo = clamp(v.animo + (a.verso - v.animo) * a.ritorno, 0, 100);
@@ -383,7 +429,7 @@ export const scudiDalleVicine = (p: Player, q: number) =>
 export function perdeVicina(p: Player, j: number, mandati: number, caduti: number): void {
   const v = p.vicine?.[j];
   if (!v || caduti <= 0) return;
-  v.gente = Math.max(Math.round(datiVicina(p, j).gente * VICINE.crescita.min), v.gente - caduti);
+  v.gente = Math.max(1, v.gente - caduti);
   if (caduti > mandati * VICINE.animo.perdite) v.animo = clamp(v.animo - VICINE.animo.perdita, 0, 100);
 }
 
@@ -412,15 +458,36 @@ export function perdeVicina(p: Player, j: number, mandati: number, caduti: numbe
 export const POTERE = {
   ambizione: { guerriera: 0.6, mista: 0.35, mercantile: 0.15 } as Record<VocazioneCitta, number>,
   tregua: 2,
-  debole: 1.5,
-  tributo: { perAbitante: 0.08, tetto: 0.1, pagato: 4 },
+  debole: 1,
+  tributo: { perAbitante: 0.12, tetto: 0.1, pagato: 4 },
   sacco: { grano: 0.1, gente: 0.1 },
-  minaccia: 3,
-  sottomessa: { tributo: 0.05, animoMax: 44, ribellione: 0.25 },
-  patto: { animo: 60, scudi: 0.2 },
+  minaccia: 4,
+  sottomessa: { tributo: 0.075, animoMax: 44, ribellione: 0.25 },
+  patto: { animo: 60, scudi: 0.3 },
   armati: 0.18,
-  mura: 2,
-  aiuto: { chance: 0.12, grano: 0.4, uomini: 0.1, caduti: 0.25, si: 15, no: 10 },
+  mura: 1.5,
+  /**
+   * La lega: la città che da sola non è abbastanza forte cerca un'altra città del cerchio che non vi sia amica né legata, e
+   * che non sia la sua rivale (la guerriera e la mercantile, GUERRA.rivalita): insieme chiedono il tributo (la somma dei due)
+   * se insieme sono più di `debole` volte la vostra forza, con la probabilità dell'ambizione di chi la guida per `chance`.
+   */
+  lega: { chance: 0.7 },
+  /**
+   * Le fazioni razziano anche le città del cerchio: ogni anno con probabilità `chance`. La città che vi aiuta vi chiede aiuto
+   * (soldati o grano): mandato, perde `aiutata` della gente; negato, `perde`. Quella che non vi aiuta la perde e basta: per
+   * qualche anno è più debole, ed è l'occasione per chi la vuole sottomettere.
+   */
+  razzia: { chance: 0.1, perde: 0.12, aiutata: 0.03 },
+  aiuto: { chance: 0.12, grano: 0.6, uomini: 0.1, caduti: 0.25, si: 15, no: 10 },
+  /**
+   * L'occasione: le città ricordano la vostra forza (Player.forzaRif, il massimo degli ultimi anni, che cala di `oblio` l'anno).
+   * Quando la forza di oggi ne è meno di `calo` (l'esercito è lontano in guerra, o è tornato decimato da una battaglia, o la
+   * peste e la fame vi hanno tolto i servi) le loro spie se ne accorgono: anche chi vi è amica (ma non alleata, legata o
+   * sottomessa) può chiedervi un tributo, da sola o in lega, se è più di `debole` volte la forza che vi resta, con
+   * l'ambizione per `chance` (`amica` se vi è amica). La sottomessa, se è più di `forzaRibelle` volte la forza che vi resta
+   * (le basta meno: vi odia, e conosce le vostre mura), si ribella con probabilità ambizione × `ribelle` e vi chiede lei il tributo.
+   */
+  occasione: { calo: 0.85, oblio: 0.1, debole: 0.55, chance: 3, amica: 0.7, ribelle: 2, forzaRibelle: 0.3 },
 };
 
 /**
@@ -433,6 +500,9 @@ export function potenzaVicina(p: Player, j: number): number {
 
 /** Un numero fra 0 e 1, sempre lo stesso per la città, l'anno e il motivo. */
 const sorte = (v: CittaVicina, q: number, k: number) => new Mulberry32(mix(v.seme, q, k)).next();
+
+/** Le fazioni che razziano le città del cerchio (POTERE.razzia). */
+const FAZIONI_RAZZIA = ['i Saraceni', 'gli Ungari', 'i Normanni'];
 
 /** Contro chi combatte la città che chiede aiuto: i Saraceni, gli Ungari, i briganti, o un'altra città del cerchio. */
 function nemicoDi(p: Player, j: number, q: number): string {
@@ -454,21 +524,63 @@ export const costoPatto = (p: Player, j: number) => Math.round(p.vicine![j].gent
  * All'inizio dell'anno: quello che chiedono le città (VicinaCitta.richiesta). `forza`: la vostra forza (servi armati e soldati,
  * per le mura); `soldati`: i vostri soldati (Spade e Castelli; 0 senza).
  */
-export function richiesteVicine(p: Player, q: number, forza: number, soldati: number): void {
+export function richiesteVicine(p: Player, q: number, forza: number, soldati: number, capoluogo = p.servi): void {
+  // l'occasione: la forza di oggi contro quella che le città ricordano (POTERE.occasione)
+  const occ = POTERE.occasione, rif = p.forzaRif ?? forza, debole = forza < occ.calo * rif;
+  p.forzaRif = Math.max(forza, Math.round(rif * (1 - occ.oblio)));
   forza = forzaVista(p, forza);
+  (p.vicine ?? []).forEach((_, j) => inScala(p, j, capoluogo));
   (p.vicine ?? []).forEach(v => { if (v.richiesta && v.richiesta.q !== q) delete v.richiesta; });
   if (p.guerraVicine && p.guerraVicine.q !== q) delete p.guerraVicine;
   if (q - (p.vicineDal ?? q) >= POTERE.tregua) guerraFraCitta(p, q, soldati);
+  const F = Math.max(1, forza);
   (p.vicine ?? []).forEach((v, j) => {
     if (v.richiesta?.q === q) return;
     if (q - (p.vicineDal ?? q) < POTERE.tregua) return;
     if (v.tregua !== undefined && q <= v.tregua) return;
-    const d = datiVicina(p, j), animo = animoVicina(v);
-    // il tributo: chi è più forte, non vi è amico e non vi è legato
-    if (v.sottomessa === undefined && v.patto === undefined && (animo === 'ostile' || animo === 'fredda')
-      && potenzaVicina(p, j) > POTERE.debole * Math.max(1, forza) && sorte(v, q, 0x7b17) < POTERE.ambizione[d.vocazione]) {
-      const qty = tributoCitta(p, j);
-      if (qty >= 1) v.richiesta = { q, tipo: 'tributo', qty };
+    const d = datiVicina(p, j), animo = animoVicina(v), amb = POTERE.ambizione[d.vocazione];
+    const libera = v.sottomessa === undefined && v.patto === undefined;
+    const fredda = animo === 'ostile' || animo === 'fredda', allarmata = inAllarme(v, q);
+    // l'occasione vale anche per chi vi è amica, a metà
+    const pOcc = debole && (fredda || animo === 'amica') ? amb * occ.chance * (fredda ? 1 : occ.amica) : 0;
+    const pot = potenzaVicina(p, j);
+    // la sottomessa che vi vede deboli si ribella, e vi chiede lei il tributo
+    if (debole && v.sottomessa !== undefined && v.sottomessa < q && pot > occ.forzaRibelle * F && sorte(v, q, 0x7b19) < amb * occ.ribelle) {
+      delete v.sottomessa;
+      v.casus = { tipo: 'ribellione', fino: q + GUERRA.casus };
+      v.ribelle = q;
+      return chiedeTributo(p, j, q, undefined, 'debole');
+    }
+    // il tributo da sola: chi è più forte e non vi è amica; o chi vi vede deboli
+    if (libera && fredda && pot > POTERE.debole * F && sorte(v, q, 0x7b17) < amb) return chiedeTributo(p, j, q);
+    if (libera && pOcc && pot > occ.debole * F && sorte(v, q, 0x7b18) < pOcc) return chiedeTributo(p, j, q, undefined, 'debole');
+    // la lega: da sola non basta, con un'altra città sì
+    const lega = (soglia: number, occasione: boolean) => (p.vicine ?? []).findIndex((_, k) => k !== j && puoLega(p, j, k, q, occasione) && pot + potenzaVicina(p, k) > soglia * F);
+    if (libera && fredda && sorte(v, q, 0x1e9a) < amb * POTERE.lega.chance) {
+      const k = lega(POTERE.debole, false);
+      if (k >= 0) return chiedeTributo(p, j, q, k);
+    }
+    if (libera && pOcc && sorte(v, q, 0x1e9b) < pOcc * POTERE.lega.chance) {
+      const k = lega(occ.debole, true);
+      if (k >= 0) return chiedeTributo(p, j, q, k, 'debole');
+    }
+    // l'allarme: avete mosso guerra a un'altra città del cerchio, e questa cerca la lega contro di voi (anche se vi è amica)
+    if (libera && allarmata && animo !== 'alleata' && sorte(v, q, 0xa1a7) < GUERRA.allarme.chance) {
+      const k = (p.vicine ?? []).findIndex((w, k2) => k2 !== j && inAllarme(w, q) && puoLega(p, j, k2, q, true) && pot + potenzaVicina(p, k2) > GUERRA.allarme.debole * F);
+      if (k >= 0) return chiedeTributo(p, j, q, k, 'allarme');
+      if (pot > GUERRA.allarme.debole * F) return chiedeTributo(p, j, q, undefined, 'allarme');
+    }
+    // le fazioni razziano anche le città: chi vi aiuta vi chiede aiuto, le altre perdono gente
+    if (sorte(v, q, 0x2a22) < POTERE.razzia.chance) {
+      const da = FAZIONI_RAZZIA[Math.floor(sorte(v, q, 0x2a23) * FAZIONI_RAZZIA.length)];
+      if (livelloAiuto(v)) {
+        const uomini = d.vocazione !== 'mercantile' ? Math.round(soldati * POTERE.aiuto.uomini) : 0;
+        v.richiesta = uomini >= 1 ? { q, tipo: 'uomini', qty: uomini, contro: da, razzia: true } : { q, tipo: 'grano', qty: Math.round(v.gente * POTERE.aiuto.grano), contro: da, razzia: true };
+      } else {
+        const gente = Math.round(v.gente * POTERE.razzia.perde);
+        v.gente = Math.max(1, v.gente - gente);
+        v.razziata = { q, da, gente };
+      }
       return;
     }
     // l'aiuto nella sua guerra: chi vi aiuta può chiedervi aiuto
@@ -479,12 +591,48 @@ export function richiesteVicine(p: Player, q: number, forza: number, soldati: nu
   });
 }
 
+/** In allarme per la guerra mossa a un'altra città del cerchio (GUERRA.allarme). */
+const inAllarme = (v: CittaVicina, q: number) => v.allarme !== undefined && q <= v.allarme;
+
+/** La città j vi chiede un tributo, da sola o in lega con k; `perche`: l'occasione o l'allarme (per il dispaccio). */
+function chiedeTributo(p: Player, j: number, q: number, k?: number, perche?: RichiestaCitta['perche']): void {
+  const qty = k === undefined ? tributoCitta(p, j) : Math.round(Math.min(tributoCitta(p, j) + tributoCitta(p, k), Math.max(0, p.scudi) * POTERE.tributo.tetto * 2));
+  if (qty >= 1) p.vicine![j].richiesta = { q, tipo: 'tributo', qty, ...(k === undefined ? {} : { con: k }), ...(perche ? { perche } : {}) };
+}
+
+/**
+ * La città k si lega alla j contro di voi (POTERE.lega): non vi è amica né legata, non è la rivale di j, non chiede già.
+ * `occasione`: vi vede deboli, o è in allarme: basta che non vi sia alleata.
+ */
+function puoLega(p: Player, j: number, k: number, q: number, occasione = false): boolean {
+  const w = p.vicine![k], a = animoVicina(w), vj = datiVicina(p, j).vocazione, vk = datiVicina(p, k).vocazione;
+  if (w.sottomessa !== undefined || w.patto !== undefined || a === 'alleata' || (!occasione && a === 'amica')) return false;
+  if (w.tregua !== undefined && q <= w.tregua) return false;
+  if (w.richiesta?.q === q) return false;
+  return !((vj === 'guerriera' && vk === 'mercantile') || (vj === 'mercantile' && vk === 'guerriera'));
+}
+
+/** La città legata alla j nel tributo di quest'anno (POTERE.lega), se c'è. */
+export function legaDi(p: Player, j: number): number | undefined {
+  const k = p.vicine?.[j]?.richiesta?.con;
+  return k !== undefined && p.vicine?.[k] ? k : undefined;
+}
+
+/** Gli uomini che assalgono, con la città legata. */
+export const uominiAssalto = (p: Player, j: number) => uominiVicina(p, j) + (legaDi(p, j) !== undefined ? uominiVicina(p, legaDi(p, j)!) : 0);
+/** La forza che assale in campo, con la città legata. */
+export const campoAssalto = (p: Player, j: number) => campoVicina(p, j) + (legaDi(p, j) !== undefined ? campoVicina(p, legaDi(p, j)!) : 0);
+/** La forza di chi chiede il tributo, con la città legata. */
+export const potenzaRichiesta = (p: Player, j: number) => potenzaVicina(p, j) + (legaDi(p, j) !== undefined ? potenzaVicina(p, legaDi(p, j)!) : 0);
+
 /** La vostra forza come la vedono le città: la vera per la fama d'armi (src/domain/fama.ts), da metà a una volta e mezza. */
 export const forzaVista = (p: Player, forza: number) => Math.round(forza * pesoFama(p));
 
 /** Che cosa è successo rispondendo (o non rispondendo) a una città. */
 export interface EsitoRisposta {
   citta: number;
+  /** il tributo era chiesto in lega con questa città (POTERE.lega) */
+  con?: number;
   tipo: RichiestaCitta['tipo'];
   si: boolean;
   qty: number;
@@ -494,6 +642,8 @@ export interface EsitoRisposta {
   caduti?: number;
   /** la città sottomessa che si ribella al rifiuto */
   ribelle?: boolean;
+  /** l'aiuto negato contro una razzia (POTERE.razzia): la gente che la città ha perso */
+  razziata?: number;
   /** rifiutato il tributo, vi siete difesi in battaglia: vinto o no, e i vostri caduti (al vinto il sacco non c'è) */
   difesa?: { win: boolean; servi: number; soldati: number; nemici: number };
   /** nella guerra fra le città: la rivale che vi chiude i mercati e vi dà una ragione di guerra */
@@ -521,8 +671,15 @@ export function rispondiAllaCitta(p: Player, j: number, si: boolean, q: number, 
       esito.caduti = Math.round(r.qty * POTERE.aiuto.caduti);
       x.perdeSoldati?.(esito.caduti);
     }
+    if (r.razzia) {
+      const gente = Math.round(v.gente * POTERE.razzia.aiutata);
+      v.gente = Math.max(1, v.gente - gente);
+      v.razziata = { q, da: r.contro ?? '', gente };
+    }
     cambiaFama(p, r.tipo === 'tributo' ? 'tributoPagato' : 'aiutoDato', q, datiVicina(p, j).nome);
     v.animo = clamp(v.animo + (r.tipo === 'tributo' ? POTERE.tributo.pagato : POTERE.aiuto.si), 0, tettoAnimo(v));
+    const lk = legaDi(p, j);
+    if (lk !== undefined) p.vicine![lk].animo = clamp(p.vicine![lk].animo + POTERE.tributo.pagato, 0, tettoAnimo(p.vicine![lk]));
     // nella guerra fra le città: chi aiutate l'una, l'altra vi chiude i mercati, e non vi chiede più niente quest'anno
     if (r.controCitta !== undefined && p.vicine?.[r.controCitta]) {
       const k = r.controCitta, w = p.vicine[k], g = p.guerraVicine;
@@ -537,13 +694,21 @@ export function rispondiAllaCitta(p: Player, j: number, si: boolean, q: number, 
       esito.rivale = k;
     }
   } else if (r.tipo === 'tributo') {
+    if (r.con !== undefined) esito.con = r.con;
     if (difesa) esito.difesa = difendi(p, j, q, x, difesa);
     if (esito.difesa) cambiaFama(p, esito.difesa.win ? 'vinta' : 'persa', q, datiVicina(p, j).nome);
     if (!esito.difesa?.win) esito.sacco = saccheggia(p, j, q, x.abitanti ?? (i => p.borghi?.[i]?.anime ?? 0));
+    if (esito.sacco && r.con !== undefined && p.vicine?.[r.con]) p.vicine[r.con].casus = { tipo: 'offesa', fino: q + GUERRA.casus };
     if (!esito.difesa && esito.sacco && esito.sacco.borgo >= 0) cambiaFama(p, 'saccoLasciato', q, datiVicina(p, j).nome);
   } else {
     v.animo = clamp(v.animo - POTERE.aiuto.no, 0, 100);
     cambiaFama(p, 'aiutoNegato', q, datiVicina(p, j).nome);
+    if (r.razzia) {
+      const gente = Math.round(v.gente * POTERE.razzia.perde);
+      v.gente = Math.max(1, v.gente - gente);
+      v.razziata = { q, da: r.contro ?? '', gente };
+      esito.razziata = gente;
+    }
     // la sottomessa lasciata sola nella sua guerra si ribella
     if (v.sottomessa !== undefined) {
       delete v.sottomessa;
@@ -594,7 +759,7 @@ export function perchéNonSottomessa(p: Player, j: number, forza: number): strin
   if (v.sottomessa !== undefined) return 'vi è già sottomessa';
   if (v.patto !== undefined) return 'avete un patto con lei';
   const vista = forzaVista(p, forza);
-  if (vista < POTERE.minaccia * potenzaVicina(p, j)) return `ci vuole il triplo della sua forza (${potenzaVicina(p, j)}; la vostra, come la vede con la vostra fama d'armi, è ${vista})`;
+  if (vista < POTERE.minaccia * potenzaVicina(p, j)) return `ci vogliono ${POTERE.minaccia} volte la sua forza (${potenzaVicina(p, j)}; la vostra, come la vede con la vostra fama d'armi, è ${vista})`;
   return '';
 }
 
@@ -708,20 +873,25 @@ export function fineAnnoPotere(p: Player, q: number, forza: number, x: AttoriPot
  *   paga un tributo di guerra di `tributo` scudi per suo abitante (al più quel che avete);
  * - `sottomessa`: quanto rende la città sottomessa, secondo la vocazione: la mercantile perde i suoi mercanti (`traffici`) e
  *   paga poco (`tributo`), la guerriera paga di più;
- * - `rivalita`: da granduca la guerriera muove guerra alla mercantile con probabilità `chance` per la sua ambizione; tutte e due
+ * - `rivalita`: con le tre città (da duca) la guerriera muove guerra alla mercantile con probabilità `chance` per la sua ambizione; tutte e due
  *   vi chiedono aiuto, e chi aiutate l'una l'altra perde `offesa` punti e vi chiude i mercati per `chiusa` anni; a fine anno
  *   chi perde perde gente (`perde`), e se avete aiutato la guerriera vincitrice vi tocca `bottino` scudi per abitante della vinta.
  */
 export const GUERRA = {
-  forza: 1.5,
+  /**
+   * L'allarme: muovere guerra a una città mette in allarme le altre del cerchio che non vi sono legate (non la rivale di quella
+   * assalita, che se ne rallegra): per `anni` cercano la lega contro di voi e vi chiedono un tributo insieme se insieme sono più
+   * di `debole` volte la vostra forza, con probabilità `chance` l'anno.
+   */
+  allarme: { anni: 3, debole: 0.7, chance: 0.6 },
   casus: 3,
   tregua: 3,
   leva: 0.05,
   levaServi: 0.1,
   caduti: { vinta: [0.05, 0.12], persa: [0.15, 0.3] } as Record<'vinta' | 'persa', readonly [number, number]>,
   nemici: { vinta: [0.15, 0.3], persa: [0.05, 0.12] } as Record<'vinta' | 'persa', readonly [number, number]>,
-  bottino: 0.04,
-  tributo: 0.08,
+  bottino: 0.06,
+  tributo: 0.12,
   ingiusta: { animo: 25, grazie: 0.25, chiusa: 1 },
   sottomessa: {
     guerriera: { traffici: 1, tributo: 1.2 }, mista: { traffici: 1, tributo: 1 }, mercantile: { traffici: 0.4, tributo: 0.5 },
@@ -751,12 +921,12 @@ export interface DifesaCitta { forza: number; soldati: number; campo?: CampoCitt
 const fra = (v: CittaVicina, q: number, k: number, [a, b]: readonly [number, number]) => a + (b - a) * sorte(v, q, k);
 
 /** I caduti di una battaglia coi dadi (o quelli del campo): toglie i servi; i soldati li toglie l'espansione. */
-function caduti(p: Player, j: number, q: number, win: boolean, soldati: number, x: AttoriPotere, campo?: CampoCitta) {
+function caduti(p: Player, j: number, q: number, win: boolean, soldati: number, x: AttoriPotere, campo?: CampoCitta, uomini = uominiVicina(p, j)) {
   const v = p.vicine![j], leva = levaGuerra(p, soldati), esito = win ? 'vinta' : 'persa';
   const quota = fra(v, q, 0xcad, GUERRA.caduti[esito]);
   const servi = campo ? Math.min(Math.max(0, p.servi), Math.max(0, Math.round(campo.servi))) : INT(leva.servi * quota);
   const morti = campo ? Math.min(leva.soldati, Math.max(0, Math.round(campo.soldati))) : INT(leva.soldati * quota);
-  const nemici = campo ? Math.max(0, Math.round(campo.nemici)) : Math.round(uominiVicina(p, j) * fra(v, q, 0x7e3, GUERRA.nemici[esito]));
+  const nemici = campo ? Math.max(0, Math.round(campo.nemici)) : Math.round(uomini * fra(v, q, 0x7e3, GUERRA.nemici[esito]));
   p.servi -= servi;
   if (morti) x.perdeSoldati?.(morti);
   v.gente = Math.max(1, v.gente - nemici);
@@ -765,15 +935,23 @@ function caduti(p: Player, j: number, q: number, win: boolean, soldati: number, 
 
 /** Rifiutato il tributo, vi difendete dall'assalto della città: vinto, niente sacco e qualche anno di tregua. */
 function difendi(p: Player, j: number, q: number, x: AttoriPotere, d: DifesaCitta): NonNullable<EsitoRisposta['difesa']> {
-  const v = p.vicine![j];
-  const win = d.campo ? d.campo.win : sorte(v, q, 0xd1f) < winChance(d.forza, campoVicina(p, j));
-  const c = caduti(p, j, q, win, d.soldati, x, d.campo);
+  const v = p.vicine![j], k = legaDi(p, j);
+  const win = d.campo ? d.campo.win : sorte(v, q, 0xd1f) < winChance(d.forza, campoAssalto(p, j));
+  // i caduti della lega: in proporzione agli uomini di ciascuna
+  const uj = uominiVicina(p, j), tot = Math.max(1, uominiAssalto(p, j)), primaK = k !== undefined ? p.vicine![k].gente : 0;
+  const c = caduti(p, j, q, win, d.soldati, x, d.campo, tot);
+  if (k !== undefined) {
+    const suoi = Math.round((c.nemici * (tot - uj)) / tot);
+    v.gente += suoi;
+    p.vicine![k].gente = Math.max(1, primaK - suoi);
+    if (win) p.vicine![k].tregua = q + GUERRA.tregua;
+  }
   if (win) v.tregua = q + GUERRA.tregua;
   return { win, ...c };
 }
 
 /** Quanto vi riesce la difesa dall'assalto della città (fra 0 e 1). */
-export const chanceDifesa = (p: Player, j: number, forza: number) => winChance(forza, campoVicina(p, j));
+export const chanceDifesa = (p: Player, j: number, forza: number) => winChance(forza, campoAssalto(p, j));
 
 /** Quanto vi riesce la guerra che muovete alla città (fra 0 e 1): `attacco`, la vostra forza in campo, senza mura. */
 export const chanceGuerra = (p: Player, j: number, attacco: number) => 1 - winChance(potenzaVicina(p, j), attacco);
@@ -785,8 +963,7 @@ export function perchéNoGuerra(p: Player, j: number, q: number, attacco: number
   if (v.sottomessa !== undefined) return 'vi è già sottomessa';
   if (v.patto !== undefined) return 'avete un patto con lei';
   if (v.guerra === q) return 'le avete già mosso guerra quest\'anno';
-  const pot = potenzaVicina(p, j);
-  if (attacco < GUERRA.forza * pot) return `ci vuole una volta e mezza la sua forza (${pot}; in campo avete ${Math.round(attacco)})`;
+  if (attacco <= 0) return 'non avete nessuno da portare in campo';
   return '';
 }
 
@@ -815,6 +992,14 @@ export function muoviGuerra(p: Player, j: number, q: number, d: { attacco: numbe
   if (no) return { ok: false, reason: no };
   const v = p.vicine![j], giusta = !!casusDi(v, q), offese: number[] = [];
   v.guerra = q;
+  // l'allarme: le altre città non legate (non la rivale dell'assalita) cercano la lega contro di voi
+  const vj = datiVicina(p, j).vocazione;
+  p.vicine!.forEach((w, k) => {
+    if (k === j || w.patto !== undefined || w.sottomessa !== undefined) return;
+    const vk = datiVicina(p, k).vocazione;
+    if ((vj === 'guerriera' && vk === 'mercantile') || (vj === 'mercantile' && vk === 'guerriera')) return;
+    w.allarme = q + GUERRA.allarme.anni;
+  });
   // la guerra ingiusta: le altre città vi temono, la mercantile vi chiude i mercati, i borghi vi sono meno grati
   if (!giusta) {
     p.vicine!.forEach((w, k) => {
@@ -859,7 +1044,7 @@ function rivali(p: Player): { att: number; dif: number } | null {
 }
 
 /**
- * All'inizio dell'anno, da granduca: la guerriera può muovere guerra alla mercantile (GUERRA.rivalita). Tutte e due vi chiedono
+ * All'inizio dell'anno, con le tre città (da duca): la guerriera può muovere guerra alla mercantile (GUERRA.rivalita). Tutte e due vi chiedono
  * aiuto (soldati, o grano se non ne avete), se non vi sono ostili. La guerriera che vi è sottomessa non fa guerre sue.
  */
 function guerraFraCitta(p: Player, q: number, soldati: number): void {

@@ -1,6 +1,6 @@
 /**
- * La veduta del reame che si allarga col rango (docs/espansione-citta.md, passo 5; prototipo tools/espansione.html): da duca
- * la città del signore, i suoi borghi e la prima città del ducato coi suoi borghi; da granduca le tre città, i feudi degli altri
+ * La veduta del reame che si allarga col rango (docs/espansione-citta.md, passo 5; prototipo tools/espansione.html): da conte
+ * la città del signore, i suoi borghi e la prima città coi suoi borghi; da duca le tre città, i feudi degli altri
  * signori che cadono nella veduta e, al bordo, la direzione degli altri. Oltre la città non ci sono omini: ogni abitato è uno
  * strato fermo (drawStatic, lo stesso disegno del gioco) appoggiato sulla geografia vera (geo.ts): mare, rilievo, fiumi e laghi.
  * Fra gli abitati corrono le strade e le frecce di quello che è passato nell'anno (grano, servi, soldati).
@@ -296,7 +296,7 @@ function nuovaScena(d: DatiVeduta): Scena {
   // la città del signore, coi suoi borghi veri (la veduta non tocca il signore: i borghi si leggono da una copia)
   const servi = Math.max(0, Math.round(d.player.servi));
   aggiungiCitta(FEUDI[feudo].nome, geoDi(FEUDI[feudo]), { ...d.player }, d.model, d.q, servi, 0, 1.25, { mia: true }, BORGHI_VERI[feudo]);
-  // le città del cerchio: la prima da duca, le altre da granduca; i loro borghi sono una parte della città
+  // le città del cerchio: la prima da conte, le altre da duca; i loro borghi sono una parte della città
   d.vicine.forEach((v, k) => {
     const luogo = luogoVicina(v.nome);
     if (!luogo) return;

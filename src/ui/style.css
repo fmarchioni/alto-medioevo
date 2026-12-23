@@ -805,6 +805,17 @@ b, strong { color: var(--gold); }
 .borgo-covo > span { flex: 1; line-height: 1.35; }
 .borgo-covo button { flex: none; padding: 4px 8px; font-size: 11px; border-color: var(--red); }
 .borgo-nome { display: flex; align-items: center; gap: 8px; }
+/* le città del cerchio: righe allineate al centro, input e pulsante sulla stessa riga */
+.ext-table.citta-vicine th:last-child { width: auto; }
+.ext-table.citta-vicine td { vertical-align: middle; }
+.ext-table.citta-vicine .borgo-dai { flex-wrap: wrap; gap: 2px; }
+.ext-table.citta-vicine .borgo-dai input { flex-basis: 5.2em; width: 5.2em; padding: 3px; font-size: 11px; }
+.ext-table.citta-vicine .borgo-dai input { appearance: textfield; -moz-appearance: textfield; }
+.ext-table.citta-vicine .borgo-dai input::-webkit-inner-spin-button, .ext-table.citta-vicine .borgo-dai input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ext-table.citta-vicine td:nth-child(-n+2) small { white-space: nowrap; }
+.ext-table.citta-vicine th { white-space: normal; }
+.ext-table.citta-vicine .borgo-dai button { white-space: nowrap; padding: 3px 4px; }
+.ext-table.citta-vicine tr.citta-potere td { vertical-align: top; }
 .borgo-nome .stemma { width: 38px; height: 46px; flex: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
 .phase > h2:has(+ .borghi-carta) { margin: 0 0 6px; }
 .borghi-carta { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto 6px; border: 3px solid #8a6420; border-radius: 4px; }
@@ -1514,3 +1525,21 @@ details.regole .hint p { margin: 0 0 6px; }
 .trucchi { position: fixed; right: 12px; bottom: 12px; z-index: 39; display: flex; gap: 6px; }
 .trucchi button { padding: 4px 8px; font-size: 12px; opacity: .85; background: #5a1e1e; color: #f3e6c8; border: 1px solid #2a0e0e; }
 .trucchi button:hover { opacity: 1; }
+.dispaccio-stemma { float: left; margin: 0 8px 4px 0; }
+.dispaccio-stemma svg { width: 34px; height: 40px; }
+.ext-table.citta-guerra td, .ext-table.citta-guerra th { vertical-align: middle; }
+.war-table td.war-acts small { display: block; white-space: normal; }
+/* le due tabelle del menu Guerra (feudi e città del cerchio) hanno le stesse colonne: i pulsanti cadono allineati */
+.war-table.war-cols { table-layout: fixed; width: 100%; }
+.war-table.war-cols th:nth-child(1) { width: 27%; }
+.war-table.war-cols th:nth-child(2) { width: 14%; }
+.war-table.war-cols th:nth-child(3) { width: 17%; }
+.war-table.war-cols th:nth-child(4) { width: 22%; }
+.war-table.war-cols th:nth-child(5) { width: 20%; }
+.war-table.war-cols td, .war-table.war-cols th { overflow-wrap: anywhere; }
+.war-table.war-cols td:not(.war-acts), .war-table.war-cols td:not(.war-acts) small { white-space: normal; }
+.war-table.war-cols td.war-acts { min-width: 0; }
+/* la finestra di All'attacco (menu Guerra) */
+.dlg-attacco { max-width: 560px; width: 92vw; border: 3px solid #6b4a2c; border-radius: 6px; background: var(--paper, #f3e6c4); color: inherit; padding: 14px 18px; }
+.dlg-attacco::backdrop { background: rgba(20, 12, 4, .55); }
+.dlg-attacco .ext-form { margin: 8px 0; }

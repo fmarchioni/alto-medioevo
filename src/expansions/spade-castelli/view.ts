@@ -22,6 +22,7 @@ import { piuForte } from '../../ui/stacchi';
 import { pick, speechBox, type Speaker } from '../../ui/speaker';
 import { illustrationUrl } from '../../ui/citta/assets';
 import { iconaVocazione, stemma } from '../../ui/stemmi';
+import { guerraCittaSezione, pattiCittaSezione, regolePattiCitta } from '../../ui/borghi';
 import type { ExpansionView, ExtActionResult, ExtCard, ExtUi, YearScene } from '../types';
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
@@ -502,17 +503,25 @@ const reaction = (r: ActionResult, ok: string, p: Player) => (r.ok ? ok : `${pic
 // ---------------------------------------------------------------- pannelli
 
 function muraPanel(g: Game, st: SpadeState): string {
-  const me = g.state.current, m = st.mura[me], nuove = muraNuoveOf(st, me), tot = m + nuove;
+  const me = g.state.current, m = st.mura[me], nuove = muraNuoveOf(st, me), tot = m + nuove, max = tot >= MURA_MAX;
   const rings = Array.from({ length: MURA_MAX }, (_, i) => `<span class="ring ${i < m ? 'on' : i < tot ? 'building' : ''}" aria-hidden="true"></span>`).join('');
-  return `<div class="ext-stat"><span class="rings">${rings}</span> <b>${m}</b> di ${MURA_MAX} cerchie${nuove ? `, <b>${nuove}</b> in costruzione` : ''}</div>
-    <ul class="ext-ledger">
+  // come le torri di guardia: l'icona, il costo, il pulsante; sotto la spiegazione, da aprire
+  return `<div class="build-cards"><div class="build-card">${art.mura}
+      <div class="build-body">
+        <div class="build-head"><span class="build-title">Mura</span>${max ? '' : `<span class="build-cost">${n(costoMura(g.player))} scudi</span>`}</div>
+        <div class="build-owned"><span class="rings">${rings}</span> <b>${m}</b> di ${MURA_MAX} cerchie${nuove ? `, <b>${nuove}</b> in costruzione` : ''}</div>
+        <div class="build-owned">difesa <b>${n(defenseOf(g.player, st.soldati[me], m))}</b>${m < MURA_MAX ? `, con un'altra cerchia ${n(defenseOf(g.player, st.soldati[me], m + 1))}` : ''}</div>
+        <p class="build-effect">Difesa del feudo: <b>${n(defenseOf(g.player, st.soldati[me], m))}</b>${m < MURA_MAX ? `; con un'altra cerchia ${n(defenseOf(g.player, st.soldati[me], m + 1))}` : ''}. Una cerchia nuova è pronta alla chiusura dell'anno, dopo le battaglie.</p>
+        <button data-act="ext" data-op="wall" ${max ? 'disabled' : 'class="primary"'}>${max ? 'Mura al massimo' : 'Innalzate una cerchia'}</button>
+      </div>
+    </div></div>
+    <details class="sensale-info"><summary>Come funzionano le mura</summary><ul class="ext-ledger">
       <li>Una cerchia nuova si costruisce in un anno: è pronta <b>alla chiusura dell'anno, dopo le battaglie</b>. Non difende dall'assalto di quest'anno.</li>
-      <li>Difesa del feudo in guerra: <b>${n(defenseOf(g.player, st.soldati[me], m))}</b> (soldati, milizia dei servi e mura)${m < MURA_MAX ? `; con un'altra cerchia: ${n(defenseOf(g.player, st.soldati[me], m + 1))}` : ''}.</li>
+      <li>La difesa del feudo in guerra somma soldati, milizia dei servi e mura.</li>
       <li>Ogni cerchia vale ${WALL_MEN} difensori e moltiplica la difesa: +${Math.round(WALL_BONUS * 100)}% per cerchia. Solo i trabucchi del nemico la annullano: ne servono ${CATAPULTS_PER_RING} per cerchia.</li>
       <li>Contro Longobardi e briganti le perdite di pugna e riscatto calano del ${Math.round(Math.min(1, WALL_EVENT_SHIELD * m) * 100)}%${m < MURA_MAX ? ` (${Math.round(Math.min(1, WALL_EVENT_SHIELD * (m + 1)) * 100)}% con un'altra cerchia)` : ''}.</li>
       <li>Le mura <b>non contano</b> per il rango: sono denaro speso per difendersi.</li>
-    </ul>
-    <div class="btns"><button data-act="ext" data-op="wall" ${tot >= MURA_MAX ? 'disabled' : ''}>Innalza una cerchia (${n(costoMura(g.player))} scudi)</button></div>`;
+    </ul></details>`;
 }
 
 const TORRE_WHEN = ['', 'solo al momento della guerra, alla fine dell\'anno, e solo per l\'assalto di quell\'anno: c\'è tempo appena per qualche recluta', 'già nei dispendimenti, quando si costruisce, e si vedono anche gli eserciti che arriveranno l\'anno dopo dai feudi lontani', 'all\'inizio dell\'anno, prima di spendere per il grano'];
@@ -672,7 +681,8 @@ function jointNote(g: Game, st: SpadeState, target: number): string {
 function guerraPanel(g: Game, st: SpadeState): string {
   const me = g.state.current, ps = g.state.players, s = st.soldati[me], cat = catapultsOf(st, me);
   const targets = ps.map((_, i) => i).filter(i => i !== me && ps[i].caduto === undefined).sort((a, b) => travelYears(g, me, a) - travelYears(g, me, b));
-  if (!targets.length) return `<p>Nel regno non c'è nessun altro signore da assalire.</p>`;
+  const citta = guerraCittaSezione(g);
+  if (!targets.length) return `<p>Nel regno non c'è nessun altro signore da assalire.</p>${citta}`;
   const done = st.lastWar[me] === g.state.q;
   const spy = hasSpy(g, me);
   const away = awayOf(st, me);
@@ -688,34 +698,42 @@ function guerraPanel(g: Game, st: SpadeState): string {
       ? `<small>trattato di pace fino al ${900 + pact.fino}: niente guerra</small>`
       : siege
       ? `<small>assediato da ${n(siege.n)} vostri soldati (${siege.wins} di ${siegeNeed(g, i)} vittorie)</small><br>
-        ${done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="distruzione" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>Mandate rinforzi</button>`}
+        ${done ? '' : `<button data-act="apriAttacco" data-target="${i}" data-goal="distruzione" data-titolo="Rinforzi all'assedio di ${esc(FEUDI[ps[i].feudo] ?? '')}" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>Mandate rinforzi</button>`}
         <button data-act="ext" data-op="lift" data-target="${i}">Togliete l'assedio</button>`
-      : done ? '' : `<button data-act="ext" data-op="war" data-target="${i}" data-goal="campo" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>All'attacco</button>`;
+      : done ? '' : `<button data-act="apriAttacco" data-target="${i}" data-goal="campo" data-titolo="All'attacco di ${esc(FEUDI[ps[i].feudo] ?? '')}" ${s + mercsOf(g, st, me) < WAR_MIN ? 'disabled' : ''}>All'attacco</button>`;
     return `<tr class="${allyOf(st, me) === i ? 'riga-alleato' : treatyOf(g, me, i) ? 'riga-pace' : ''}">
       ${situazioneDi(g, st, i)}
       <td data-label="" class="war-acts">${goingText}${actions}</td>
     </tr>`;
   }).join('');
   const merc = mercsOf(g, st, me);
-  const form = done
-    ? '<p class="hint">Quest\'anno avete già mosso guerra.</p>'
-    : `${away ? `<p class="hint">Altri ${n(away)} soldati sono lontani, in marcia o all'assedio: non si possono mandare.</p>` : ''}<div class="ext-form"><label>Soldati da mandare <input type="number" name="war-sent" min="0" max="${s}" value="${s}" inputmode="numeric"></label>
-        <label>Trabucchi <input type="number" name="war-cat" min="0" max="${cat}" value="${cat}" inputmode="numeric"></label>
-        ${merc ? `<label>Mercenari <input type="number" name="war-merc" min="0" max="${merc}" value="${merc}" inputmode="numeric"></label>` : ''}</div>
-      ${merc ? `<p class="hint">I mercenari combattono la prima battaglia e poi se ne vanno; quelli che non partono restano a difendere il fortino.</p>` : ''}`;
-  const formRest = done ? '' : `
+  // la finestra di All'attacco: soldati, trabucchi e mercenari da mandare, tutti quelli che ci sono
+  const finestra = done ? '' : `<dialog id="dlg-attacco" class="dlg-attacco">
+      <h3 class="dlg-titolo">All'attacco</h3>
+      <p class="hint">Mandate i soldati e le macchine: di regola partono tutti quelli che avete nel fortino.${away ? ` Altri ${n(away)} soldati sono lontani, in marcia o all'assedio: non si possono mandare.` : ''}</p>
+      <div class="ext-form with-art">${soldiersArt}${quanti('Soldati da mandare', 'war-sent', s, s)}</div>
+      ${cat ? `<div class="ext-form with-art">${trebuchetArt}${quanti('Trabucchi', 'war-cat', cat, cat)}</div>` : '<p class="hint">Non avete trabucchi: le mura nemiche daranno al difensore un grande vantaggio.</p>'}
+      ${merc ? `<div class="ext-form">${quanti('Mercenari', 'war-merc', merc, merc)}</div><p class="hint">I mercenari combattono la prima battaglia e poi se ne vanno; quelli che non partono restano a difendere il fortino.</p>` : ''}
+      <p class="hint">La campagna costa ${CAMPAIGN_COST} scudo a soldato. Per stare tranquilli mandate una volta e mezza la difesa nemica.</p>
+      <div class="btns"><button data-act="chiudiAttacco" class="ghost">Annulla</button><button data-act="ext" data-op="war" class="primary dlg-invia">Inviate</button></div>
+    </dialog>`;
+  const regoleGuerra = `<details class="sensale-info"><summary>Regole della guerra</summary>
       <ul class="ext-ledger">
         <li><b>Il bottino</b>: chi vince porta via fino a ${LOOT_SCUDI} scudi e ${LOOT_GRANO} misure di grano per soldato rimasto in piedi; poi l'esercito torna a casa.</li>
         <li><b>La distruzione</b> si decide sotto le mura. ${g.state.options.battaglieAnimate ? 'Sul campo di battaglia la decidete voi: date fuoco alla città, e la guerra è per distruggerla' : `Senza le battaglie animate la decide il capitano: se il vostro esercito vale almeno ${String(CAPITANO_FORZA).replace('.', ',')} volte la difesa che trova, mette a ferro e fuoco il feudo; se no prende il bottino e torna`}. Se vincete, l'esercito resta ad assediare e torna all'assalto all'inizio di ogni vostro anno. Ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con almeno ${CATAPULTS_PER_RING} trabucchi, abbatte una cerchia. Il feudo cade dopo ${needRule}, o quando gli restano meno di ${FALL_SERVI} servi: prendete terre, tesoro e metà dei servi, e il suo signore esce dalla partita. Potete togliere l'assedio quando volete; l'assediato può proporvi la pace a ${PEACE_PER_SOLDIER} scudi per soldato assediante, e siete voi a decidere se accettarla.${early ? ` <b>Non prima dell'anno ${900 + DESTROY_FROM_Q}</b>: nei primi ${DESTROY_FROM_Q} anni ogni signore ha tempo per fortificarsi.` : ''}</li>
-      </ul>
-      <p class="hint"><b>Le battaglie si combattono alla chiusura dell'anno</b>, quando tutti i signori hanno giocato: l'esercito parte a fine turno, e contro un confinante combatte alla fine dell'anno prossimo, contro un feudo lontano alla fine di quello dopo. Fino ad allora il nemico può arruolare e alzare mura, e se ha torri di guardia vi vedrà arrivare.</p>
-      <p class="hint">Avete ${n(s)} soldati e ${plural(cat, 'trabucco', 'trabucchi')}${s + merc < WAR_MIN ? ` (servono almeno ${WAR_MIN} soldati: arruolateli nell'esercito)` : ''}. La campagna costa ${CAMPAIGN_COST} scudo a soldato. Al ritorno i soldati restano in marcia e non difendono il feudo: un anno da un confinante, due da un feudo lontano, e la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno di viaggio. In battaglia la forza dei due campi varia del 30% in più o in meno: per stare tranquilli mandate una volta e mezza la difesa nemica.</p>`;
+        <li><b>Le battaglie si combattono alla chiusura dell'anno</b>, quando tutti i signori hanno giocato: l'esercito parte a fine turno, e contro un confinante combatte alla fine dell'anno prossimo, contro un feudo lontano alla fine di quello dopo. Fino ad allora il nemico può arruolare e alzare mura, e se ha torri di guardia vi vedrà arrivare.</li>
+        <li>Avete ${n(s)} soldati e ${plural(cat, 'trabucco', 'trabucchi')}${s + merc < WAR_MIN ? ` (servono almeno ${WAR_MIN} soldati: arruolateli nell'esercito)` : ''}. La campagna costa ${CAMPAIGN_COST} scudo a soldato. Al ritorno i soldati restano in marcia e non difendono il feudo: un anno da un confinante, due da un feudo lontano, e la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno di viaggio. In battaglia la forza dei due campi varia del 30% in più o in meno: per stare tranquilli mandate una volta e mezza la difesa nemica.</li>
+        <li>I mercenari combattono la prima battaglia e poi se ne vanno.</li>
+      </ul></details>`;
   const spyBox = spy
     ? `<p class="spy on">La vostra spia è oltre confine fino all'anno ${900 + spyUntil(st, me)}: conoscete gli eserciti di tutti i signori.</p>`
     : `<div class="spy"><p>Gli eserciti dei vicini sono segreti: vedete solo le mura e la milizia dei servi (e la guarnigione dei feudi che assediate). Una spia li rivela per ${SPY_YEARS} anni.</p>
         <button data-act="ext" data-op="spy">Assoldate una spia (${SPY_COST} scudi)</button></div>`;
   return `${cartaGuerra(g, st)}${spyBox}
-    <table class="ext-table war-table"><thead><tr><th>Feudo</th><th>Distanza</th><th>Difesa</th><th>Ricchezze</th><th></th></tr></thead><tbody>${rows}</tbody></table>${form}${formRest}`;
+    <h3>All'attacco dei feudi</h3>
+    ${done ? '<p class="hint">Quest\'anno avete già mosso guerra.</p>' : s + merc < WAR_MIN ? `<p class="hint">Servono almeno ${WAR_MIN} soldati per muovere guerra: arruolateli nell'esercito.</p>` : ''}
+    <table class="ext-table war-table war-cols"><thead><tr><th>Feudo</th><th>Distanza</th><th>Difesa</th><th>Ricchezze</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    ${citta}${regoleGuerra}${finestra}`;
 }
 
 function assedioPanel(g: Game, st: SpadeState): string {
@@ -749,7 +767,8 @@ function feudWords(g: Game, i: number): string {
 function pacePanel(g: Game, st: SpadeState): string {
   const me = g.state.current, ps = g.state.players, p = g.player;
   const lords = ps.map((_, i) => i).filter(i => i !== me && ps[i].caduto === undefined);
-  if (!lords.length) return '<p>Nel regno non c\'è nessun altro signore con cui trattare.</p>';
+  const citta = pattiCittaSezione(g);
+  if (!lords.length) return citta ? `${citta}<details class="sensale-info"><summary>Come funzionano trattati e alleanze</summary><ul class="ext-ledger">${regolePattiCitta(g)}</ul></details>` : '<p>Nel regno non c\'è nessun altro signore con cui trattare.</p>';
   const rows = lords.map(i => {
     const t = treatyOf(g, me, i), x = treatyOfferBetween(st, me, i), block = treatyBlock(g, i);
     const ally = allyOf(st, me) === i, ax = allianceOfferBetween(st, me, i), aBlock = allianceBlock(g, i);
@@ -772,18 +791,19 @@ function pacePanel(g: Game, st: SpadeState): string {
   const anno = chiesteAnno(g, me).map(x => `${x.k === 'pace' ? 'la pace' : "l'alleanza"} a ${esc(ps[x.to].name)}`);
   const fatte = anno.length ? `<p class="hint">Quest'anno avete già proposto ${anno.join(' e ')}. Si propone una pace e un'alleanza l'anno, e non entrambe allo stesso signore.</p>` : '';
   // la carta coi patti, e sotto la situazione dei signori (come nel menu Guerra): per capire con chi conviene trattare
-  return `${cartaGuerra(g, st)}<details class="ext-info" data-piega="situazione"><summary>La situazione dei signori</summary>${situazioneSignori(g, st)}</details>${fatte}<table class="ext-table war-table pace-table"><thead><tr><th>Feudo</th><th>Conto delle offese</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+  return `${cartaGuerra(g, st)}<details class="ext-info" data-piega="situazione"><summary>La situazione dei signori</summary>${situazioneSignori(g, st)}</details>${fatte}<h3>I signori del regno</h3><table class="ext-table war-table pace-table"><thead><tr><th>Feudo</th><th>Conto delle offese</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="ext-form">
       <label>Anni di pace <input type="number" name="treaty-years" min="${TRATTATO_MIN}" max="${TRATTATO_MAX}" value="3" inputmode="numeric"></label>
       <label>Dono in scudi <input type="number" name="treaty-gift" min="0" max="${Math.max(0, Math.floor(p.scudi))}" step="50" value="0" inputmode="numeric"></label>
-    </div>
-    <ul class="ext-ledger">
+    </div>${protSezione(g, st)}${citta}
+    <details class="sensale-info"><summary>Come funzionano trattati e alleanze</summary><ul class="ext-ledger">
       <li>Un trattato dura da ${TRATTATO_MIN} a ${TRATTATO_MAX} anni, compreso quello in cui si firma: finché dura nessuno dei due può muovere guerra all'altro, e gli eserciti già in marcia fra i due tornano indietro. È il tempo per arruolare, alzare mura e costruire trabucchi senza temere quel vicino.</li>
       <li>Il dono esce subito dalle casse (solo denaro che avete, non a credito) e passa all'altro signore se accetta; se rifiuta, o non risponde entro il vostro prossimo turno, torna a voi.</li>
       <li><b>Conto delle offese</b>: la pace si fa volentieri a conti pari, quando nessuno ha assalito l'altro o il colpo è stato reso. Chi è stato assalito senza rendere il colpo cerca vendetta: accetterà solo un dono che ripari il bottino perduto (almeno ${n(RIPARAZIONE_MIN)} scudi per offesa).</li>
       <li>Chi vi muove guerra respinge la pace che gli avevate proposto. Con un feudo che assediate, o che vi assedia, la pace si tratta al campo dell'assedio.</li>
       ${vedeProtezione(g) ? '' : `<li><b>Alleanza</b>: un solo alleato per volta, finché uno dei due non la rompe (non costa nulla). Fra alleati niente guerra. Se i vostri eserciti arrivano alla fine dello stesso anno contro lo stesso feudo, per lo stesso scopo, combattono insieme: le forze si sommano, perdite e bottino si dividono in proporzione ai soldati. Dal pannello dell'esercito potete chiedere all'alleato i suoi volontari in difesa, a turno. Chi rompe l'alleanza richiama i soldati in viaggio.${ps.some(x => x.vocazione === 'mercante') ? ' Con i signori mercanti non ci si allea: chiedono protezione.' : ''}</li>`}
-    </ul>${protSezione(g, st)}`;
+      ${regolePattiCitta(g)}
+    </ul></details>`;
 }
 
 function brigantiPanel(g: Game, st: SpadeState): string {
@@ -844,9 +864,9 @@ export const view: ExpansionView = {
       { panel: 'mura', title: 'Mura', sub: `${st.mura[me]} di ${MURA_MAX} cerchie`, art: art.mura },
       { panel: 'torri', title: 'Torri di guardia', sub: towerAlerts(g, me, 'guerra').length ? 'nemici in vista!' : `livello ${torriOf(st, me)} di ${TORRI_MAX}`, art: art.torri },
       { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} trabucchi` : ''}`, art: art.esercito },
-      { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 },
+      { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 && !g.player.vicine?.length },
       ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito, fatta: ingaggiOf(st, me).some(x => x.q === g.state.q) }] : []),
-      { panel: 'pace', title: vedeProtezione(g) ? 'Trattati e protezione' : 'Trattati e alleanze', sub: protezioneDi(st, me) ? `protetto da ${esc(g.state.players[protezioneDi(st, me)!.p].name)}` : allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 },
+      { panel: 'pace', title: vedeProtezione(g) ? 'Trattati e protezione' : 'Trattati e alleanze', sub: protezioneDi(st, me) ? `protetto da ${esc(g.state.players[protezioneDi(st, me)!.p].name)}` : allyOf(st, me) !== null ? `alleato di ${esc(g.state.players[allyOf(st, me)!].name)}` : treatiesOf(g, me).length ? `in pace con ${treatiesOf(g, me).length === 1 ? 'un signore' : `${treatiesOf(g, me).length} signori`}` : treatyOffersBy(st, me).length ? 'proposta in attesa' : 'ambascerie e doni', art: art.pace, disabled: g.state.players.length < 2 && !g.player.vicine?.length },
       ...siege,
       ...(hasBand ? [band] : []),
     ] as ExtCard[]).map(c => ({ ...c, menu: 'guerra' as const }));
@@ -1344,8 +1364,9 @@ export const view: ExpansionView = {
         const r = declareWar(g, Number(data.target), num('war-sent'), data.goal as WarGoal, num('war-cat'), num('war-merc'));
         if (!r.ok) return { say: reaction(r, '', p) };
         const c = r.campaign!, place = FEUDI[g.state.players[c.target].feudo], when = c.arrive === g.state.q + 1 ? 'alla fine dell\'anno prossimo' : `alla fine del ${900 + c.arrive}`;
-        if (r.joined) return { say: `I rinforzi partono per il campo sotto ${place}, ${h(p)}: si uniranno all'assedio ${when}.`, suono: 'corno' };
-        return { suono: 'corno', say: pick([`L'esercito è partito, ${h(p)}! Si combatterà sotto ${place} ${when}.`, `Le schiere sono in marcia verso ${place}, ${h(p)}. La battaglia sarà ${when}: preghiamo.`]) };
+        const partiti = `<b>${n(c.n)} soldati</b>${c.cat ? ` e <b>${plural(c.cat, 'trabucco', 'trabucchi')}</b>` : ''}`;
+        if (r.joined) return { say: `I rinforzi partono per il campo sotto ${place}, ${h(p)}: si uniranno all'assedio ${when}.`, suono: 'corno', panel: null, notice: { title: 'I rinforzi sono partiti', body: `${partiti} marciano verso il campo sotto ${place}: si uniranno all'assedio ${when}.` } };
+        return { suono: 'corno', panel: null, notice: { title: "L'esercito è partito", body: `${partiti} marciano su ${place}: si combatterà ${when}.` }, say: pick([`L'esercito è partito, ${h(p)}! Si combatterà sotto ${place} ${when}.`, `Le schiere sono in marcia verso ${place}, ${h(p)}. La battaglia sarà ${when}: preghiamo.`]) };
       }
       case 'mercHire': {
         const r = hireMercs(g);

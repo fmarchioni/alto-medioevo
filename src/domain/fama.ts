@@ -27,7 +27,7 @@ export const FAMA = {
   /** la guerriera: l'animo si sposta ogni anno fino a `animo` punti secondo la fama (la mista la metà); il patto da `patto` */
   guerriera: { animo: 4, patto: 40 },
   /** la mercantile: con fama da `protettore` in su vi paga ogni anno del patto `quota` scudi per abitante; sotto `scudi` non vi manda scudi in guerra */
-  mercantile: { protettore: 70, quota: 0.01, scudi: 30 },
+  mercantile: { protettore: 70, quota: 0.015, scudi: 30 },
 };
 
 export const PAROLE_FAMA = ['vile', 'scarsa', 'media', 'buona', 'grande'] as const;

@@ -10,10 +10,10 @@ import { cityExtra } from '../citta/stato';
 import type { DatiVeduta, RottaVeduta } from './index';
 import { FEUDI } from './luoghi';
 
-/** Da che cerchio la veduta del reame prende il posto della città dal vivo: da duca, quando si apre la prima città. */
+/** Da che cerchio la veduta del reame prende il posto della città dal vivo: da conte, quando si apre la prima città. */
 export const VEDUTA_DA = 2;
 
-/** La veduta vale per questo signore? Solo nella vista moderna (opzione `contado`) e da duca in su. */
+/** La veduta vale per questo signore? Solo nella vista moderna (opzione `contado`) e da conte in su. */
 export const conVeduta = (st: GameState, p: Player) => !!st.options.contado && cerchio(p) >= VEDUTA_DA;
 
 /** I dati della veduta del signore `i` (com'è in `chi`: anche una fotografia di un anno passato) nell'anno `q`. */

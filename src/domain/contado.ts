@@ -1,8 +1,11 @@
 /**
  * Il cerchio e il contado del messere (docs/espansione-citta.md, opzione `contado`).
  *
- * Il cerchio dice quanto è largo il mondo del signore: 0 da messere (la città), 1 da conte (i tre borghi), 2 da duca (la
- * città vicina più prossima, coi suoi borghi), 3 da granduca in su (le tre città e l'orizzonte). Si allarga col titolo e non
+ * Il cerchio dice quanto è largo il mondo del signore: 1 da messere (la città e i tre borghi), 2 da conte (la città vicina più
+ * prossima, coi suoi borghi), 3 da duca in su (le tre città e l'orizzonte). Lo 0 (la città sola, col contado di Frate
+ * Anselmo) resta per le partite salvate prima del 2026-12-23: all'anno dopo il contado si divide nei tre borghi.
+ * Frate Anselmo resta come consigliere: nel pannello dei borghi dice che cosa farebbe con ognuno dei tre stili
+ * (Game.previsioneContado), ma la scelta è del signore. Si allarga col titolo e non
  * si restringe: con l'opzione `contado` il titolo non scende più (updateTitle), e Player.cerchio tiene il più largo raggiunto.
  *
  * Da messere i tre borghi ci sono già, ma sono una voce sola, il contado: del grano col contado si occupa il consigliere,
@@ -38,8 +41,12 @@ export const CONTADO = {
   caso: 0.3,
 };
 
-/** Il cerchio di un rango (rankOf: 1 messere, 2 conte, 3 duca, 4 granduca, 5 principe): 0 messere, 1 conte, 2 duca, 3 granduca e principe. */
-export const cerchioDi = (rango: number) => Math.max(0, Math.min(3, rango - 1));
+/**
+ * Il cerchio di un rango (rankOf: 1 messere, 2 conte, 3 duca, 4 granduca, 5 principe): 1 messere (i tre borghi), 2 conte (la
+ * prima città), 3 duca in su (le tre città). Fino al 2026-12-23 era un rango dopo (i borghi da conte, la prima città da duca):
+ * le città arrivavano verso l'anno 13-22 e contavano solo nell'ultimo terzo della partita (docs/espansione-citta.md, 4.4d).
+ */
+export const cerchioDi = (rango: number) => Math.max(0, Math.min(3, rango));
 
 /** Il cerchio del signore: il più largo fra quello raggiunto e quello del titolo di adesso. */
 export const cerchio = (p: Player) => Math.max(p.cerchio ?? 0, cerchioDi(rankOf(p)));

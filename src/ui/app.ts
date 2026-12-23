@@ -72,7 +72,7 @@ import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsF
 import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
 import { FAMA, famaOf, parolaFama } from '../domain/fama';
 import { datiVicina, perchéNoGuerra } from '../domain/vicine';
-import { anteprimaCompra, borghiQuestion, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
+import { anteprimaCompra, borghiQuestion, chiediAnselmo, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, dispacciCitta, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
 import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloneOzioso, missioneDaLeggere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
@@ -1033,6 +1033,25 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         if (exp) ui.ext = { ...ui.ext, panel, say: exp.view.open(g!, panel) };
         return render();
       }
+      case 'apriAttacco': {
+        // la finestra di All'attacco (Spade e Castelli): un feudo per volta, il pulsante Inviate porta il bersaglio
+        const dlg = root.querySelector<HTMLDialogElement>('#dlg-attacco'), invia = dlg?.querySelector<HTMLButtonElement>('.dlg-invia');
+        if (!dlg || !invia) return;
+        invia.dataset.target = btn.dataset.target ?? '';
+        invia.dataset.goal = btn.dataset.goal ?? 'campo';
+        const titolo = dlg.querySelector('.dlg-titolo');
+        if (titolo) titolo.textContent = btn.dataset.titolo ?? "All'attacco";
+        if (typeof dlg.showModal === 'function') dlg.showModal();
+        else dlg.setAttribute('open', '');
+        return;
+      }
+      case 'chiudiAttacco':
+      {
+        const dlg = root.querySelector<HTMLDialogElement>('#dlg-attacco');
+        if (dlg && typeof dlg.close === 'function') dlg.close();
+        else dlg?.removeAttribute('open');
+      }
+        return;
       case 'extArchive':
         ui.ext.archived = true;
         return render();
@@ -1288,6 +1307,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
               : `Non abbiamo retto: gli uomini di ${nome} hanno saccheggiato ${borgo}${e?.sacco?.preso ? ', e ora è loro' : ''}. Abbiamo perso ${uomini(d?.servi ?? 0, d?.soldati ?? 0)}.`;
             suonaEffetto('spade');
           }
+          // dal menu Guerra il resoconto lo dà il capitano del pannello
+          if (ui.ext.panel) ui.ext.say = ui.trade.advisor;
           render();
         };
         // con le battaglie animate si combatte sul campo, e il suo esito prende il posto dei dadi
@@ -1318,8 +1339,12 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
           const r = g!.sottomettiCitta(j);
           ui.trade.advisor = r.ok ? `Davanti ai nostri soldati ${nome} ha piegato il capo: ci pagherà un tributo ogni anno. Ma non ci ama.` : refusal(r.reason, p);
         }
+        if (ui.ext.panel) ui.ext.say = ui.trade.advisor;
         return render();
       }
+      case 'anselmoConsiglio':
+        chiediAnselmo(g!, btn.dataset.stile as StileContado);
+        return render();
       case 'stileContado': {
         const r = g!.stileContado(btn.dataset.stile as StileContado);
         ui.trade.advisor = r.ok ? `Come volete: d'ora in poi tratterò il contado da ${STILE_CONTADO[btn.dataset.stile as StileContado].nome.toLowerCase()}.` : refusal(r.reason, g!.player);
@@ -1915,7 +1940,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
         // il rapporto del proprio fellone, insieme agli altri dispacci
-        const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciFellone(g, !ext.seen);
+        const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciCitta(g, !ext.seen) + dispacciFellone(g, !ext.seen);
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
         body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? (g.player.contado ? 'Il contado' : titoloCerchio(g)) : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
       }

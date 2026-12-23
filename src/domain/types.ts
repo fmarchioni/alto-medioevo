@@ -125,10 +125,12 @@ export interface Player {
   contadoAnno?: import('./contado').AnnoContado;
   /** l'anno in cui il contado si è diviso nei tre borghi (l'investitura a conte) */
   contadoDiviso?: number;
-  /** le città vicine del cerchio, da duca in su (vista moderna, src/domain/vicine.ts): l'indice è quello di VICINE_DATI[feudo] */
+  /** le città vicine del cerchio, da conte in su (vista moderna, src/domain/vicine.ts): l'indice è quello di VICINE_DATI[feudo] */
   vicine?: import('./vicine').CittaVicina[];
   /** l'anno (q) in cui il cerchio ha aperto le ultime città vicine */
   vicineDal?: number;
+  /** la forza che le città ricordano di voi (POTERE.occasione): il massimo degli ultimi anni, che cala piano; sotto, se ne approfittano */
+  forzaRif?: number;
   /** quello che è successo con le città a fine anno q (tributi, ribellioni, patti rotti, richieste lasciate cadere): per le notizie */
   potereVicine?: import('./vicine').AnnoPotere & { q: number };
   /** la guerra fra la guerriera e la mercantile del cerchio, quest'anno (src/domain/vicine.ts, GUERRA.rivalita) */
@@ -329,7 +331,7 @@ export interface Options {
   borghi?: boolean;
   /**
    * il contado del messere (src/domain/contado.ts): da messere i borghi sono una voce sola, di cui si occupa il consigliere,
-   * e si trattano uno per uno da conte in su. Solo nella vista moderna (espansioni, Dinastia, multiplayer): la mette chi crea la partita
+   * e dal 2026-12-23 si trattano uno per uno già da messere. Solo nella vista moderna (espansioni, Dinastia, multiplayer): la mette chi crea la partita
    */
   contado?: boolean;
   /** la semina: frumento, segale o maggese per l'anno dopo, con il presagio di Frate Anselmo e la terra che si stanca (src/domain/semina.ts) */

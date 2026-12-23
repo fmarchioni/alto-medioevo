@@ -17,7 +17,7 @@ import {
 } from './fatti';
 import { abitantiDi } from './borghi';
 import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, faiPatto, fineAnnoPotere, fineAnnoVicine, mercatiVicine, muoviGuerra, richiesteVicine, rispondiAllaCitta, sottometti, vendiAllaCitta, type AttoriPotere, type CampoCitta, type EsitoGuerra, type EsitoRisposta } from './vicine';
-import { animoAllInvestitura, cerchio, consigliereContado, stileIniziale, STILI_CONTADO, type AnnoContado, type StileContado } from './contado';
+import { animoAllInvestitura, cerchio, consigliereContado, STILI_CONTADO, type AnnoContado, type StileContado } from './contado';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
@@ -1475,8 +1475,6 @@ export class Game {
     }
     if (!p.borghi) {
       p.borghi = creaBorghi(p, (st.rngState[0] ?? 0) ^ st.q);
-      // da messere i borghi sono il contado, e se ne occupa il consigliere (src/domain/contado.ts)
-      if (st.options.contado && cerchio(p) === 0) p.contado = stileIniziale(p);
     }
     st.epidemie ??= creaEpidemie(!!st.options.dinastia, st.rngState.reduce((a, v) => (a ^ v) >>> 0, 0), st.q);
     tiraPeste(p, st.q, st.epidemie);
@@ -1490,11 +1488,11 @@ export class Game {
     const delFeudo = annata ?? 'media', rr = richiesteBorghi(p, st.q, delFeudo);
     allineaPrezzi(rr, sc);
     sc.borghi = rr;
-    // le città vicine del cerchio, da duca in su (src/domain/vicine.ts)
+    // le città vicine del cerchio, da conte in su (src/domain/vicine.ts)
     if (p.vicine?.length) {
       sc.vicine = mercatiVicine(p, st.q, delFeudo, sc);
       // quello che chiedono le città quest'anno: un tributo, o aiuto nella loro guerra (src/domain/vicine.ts, POTERE)
-      richiesteVicine(p, st.q, this.forzaSignore(), this.soldatiSignore());
+      richiesteVicine(p, st.q, this.forzaSignore(), this.soldatiSignore(), this.capoluogoMedio());
     }
     else delete sc.vicine;
     // i borghi derubati dai ladri di un altro signore: adesso si viene a sapere
@@ -1615,6 +1613,12 @@ export class Game {
   }
 
   /** La forza del signore di turno contro le città vicine: servi armati e soldati, per le mura (come contro le fazioni). */
+  /** Il capoluogo medio del regno: la media dei servi dei signori in gioco (la scala delle città vicine, VICINE.scala). */
+  capoluogoMedio(): number {
+    const pp = this.state.players.filter(x => x.caduto === undefined);
+    return pp.length ? pp.reduce((a, x) => a + Math.max(0, x.servi), 0) / pp.length : this.player.servi;
+  }
+
   forzaSignore(): number {
     const d = this.rules?.factionDefense?.(this) ?? { soldati: 0, mura: 1 };
     return defenseFrom(this.player, d.soldati, d.mura).total;
@@ -1652,7 +1656,7 @@ export class Game {
     return r;
   }
 
-  /** La città j si sottomette alla minaccia (con il triplo della sua forza). */
+  /** La città j si sottomette alla minaccia (con POTERE.minaccia volte la sua forza). */
   sottomettiCitta(j: number): ActionResult {
     this.expect('commercio');
     const p = this.player, r = sottometti(p, j, this.state.q, this.forzaSignore());
@@ -1665,7 +1669,7 @@ export class Game {
   }
 
   /**
-   * Muove guerra alla città j (una volta l'anno, con una volta e mezza la sua forza in campo). `campo`: la battaglia combattuta
+   * Muove guerra alla città j (una volta l'anno, con qualunque forza: la battaglia può andare male). `campo`: la battaglia combattuta
    * sul campo (battaglie animate), al posto dei dadi.
    */
   guerraCitta(j: number, campo?: CampoCitta): ActionResult & { esito?: EsitoGuerra } {
@@ -1720,12 +1724,14 @@ export class Game {
    * che resta dopo quello che il signore ha già fatto, e dopo il pane del popolo (quello messo da parte o, se non l'ha ancora
    * messo, quello che il popolo chiede). Null: non c'è il contado, o non siamo nella Delibera.
    */
-  previsioneContado(): { anno: AnnoContado; pane: number; panePresunto: boolean } | null {
+  previsioneContado(stile?: StileContado): { anno: AnnoContado; pane: number; panePresunto: boolean } | null {
     const st = this.state;
-    if (!this.player.contado || st.phase.kind !== 'commercio') return null;
+    if ((!this.player.contado && !stile) || !this.state.scalars.borghi || st.phase.kind !== 'commercio') return null;
     try {
       const copia = new Game(structuredClone(st), new Mulberry32(st.rngState[0] ?? 1), this.rules);
       const p = copia.player, sc = copia.state.scalars, presunto = sc.pane === undefined;
+      // il consiglio con uno stile (Frate Anselmo nel pannello dei borghi): provato sulla copia, come se trattasse lui
+      if (stile) p.contado = stile;
       const pane = presunto ? Math.max(0, Math.min(Math.floor(p.grano), sc.domanda)) : sc.pane!;
       if (!presunto) {
         p.grano += pane;
@@ -2539,7 +2545,7 @@ export class Game {
       fineAnnoFama(p);
     }
     if (p.vicine) {
-      fineAnnoVicine(p, st.scalars.vicine);
+      fineAnnoVicine(p, st.scalars.vicine, this.capoluogoMedio());
       // le richieste senza risposta valgono un rifiuto; le sottomesse pagano o si ribellano; i patti con chi è fredda si rompono
       const potere = fineAnnoPotere(p, st.q, this.forzaSignore(), this.attoriPotere());
       if (potere.risposte.length || potere.tributi.length || potere.ribelli.length || potere.pattiRotti.length || potere.guerre?.length) {
@@ -2556,8 +2562,8 @@ export class Game {
         p.contadoDiviso = st.q;
         this.record({ t: 'borghi', diviso: true });
       }
-      // da duca la città più vicina, da granduca tutte e tre (src/domain/vicine.ts)
-      const nuove = st.options.borghi ? apriVicine(p, p.cerchio, (st.rngState[0] ?? 0) ^ st.q) : [];
+      // da conte la città più vicina, da duca tutte e tre (src/domain/vicine.ts)
+      const nuove = st.options.borghi ? apriVicine(p, p.cerchio, (st.rngState[0] ?? 0) ^ st.q, this.capoluogoMedio()) : [];
       if (nuove.length) {
         p.vicineDal = st.q;
         this.record({ t: 'vicine', nuove });

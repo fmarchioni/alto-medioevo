@@ -6,9 +6,11 @@ import { mancante } from '../domain/acquisto';
 import { ANNATA_LABEL } from '../domain/annate';
 import { animoBorgo, disoccupati, serviMancanti, uominiChiamati, borgoMalato, buoniRapporti, compraMax, contagioGrano, mercatiPeste, pesteFinita, BORGHI, costoLazzaretto, genteDalBorgo, haLazzaretto, pesteCitta, pesteOra, puoLazzaretto, rischioPeste, type EsitoCovo, type RichiestaBorgo, type SceltaBorgo } from '../domain/borghi';
 import { CONTADO, STILI_CONTADO, type StileContado } from '../domain/contado';
+import { rankOf } from '../domain/rank';
 import type { Game } from '../domain/turn';
 import { FAMA, famaOf, NOME_MOTIVO, parolaFama } from '../domain/fama';
-import { animoVicina, casusDi, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, GUERRA, perchéNoGuerra, uominiVicina, type CasusBelli, costoPatto, datiVicina, donoMax, forzaVicina, forzaVista, potenzaVicina, perchéNonSottomessa, perchéNoPatto, POTERE, scudiPerPunto, soccorsoVicine, trafficiVicina, tributoSottomessa, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
+import { stemmaVicina } from './stemmi-vicine';
+import { animoVicina, casusDi, legaDi, potenzaRichiesta, uominiAssalto, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, GUERRA, perchéNoGuerra, type CasusBelli, costoPatto, datiVicina, donoMax, forzaVicina, forzaVista, potenzaVicina, perchéNonSottomessa, perchéNoPatto, POTERE, scudiPerPunto, soccorsoVicine, trafficiVicina, tributoSottomessa, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
 import { scenaFigure } from './investiture';
@@ -16,6 +18,7 @@ import { cityExtra } from './citta/stato';
 import { regole } from './regole';
 import { scroll, type Notice } from './notice';
 import { stemmaBorgo } from './stemmi-borghi';
+import { dispatchScrolls } from './scrolls';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 
@@ -204,12 +207,14 @@ function chiamaDaiBorghi(g: Game): string {
 /** Che cosa dice il capomastro quando gli uomini partono. */
 export const uominiReaction = (nome: string, k: number, scudi: number) => `${k === 1 ? 'Un uomo parte' : `${n(k)} uomini partono`} per ${nome}: torneranno fra un anno, e il borgo ha già pagato ${n(scudi)} scudi.`;
 
-// ---------------------------------------------------------------- le città vicine, da duca (src/domain/vicine.ts)
+// ---------------------------------------------------------------- le città vicine, da conte (src/domain/vicine.ts)
 
-/** Il nome della carta e del pannello: i borghi, il ducato o il granducato, secondo le città del cerchio. */
+/** Il nome della carta e del pannello: i borghi, la contea, il ducato o il granducato, secondo le città del cerchio e il titolo. */
 export function titoloCerchio(g: Game): string {
   const k = g.player.vicine?.length ?? 0;
-  return k >= 3 ? 'Il granducato' : k ? 'Il ducato' : 'I borghi vicini';
+  if (!k) return 'I borghi vicini';
+  const r = rankOf(g.player);
+  return r >= 4 ? 'Il granducato' : r >= 3 ? 'Il ducato' : 'La contea';
 }
 
 const VOCAZIONE: Record<VocazioneCitta, string> = { guerriera: 'guerriera', mercantile: 'mercantile', mista: 'mista' };
@@ -236,12 +241,21 @@ function aiutoCitta(g: Game, j: number): string {
   return `se vi assediano manda <b>${n(Math.round(v.gente * VICINE.aiuto.scudi[animo]))}</b> scudi${perche}`;
 }
 
+/** L'aiuto della città in guerra, in breve (per la tabella; per intero nel suggerimento). */
+function aiutoBreve(g: Game, j: number): string {
+  const p = g.player, v = p.vicine![j], animo = animoVicina(v);
+  if (animo !== 'amica' && animo !== 'alleata') return 'non vi aiuta in guerra';
+  const uomini = soccorsoVicine(p, cityExtra(g.state, g.state.current).torri ?? 0).find(x => x.citta === j);
+  if (uomini) return `in guerra: <b>${n(uomini.n)}</b> soldati`;
+  return `in guerra: <b>${n(Math.round(v.gente * VICINE.aiuto.scudi[animo]))}</b> scudi`;
+}
+
 /** Le notizie delle città: l'investitura e gli scudi mandati dopo una battaglia. */
 function notizieCitta(g: Game): string {
   const p = g.player, q = g.state.q, vv = p.vicine ?? [];
   const nuove = p.vicineDal === q - 1 ? vv.slice(vv.length >= 3 ? 1 : 0).map((_, k) => datiVicina(p, (vv.length >= 3 ? 1 : 0) + k).nome) : [];
   const elenco = nuove.join(', ').replace(/, ([^,]*)$/, ' e $1');
-  const titolo = vv.length >= 3 ? 'Siete granduca!' : 'Siete duca!';
+  const rg = rankOf(p), titolo = rg >= 4 ? 'Siete granduca!' : rg >= 3 ? 'Siete duca!' : 'Siete conte!';
   const righe = [
     nuove.length ? `<b>${titolo}</b> ${elenco} ${nuove.length === 1 ? 'vi manda' : 'vi mandano'} un'ambasceria: da quest'anno ${nuove.length === 1 ? 'è' : 'sono'} nel vostro cerchio. Le città non sono vostre: commerciano con voi, e se vi sono amiche vi aiutano quando vi assediano.` : '',
     ...vv.flatMap((v, j) => (v.aiutoScudi === q && v.scudiMandati ? [`${datiVicina(p, j).nome} ha saputo dell'assedio e vi ha mandato <b>${n(v.scudiMandati)}</b> scudi.`] : [])),
@@ -257,8 +271,8 @@ function notiziePotere(g: Game): string[] {
   const nome = (j: number) => datiVicina(p, j).nome;
   return [
     ...x.risposte.map(r => r.tipo === 'tributo' && r.sacco
-      ? `Non avete pagato il tributo: gli uomini di ${nome(r.citta)} hanno saccheggiato ${r.sacco.borgo >= 0 ? p.borghi?.[r.sacco.borgo]?.nome ?? 'un borgo' : 'il contado'}, portando via <b>${n(r.sacco.grano)}</b> misure di grano${r.sacco.gente ? ` e ${n(r.sacco.gente)} anime` : ''}.${r.sacco.preso ? ` <b>Il borgo ora è di ${nome(r.citta)}</b>, e il suo vassallaggio va a lei: per riaverlo dovete sottometterla.` : ' Se rifiutate ancora, il borgo se lo prende.'}`
-      : `Non avete risposto a ${nome(r.citta)}, che vi chiedeva aiuto: se n'è ricordata${r.ribelle ? ', e non vi è più sottomessa' : ''}.`),
+      ? `Non avete pagato il tributo: gli uomini di ${nome(r.citta)}${r.con !== undefined ? ` e di ${nome(r.con)}` : ''} hanno saccheggiato ${r.sacco.borgo >= 0 ? p.borghi?.[r.sacco.borgo]?.nome ?? 'un borgo' : 'il contado'}, portando via <b>${n(r.sacco.grano)}</b> misure di grano${r.sacco.gente ? ` e ${n(r.sacco.gente)} anime` : ''}.${r.sacco.preso ? ` <b>Il borgo ora è di ${nome(r.citta)}</b>, e il suo vassallaggio va a lei: per riaverlo dovete sottometterla.` : ' Se rifiutate ancora, il borgo se lo prende.'}`
+      : `Non avete risposto a ${nome(r.citta)}, che vi chiedeva aiuto: se n'è ricordata${r.ribelle ? ', e non vi è più sottomessa' : ''}.${r.razziata ? ` Sola contro i razziatori, ha perso ${n(r.razziata)} anime.` : ''}`),
     ...x.tributi.map(t => t.protezione ? `${nome(t.citta)}, che ha il patto con voi, vi ha pagato <b>${n(t.scudi)}</b> scudi: vi vuole come protettore, per la vostra fama d'armi.` : `${nome(t.citta)}, che vi è sottomessa, vi ha pagato il tributo: <b>${n(t.scudi)}</b> scudi.`),
     ...x.ribelli.map(j => `<b>${nome(j)} si è ribellata</b>: non vi è più sottomessa e non vi paga più il tributo.`),
     ...x.pattiRotti.map(j => `${nome(j)} vi è diventata fredda, e il patto è rotto.`),
@@ -281,26 +295,49 @@ export const CASUS: Record<CasusBelli, string> = {
 const suDieci = (x: number) => `${Math.max(0, Math.min(10, Math.round(x * 10)))} volte su 10`;
 
 /** Che cosa chiede la città j quest'anno, coi pulsanti per rispondere; il patto e la sottomissione. */
-function potereCitta(g: Game, j: number): string {
+/** Quello che una città chiede quest'anno (tributo o aiuto), coi pulsanti per rispondere; '' se non chiede niente. */
+function richiestaCitta(g: Game, j: number): string {
   const p = g.player, v = p.vicine![j], d = datiVicina(p, j), r = v.richiesta, q = g.state.q, forza = g.forzaSignore();
-  const righe: string[] = [];
-  if (r?.q === q) {
+  if (r?.q !== q) return '';
+  {
     const gg = p.guerraVicine?.q === q ? p.guerraVicine : undefined, rivale = r.controCitta !== undefined ? datiVicina(p, r.controCitta).nome : '';
     const chiede = r.tipo === 'uomini' ? `${n(r.qty)} soldati` : `${n(r.qty)} misure di grano`;
+    const lega = legaDi(p, j) !== undefined ? datiVicina(p, legaDi(p, j)!).nome : '';
     const testo = r.tipo === 'tributo'
-      ? `<b>${d.nome} vi chiede un tributo di ${n(r.qty)} scudi</b>: ha ${n(potenzaVicina(p, j))} di forza contro la vostra ${n(forza)}, che con la vostra fama d'armi le pare ${n(forzaVista(p, forza))}, e vi crede deboli.
-        Se rifiutate, i suoi ${n(uominiVicina(p, j))} uomini marciano su un borgo: potete difendervi (vi riesce circa ${suDieci(chanceDifesa(p, j, forza))}) e, se vincete, per ${GUERRA.tregua} anni non vi chiede più niente; o lasciarlo saccheggiare${(v.rifiuti ?? 0) >= 1 ? ', e questa volta se lo prende' : ''}.`
+      ? `<b>${lega ? `${d.nome}, in lega con ${lega},` : d.nome} vi chiede un tributo di ${n(r.qty)} scudi</b>: ${lega ? 'insieme hanno' : 'ha'} ${n(potenzaRichiesta(p, j))} di forza contro la vostra ${n(forza)}${forzaVista(p, forza) !== Math.round(forza) ? `, che con la vostra fama d'armi ${lega ? 'pare loro' : 'le pare'} ${n(forzaVista(p, forza))}` : ''}, e vi ${lega ? 'credono' : 'crede'} deboli.${v.ribelle === g.state.q ? ` <i>Vi era sottomessa: vedendovi deboli, s'è ribellata.</i>` : ''}${r.perche === 'debole' ? ` <i>Le ${lega ? 'loro' : 'sue'} spie hanno visto il vostro fortino sguarnito: l'esercito lontano, o decimato dall'ultima battaglia.</i>` : r.perche === 'allarme' ? ` <i>Avete mosso guerra a una città del cerchio: ${lega ? 'temono' : 'teme'} di essere ${lega ? 'le prossime' : 'la prossima'}.</i>` : ''}
+        Se rifiutate, ${lega ? 'i loro' : 'i suoi'} ${n(uominiAssalto(p, j))} uomini marciano su un borgo: potete difendervi (vi riesce circa ${suDieci(chanceDifesa(p, j, forza))}) e, se vincete, per ${GUERRA.tregua} anni non vi chiede più niente; o lasciarlo saccheggiare${(v.rifiuti ?? 0) >= 1 ? ', e questa volta se lo prende' : ''}.`
       : gg && r.controCitta !== undefined
         ? (j === gg.att
           ? `<b>${d.nome} muove guerra a ${rivale} e vi chiede ${chiede}</b>: se vince e l'avete aiutata, vi tocca parte della preda. ${rivale} vi chiuderà i mercati e vi sarà nemica.`
           : `<b>${d.nome} è assalita da ${rivale} e vi chiede ${chiede}</b>: se la difendete vi sarà grata, ${rivale} vi chiuderà i mercati, e avrete una ragione per farle guerra.${v.patto !== undefined ? ' <b>Avete un patto: se non la aiutate, il patto si rompe.</b>' : ''}`)
         + `${r.tipo === 'uomini' ? ` Ne morirà circa uno su ${Math.round(1 / POTERE.aiuto.caduti)}.` : ''} Si può aiutare una sola delle due.`
+      : r.razzia
+        ? `<b>${r.contro} razziano le terre di ${d.nome}, che vi chiede ${chiede}</b>${r.tipo === 'uomini' ? ` (ne morirà circa uno su ${Math.round(1 / POTERE.aiuto.caduti)})` : ''}. Senza aiuto perderà circa ${Math.round(POTERE.razzia.perde * 100)} anime su cento, e se ne ricorderà; con il vostro, molte meno.`
       : `<b>${d.nome} è in guerra con ${r.contro ?? 'i suoi nemici'} e vi chiede ${chiede}</b>${r.tipo === 'uomini' ? ` (ne morirà circa uno su ${Math.round(1 / POTERE.aiuto.caduti)})` : ''}. Se accettate vi sarà grata; se no se ne ricorderà.`;
     const bottoni = r.tipo === 'tributo'
       ? `<button data-act="cittaRispondi" data-i="${j}" data-si="1">Pagate</button> <button data-act="cittaDifendi" data-i="${j}">Rifiutate e difendetevi</button> <button data-act="cittaRispondi" data-i="${j}" data-si="0" class="ghost">Rifiutate e lasciate fare</button>`
       : `<button data-act="cittaRispondi" data-i="${j}" data-si="1">Mandate</button> <button data-act="cittaRispondi" data-i="${j}" data-si="0" class="ghost">Rifiutate</button>`;
-    righe.push(`<p>${testo} ${bottoni}</p>`);
+    return `<p>${testo} ${bottoni}</p>`;
   }
+}
+
+/** All'inizio dell'anno le richieste delle città arrivano come dispacci, insieme agli altri. */
+export function dispacciCitta(g: Game, animate: boolean): string {
+  const p = g.player;
+  return (p.vicine ?? []).map((v, j) => {
+    const testo = richiestaCitta(g, j);
+    if (!testo) return '';
+    const d = datiVicina(p, j), tributo = v.richiesta?.tipo === 'tributo';
+    return dispatchScrolls([{ title: tributo ? (legaDi(p, j) !== undefined ? `${d.nome} e ${datiVicina(p, legaDi(p, j)!).nome} chiedono un tributo` : `${d.nome} chiede un tributo`) : `${d.nome} chiede aiuto`, from: `ambasceria di ${d.nome}`, body: `<span class="dispaccio-stemma">${stemmaVicina(d.nome)}</span>${testo}` }], animate, `il messo di ${d.nome}`);
+  }).join('');
+}
+
+function potereCitta(g: Game, j: number): string {
+  const p = g.player, v = p.vicine![j], d = datiVicina(p, j), q = g.state.q;
+  const righe: string[] = [];
+  const chiede = richiestaCitta(g, j);
+  if (chiede) righe.push(chiede);
+  if (v.razziata?.q === q && !v.richiesta) righe.push(`<p>${v.razziata.da.replace(/^./, c => c.toUpperCase())} hanno razziato le terre di ${d.nome}: ha perso ${n(v.razziata.gente)} anime.</p>`);
   const cb = casusDi(v, q);
   if (cb) righe.push(`<p><b>Avete una ragione di guerra</b>: ${CASUS[cb.tipo]} (vale fino al ${900 + cb.fino}).</p>`);
   const presi = (p.borghi ?? []).filter(b => b.presoDa === j).map(b => b.nome);
@@ -308,17 +345,12 @@ function potereCitta(g: Game, j: number): string {
   if (v.sottomessa !== undefined) righe.push(`<p>Vi è sottomessa dal ${900 + v.sottomessa}: vi paga ${n(tributoSottomessa(p, j))} scudi l'anno e vi manda l'aiuto, ma non vi è mai più che fredda, e può ribellarsi.</p>`);
   if (v.patto !== undefined) righe.push(`<p>Avete un patto dal ${900 + v.patto}: vi aiuta come un'alleata, e si commercia senza le perdite del viaggio.</p>`);
   const azioni: string[] = [];
-  if (v.patto === undefined && v.sottomessa === undefined) {
+  // il patto sta in Trattati e alleanze, la minaccia e la guerra nel menu Guerra, se ci sono; se no qui
+  if (v.patto === undefined && v.sottomessa === undefined && !menuGuerraCitta(g)) {
     const no = perchéNoPatto(p, j);
     azioni.push(`<button data-act="cittaPatto" data-i="${j}" ${no ? `disabled title="${no}"` : ''}>Proponete un patto: ${n(costoPatto(p, j))} scudi</button>${no ? ` <small>${no}</small>` : ''}`);
   }
-  if (v.sottomessa === undefined && v.patto === undefined && !perchéNonSottomessa(p, j, forza)) azioni.push(`<button data-act="cittaSottometti" data-i="${j}">Minacciatela: si sottomette</button> <small>avete più del triplo della sua forza</small>`);
-  else if (v.sottomessa === undefined && v.patto === undefined) {
-    const attacco = g.attaccoSignore(), no = perchéNoGuerra(p, j, q, attacco);
-    const altre = (p.vicine ?? []).map((_, k) => k).filter(k => k !== j).map(k => datiVicina(p, k).nome);
-    const sotto = no || `vi riesce circa ${suDieci(chanceGuerra(p, j, attacco))}${cb ? '' : altre.length ? `; senza una ragione vi alienerà ${altre.join(' e ')}, e i borghi` : '; senza una ragione i borghi vi saranno meno grati'}`;
-    azioni.push(`<button data-act="cittaGuerra" data-i="${j}" ${no ? 'disabled' : ''}>Muovetele guerra</button> <small>${sotto}</small>`);
-  }
+  if (!menuGuerraCitta(g)) azioni.push(...azioniGuerra(g, j));
   if (azioni.length) righe.push(`<p class="citta-azioni">${azioni.join(' ')}</p>`);
   return righe.length ? `<tr class="citta-potere"><td colspan="5">${righe.join('')}</td></tr>` : '';
 }
@@ -329,21 +361,24 @@ function cittaVicine(g: Game): string {
   if (!mm.length) return '';
   const righe = mm.map((m, j) => {
     const v = p.vicine![j], d = datiVicina(p, j), no = chiusaVicina(p, j, q);
-    const testa = `<td><b>${d.nome}</b><br><small>${VOCAZIONE[d.vocazione]}, a ${d.km} km</small><br><small>${n(v.gente)} anime${variazione(v.variazione)} · ${n(forzaVicina(p, j))} soldati</small><br><small>forza ${n(potenzaVicina(p, j))} (la vostra ${n(g.forzaSignore())}${forzaVista(p, g.forzaSignore()) !== Math.round(g.forzaSignore()) ? `; con la vostra fama le pare ${n(forzaVista(p, g.forzaSignore()))}` : ''})</small></td>
-      <td>${m.annata === 'carestia' ? '<b class="fame">ha fame</b>' : ANNATA_LABEL[m.annata]}<br><small>${ANIMO_CITTA[animoVicina(v)]} (${Math.round(v.animo)})${v.sottomessa !== undefined ? ', sottomessa' : v.patto !== undefined ? ', col patto' : ''}</small><br><small>${aiutoCitta(g, j)}</small></td>`;
+    const stato = `${animoVicina(v) === 'ostile' ? '<b class="fame">' : '<b>'}${ANIMO_CITTA[animoVicina(v)]}</b> (${Math.round(v.animo)})${v.sottomessa !== undefined ? ', sottomessa' : v.patto !== undefined ? ', col patto' : ''}`;
+    const testa = `<td><div class="borgo-nome">${stemmaVicina(d.nome)}<span><b>${d.nome}</b> <small>${VOCAZIONE[d.vocazione]}, ${d.km} km</small><br><small>${n(v.gente)} anime${variazione(v.variazione)}<br>${n(forzaVicina(p, j))} soldati · forza ${n(potenzaVicina(p, j))}</small></span></div></td>
+      <td>${m.annata === 'carestia' ? '<b class="fame">ha fame</b>' : ANNATA_LABEL[m.annata].replace('anno ', '')}<br><small>${stato}</small><br><small title="${aiutoCitta(g, j).replace(/<[^>]+>/g, '')}">${aiutoBreve(g, j)}</small></td>`;
     if (no) return `<tr>${testa}<td colspan="3">${no}</td></tr>${potereCitta(g, j)}`;
     const vendi = Math.min(m.compra, Math.floor(p.grano)), compra = compraMaxCitta(p, j, m, q), dono = donoMax(p, j, m);
-    const cella = (nome: string, max: number, act: string, testo: string, sotto: string) => `<td><div class="borgo-dai"><input type="number" name="${nome}-${j}" min="0" max="${max}" step="1" value="${max}" inputmode="numeric" aria-label="${testo} ${d.nome}" ${max ? '' : 'disabled'}>
-        <button data-act="${act}" data-i="${j}" ${max ? '' : 'disabled'}>${testo}</button></div><small>${sotto}</small></td>`;
+    // l'input col massimo e il pulsante col prezzo; se non c'è niente da fare, una parola sola
+    const cella = (nome: string, max: number, act: string, testo: string, niente: string, titolo: string) => max
+      ? `<td><div class="borgo-dai" title="${titolo}"><input type="number" name="${nome}-${j}" min="0" max="${max}" step="1" value="${max}" inputmode="numeric" aria-label="${nome.replace('citta-', '')} ${d.nome}"><button data-act="${act}" data-i="${j}">${testo}</button></div></td>`
+      : `<td><small>${niente}</small></td>`;
     return `<tr${m.annata === 'carestia' ? ' class="fame"' : ''}>${testa}
-      ${cella('citta-vendi', vendi, 'cittaVendi', `Vendete a ${m.prezzoCompra}`, m.compra ? `compra ancora ${n(m.compra)} misure` : 'non compra più grano')}
-      ${cella('citta-compra', compra, 'cittaCompra', `Comprate a ${m.prezzoVende}`, m.vende ? `vende ancora ${n(m.vende)} misure` : 'non ha grano da vendere')}
-      ${cella('citta-dona', dono, 'cittaDona', 'Donate', dono ? `${n(Math.ceil(scudiPerPunto(p, j)))} scudi per un punto` : m.puntiDono ? 'per quest\'anno basta così' : 'tesoro vuoto')}</tr>${potereCitta(g, j)}`;
+      ${cella('citta-vendi', vendi, 'cittaVendi', `a ${m.prezzoCompra}`, m.compra ? 'granaio vuoto' : 'non compra più', `compra ancora ${n(m.compra)} misure`)}
+      ${cella('citta-compra', compra, 'cittaCompra', `a ${m.prezzoVende}`, m.vende ? 'tesoro vuoto' : 'non ne ha', `vende ancora ${n(m.vende)} misure`)}
+      ${cella('citta-dona', dono, 'cittaDona', 'Donate', m.puntiDono ? 'basta per quest\'anno' : 'tesoro vuoto', `${n(Math.ceil(scudiPerPunto(p, j)))} scudi per un punto d'animo`)}</tr>${potereCitta(g, j)}`;
   }).join('');
   const t = (j: number) => n(trafficiVicina(p, j));
   return `<h4>Le città del cerchio</h4>
     ${famaRiga(g)}
-    <table class="ext-table borghi citta-vicine"><thead><tr><th>Città</th><th>Come sta</th><th>Vendere grano (nel granaio ${n(p.grano)})</th><th>Comprare grano</th><th>Doni ai notabili</th></tr></thead><tbody>${righe}</tbody></table>
+    <table class="ext-table borghi citta-vicine"><thead><tr><th>Città</th><th>Come sta</th><th>Vendete grano</th><th>Comprate grano</th><th>Doni ai notabili</th></tr></thead><tbody>${righe}</tbody></table>
     ${regole(`<p>Ogni città scambia ogni anno grano quanto i suoi traffici (${mm.map((_, j) => `${datiVicina(p, j).nome} ${t(j)} misure`).join(', ')}): ne compra di più quando ha fame, ne vende quando il raccolto è buono.
       La mercantile paga il vostro grano il ${Math.round(VICINE.premio.mercantile * 100)}% in più, la mista il ${Math.round(VICINE.premio.mista * 100)}%, ma il viaggio costa il ${Math.round(VICINE.viaggio * 20 * 100)}% ogni 20 km. I sei beni non li compra: vanno alla fiera.
       Commerciare con una città la fa amica, e di più se le vendete grano quando ha fame; anche i doni aiutano, ma non più di ${VICINE.animo.donoMax} punti l'anno. Col tempo l'animo torna verso il mezzo.
@@ -357,7 +392,7 @@ function cittaVicine(g: Game): string {
       Con un'amica (animo almeno ${POTERE.patto.animo}) si può fare un patto: vi aiuta come un'alleata e si commercia senza le perdite del viaggio; se vi diventa fredda il patto si rompe.
       Chi vi aiuta, ogni tanto, è in guerra e vi chiede uomini o grano: accettare la fa amica, rifiutare la raffredda (e la sottomessa si ribella).</p>
       <p><b>La guerra.</b> Rifiutato il tributo potete difendervi: se vincete, per ${GUERRA.tregua} anni la città non vi chiede più niente; se perdete saccheggia il borgo come se l'aveste lasciata fare.
-      Con una volta e mezza la sua forza in campo (servi armati e soldati, senza le mura) potete muovere guerra a una città che non vi è sottomessa e non ha il patto: se vincete vi si sottomette, vi rende i borghi e paga la preda; se perdete le pagate un tributo di guerra.
+      Potete muovere guerra quando volete, una volta l'anno, a una città che non vi è sottomessa e non ha il patto (in campo vanno i servi armati e i soldati, senza le mura); le altre città del cerchio, non la sua rivale, si mettono in allarme e per qualche anno possono legarsi contro di voi: se vincete vi si sottomette, vi rende i borghi e paga la preda; se perdete le pagate un tributo di guerra.
       La guerra è giusta se avete una ragione, che vale ${GUERRA.casus} anni: vi ha saccheggiato un borgo, ha assalito la città che avete difeso, vi era sottomessa e si è ribellata, o vi ha chiuso i mercati perché state con la sua rivale.
       Senza una ragione le altre città vi temono (perdono ${GUERRA.ingiusta.animo} punti d'animo), la mercantile vi chiude i mercati per un anno e i borghi vi sono meno grati.</p>
       <p><b>Ogni città rende a modo suo.</b> La mercantile rende da amica: sottomessa, i mercanti se ne vanno (i traffici calano a ${Math.round(GUERRA.sottomessa.mercantile.traffici * 100)} su cento) e paga metà tributo. La guerriera rende da sottomessa o da alleata: vi manda uomini, e paga di più.
@@ -373,7 +408,79 @@ function cittaVicine(g: Game): string {
 function famaRiga(g: Game): string {
   const p = g.player, f = famaOf(p), a = p.famaAnno;
   const voci = a && a.q >= g.state.q - 1 ? a.voci.map(v => `${v.d > 0 ? '+' : ''}${Math.round(v.d)} ${NOME_MOTIVO[v.perche]}${v.con ? ` (${v.con})` : ''}`) : [];
-  return `<p class="fama-armi">La vostra fama d'armi è <b>${parolaFama(f)}</b> (${Math.round(f)} su 100)${voci.length ? `: ${a!.q === g.state.q ? "quest'anno" : "l'anno scorso"} ${voci.join(', ')}` : ''}.</p>`;
+  const forza = g.forzaSignore(), vista = forzaVista(p, forza);
+  return `<p class="fama-armi">La vostra fama d'armi è <b>${parolaFama(f)}</b> (${Math.round(f)} su 100)${voci.length ? `: ${a!.q === g.state.q ? "quest'anno" : "l'anno scorso"} ${voci.join(', ')}` : ''}.<br>La vostra forza è <b>${n(forza)}</b>${vista !== Math.round(forza) ? `, ma per la vostra fama alle città pare <b>${n(vista)}</b>` : ''}.</p>`;
+}
+
+/** La guerra alle città si muove dal menu Guerra di Spade e Castelli; il mercante delle vocazioni, che non l'ha, la trova nel cerchio. */
+export function menuGuerraCitta(g: Game): boolean {
+  return !!g.rules?.esercito && g.player.vocazione !== 'mercante';
+}
+
+/** Minacciare o muovere guerra a una città: i pulsanti, con le probabilità o il perché no. */
+function azioniGuerra(g: Game, j: number): string[] {
+  const p = g.player, v = p.vicine![j], q = g.state.q, forza = g.forzaSignore(), cb = casusDi(v, q);
+  if (v.sottomessa !== undefined || v.patto !== undefined) return [];
+  if (!perchéNonSottomessa(p, j, forza)) return [`<button data-act="cittaSottometti" data-i="${j}">Minacciatela</button><small>si sottomette: avete più di ${POTERE.minaccia} volte la sua forza</small>`];
+  const attacco = g.attaccoSignore(), no = perchéNoGuerra(p, j, q, attacco);
+  const altre = (p.vicine ?? []).map((_, k) => k).filter(k => k !== j).map(k => datiVicina(p, k).nome);
+  const sotto = no || `vi riesce circa ${suDieci(chanceGuerra(p, j, attacco))}${cb ? '' : altre.length ? `; senza una ragione vi alienerà ${altre.join(' e ')}, e i borghi` : '; senza una ragione i borghi vi saranno meno grati'}`;
+  return [`<button data-act="cittaGuerra" data-i="${j}" ${no ? 'disabled' : ''}>All'attacco</button><small>${sotto}</small>`];
+}
+
+/** Le città del cerchio in Trattati e alleanze: l'animo, il patto (o perché no), la sottomissione, e il pulsante del patto. */
+export function pattiCittaSezione(g: Game): string {
+  const p = g.player, vv = p.vicine ?? [];
+  if (!vv.length || !(g.state.scalars.vicine ?? []).length) return '';
+  const righe = vv.map((v, j) => {
+    const d = datiVicina(p, j), lega = (p.vicine ?? []).findIndex(w => w.richiesta?.q === g.state.q && w.richiesta.con === j);
+    const stato = v.patto !== undefined ? `<b>patto</b> dal ${900 + v.patto}`
+      : v.sottomessa !== undefined ? `<b>sottomessa</b> dal ${900 + v.sottomessa}<br><small>vi paga ${n(tributoSottomessa(p, j))} scudi l'anno</small>`
+      : v.richiesta?.q === g.state.q && v.richiesta.con !== undefined ? `<b>in lega con ${datiVicina(p, v.richiesta.con).nome}</b> contro di voi`
+      : lega >= 0 ? `<b>in lega con ${datiVicina(p, lega).nome}</b> contro di voi`
+      : 'nessun patto';
+    const no = v.patto === undefined && v.sottomessa === undefined ? perchéNoPatto(p, j) : '';
+    const azione = v.patto !== undefined || v.sottomessa !== undefined ? ''
+      : `<button data-act="cittaPatto" data-i="${j}" ${no ? 'disabled' : ''}>Patto: ${n(costoPatto(p, j))} scudi</button>${no ? `<br><small>${no}</small>` : ''}`;
+    return `<tr><td><div class="borgo-nome">${stemmaVicina(d.nome)}<span><b>${d.nome}</b> <small>${VOCAZIONE[d.vocazione]}, ${d.km} km</small><br><small>${ANIMO_CITTA[animoVicina(v)]} (${Math.round(v.animo)})</small></span></div></td>
+      <td>${stato}</td><td class="war-acts">${azione}</td></tr>`;
+  }).join('');
+  return `<h3>Le città del cerchio</h3>
+    <table class="ext-table pace-table citta-patti"><thead><tr><th>Città</th><th>Stato</th><th></th></tr></thead><tbody>${righe}</tbody></table>`;
+}
+
+/** Le regole dei patti con le città, per il riquadro «Come funzionano trattati e alleanze». */
+export function regolePattiCitta(g: Game): string {
+  if (!(g.player.vicine ?? []).length) return '';
+  return `<li><b>Le città del cerchio</b>: il patto si fa con una città che vi è amica (animo ${POTERE.patto.animo} o più) e costa scudi, secondo la sua gente. Col patto vi aiuta in guerra come un'alleata, si commercia senza le perdite del viaggio, e non le si può muovere guerra; si rompe se l'animo scende sotto fredda, o se la lasciate sola quando la sua rivale l'assale. La guerriera non fa il patto con chi ha la fama d'armi bassa; la mercantile, con chi l'ha alta, vi paga come protettore.</li>
+    <li><b>Le leghe</b>: le città sono di solito più piccole della vostra. Ma se vi indebolite (guerre, fazioni, carestie) una città più forte di voi può chiedervi un tributo, e due città che da sole non bastano possono chiederlo in lega, e assalirvi insieme se rifiutate. La guerriera e la mercantile, rivali, non si legano mai fra loro.</li>`;
+}
+
+/** Le città del cerchio nel menu Guerra: chi sono, che forza hanno, la ragione di guerra, e i pulsanti. */
+export function guerraCittaSezione(g: Game): string {
+  const p = g.player, q = g.state.q, vv = p.vicine ?? [];
+  if (!vv.length || !(g.state.scalars.vicine ?? []).length) return '';
+  const forza = g.forzaSignore();
+  const righe = vv.map((v, j) => {
+    const d = datiVicina(p, j), cb = casusDi(v, q);
+    const presi = (p.borghi ?? []).filter(b => b.presoDa === j).map(b => b.nome);
+    const stato = v.sottomessa !== undefined ? `vi è sottomessa dal ${900 + v.sottomessa}` : v.patto !== undefined ? `avete un patto dal ${900 + v.patto}: niente guerra` : '';
+    const note = [
+      cb ? `<b>ragione di guerra</b>: ${CASUS[cb.tipo]} (fino al ${900 + cb.fino})` : '',
+      presi.length ? `vi ha preso ${presi.join(' e ')}` : '',
+      stato,
+    ].filter(Boolean).map(x => `<small>${x}</small>`).join('<br>');
+    const azioni = azioniGuerra(g, j);
+    return `<tr>
+      <th scope="row" data-label="Città"><span class="feudo-cell">${stemmaVicina(d.nome)}<span>${d.nome}<br><small>${VOCAZIONE[d.vocazione]}, ${ANIMO_CITTA[animoVicina(v)]} (${Math.round(v.animo)})</small></span></span></th>
+      <td data-label="Distanza">${d.km} km</td>
+      <td data-label="Difesa">${n(potenzaVicina(p, j))}<br><small>${n(forzaVicina(p, j))} soldati</small></td>
+      <td data-label="Ragione" class="ragione">${note || '<small>nessuna ragione</small>'}</td>
+      <td data-label="" class="war-acts">${azioni.join('')}</td></tr>`;
+  }).join('');
+  return `<h3>Le città del cerchio</h3>
+    <p class="hint">La vostra forza è ${n(forza)}, e in campo potete portarne ${n(g.attaccoSignore())}. Potete muovere guerra a una città quando volete, una volta l'anno: ma le altre città del cerchio (non la sua rivale) si mettono in allarme e per qualche anno possono legarsi contro di voi, e i soldati che perdete lasciano il fortino sguarnito agli occhi delle loro spie. Con ${POTERE.minaccia} volte la sua forza si sottomette alla sola minaccia. Una guerra senza ragione vi aliena le altre città.</p>
+    <table class="ext-table war-table war-cols citta-guerra"><thead><tr><th>Città</th><th>Distanza</th><th>Difesa</th><th>Ragione</th><th></th></tr></thead><tbody>${righe}</tbody></table>`;
 }
 
 /** Il pannello dei borghi. */
@@ -409,6 +516,7 @@ export function renderBorghi(g: Game, say: string): string {
   const diviso = p.contadoDiviso === g.state.q - 1 ? `<div class="dispatches"><p><b>Siete conte!</b> Il contado non è più affare di ${ANSELMO}: ${bb.map(b => b.nome).join(', ').replace(/, ([^,]*)$/, ' e $1')} vi mandano i loro messi, e ognuno va trattato per sé. Da quest'anno vi chiedono uomini, vi mandano reclute, vi soccorrono quando vi assediano e vi pagano il vassallaggio.</p></div>` : '';
   return `${carta}${diviso}${notizieCitta(g)}${inizio(g)}${say ? `<p class="say">${say}</p>` : ''}
     ${cittaVicine(g)}${g.state.scalars.vicine?.length ? '<h4>I borghi</h4>' : ''}
+    ${consiglioAnselmo(g)}
     <p class="hint borghi-prezzi">Prezzi ogni mille misure. In città il grano si compra a ${sc.prezzo} e si vende a ${sc.prezzoVendita ?? sc.prezzo}: nei borghi costa al più il ${Math.round(BORGHI.scarto * 100)}% in più o in meno.</p>
     <table class="ext-table borghi"><thead><tr><th>Borgo</th><th>Come sta</th><th>Misure</th><th>Grano (nel granaio ${n(p.grano)})</th></tr></thead><tbody>${righe}</tbody></table>${covi(g)}
     ${regole(`<p>Ogni mille misure vengono a servirvi ${mille('vendi')} servi vendendo, ${mille('dona')} donando (e tanta gratitudine), ${mille('presta')} prestando
@@ -484,8 +592,42 @@ export const ANSELMO = 'Frate Anselmo';
 export const STILE_CONTADO: Record<StileContado, { nome: string; testo: string }> = {
   prudente: { nome: 'Prudente', testo: `Tiene il grano in città: ai borghi vende solo quello che avanza oltre un anno di scorta, e compra il loro grano in più solo se costa meno che al mercato.` },
   mercante: { nome: 'Mercante', testo: `Fa affari, e tiene solo un quarto d'anno di scorta: vende a chi paga almeno quanto il mercato della città, compra al mercato per rivendere quando un borgo paga di più, e fa scorta del grano dei borghi quando costa poco. Spende al più ${pct(CONTADO.tesoro.mercante)} scudi su cento del tesoro.` },
-  largo: { nome: 'Largo', testo: `Sfama il contado: tiene mezzo anno di scorta e dona il grano a chi muore di fame, comprandolo al mercato se serve, e vende agli altri quello che avanza. Rende meno, ma i borghi vi saranno grati, e da conte ve lo ricorderanno. Spende al più ${pct(CONTADO.tesoro.largo)} scudi su cento del tesoro.` },
+  largo: { nome: 'Largo', testo: `Sfama il contado: tiene mezzo anno di scorta e dona il grano a chi muore di fame, comprandolo al mercato se serve, e vende agli altri quello che avanza. Rende meno, ma i borghi vi saranno grati, e ve lo ricorderanno. Spende al più ${pct(CONTADO.tesoro.largo)} scudi su cento del tesoro.` },
 };
+
+/** Lo stile di cui si è chiesto consiglio a Frate Anselmo quest'anno (solo vista: non cambia niente nella partita). */
+let consiglio: { q: number; stile: StileContado } | null = null;
+
+/** Si chiede a Frate Anselmo che cosa farebbe con uno stile (un secondo clic sullo stesso lo richiude). */
+export function chiediAnselmo(g: Game, stile: StileContado): void {
+  consiglio = consiglio?.q === g.state.q && consiglio.stile === stile ? null : { q: g.state.q, stile };
+}
+
+/**
+ * Il consiglio di Frate Anselmo nel pannello dei borghi: tre pulsanti, uno per stile; quello scelto dice che cosa farebbe
+ * lui, chiusa la Delibera, col grano che resta (Game.previsioneContado su una copia). Non tratta: i borghi si trattano qui sotto.
+ */
+function consiglioAnselmo(g: Game): string {
+  if (pesteCitta(g.player, g.state.q)) return '';
+  const scelto = consiglio?.q === g.state.q ? consiglio.stile : null;
+  const stili = STILI_CONTADO.map(s => `<button data-act="anselmoConsiglio" data-stile="${s}" class="${s === scelto ? 'primary' : 'ghost'}" aria-pressed="${s === scelto}">${STILE_CONTADO[s].nome}</button>`).join('');
+  let detto = '';
+  if (scelto) {
+    const x = g.previsioneContado(scelto), a = x?.anno;
+    const cose = a ? [
+      a.comprato ? `comprerei <b>${n(a.comprato)}</b> misure dal grano in più dei borghi, per ${n(a.spesi)} scudi` : '',
+      a.mercato ? `comprerei <b>${n(a.mercato)}</b> misure al mercato per i borghi, per ${n(a.spesiMercato)} scudi` : '',
+      a.venduto ? `venderei <b>${n(a.venduto)}</b> misure ai borghi, per ${n(a.incassati)} scudi` : '',
+      a.donato ? `donerei <b>${n(a.donato)}</b> misure a chi muore di fame` : '',
+    ].filter(Boolean) : [];
+    const cosa = cose.length ? `${cose.join('; ').replace(/; ([^;]*)$/, ' e $1')}.` : 'non tratterei grano coi borghi: quel che vi resta è la scorta.';
+    const pane = x?.panePresunto ? ` Conto che al popolo diate il pane che chiede (${n(x.pane)} misure).` : '';
+    detto = `<p class="contado-stile"><b>${STILE_CONTADO[scelto].nome}.</b> ${STILE_CONTADO[scelto].testo}</p>
+      <div class="anselmo"><p class="say">«Fossi io, da ${STILE_CONTADO[scelto].nome.toLowerCase()}, chiusa la Delibera ${cosa}${pane} Ma la scelta è vostra: trattate qui sotto.»</p></div>`;
+  }
+  return `<details class="consiglio-anselmo"${scelto ? ' open' : ''}><summary>Chiedete consiglio a ${ANSELMO}</summary>
+    <div class="contado-stili">${stili}</div>${detto}</details>`;
+}
 
 /** Il contado in breve: anime, chi chiede grano, chi muore di fame. */
 function sommaContado(g: Game): { anime: number; chiedono: number; fame: number } {
