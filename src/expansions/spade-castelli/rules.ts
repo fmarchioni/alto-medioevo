@@ -63,7 +63,7 @@ import { ha, PERSONAGGI } from '../../domain/personaggi';
 import { aiutoInScudi } from '../../domain/vicine';
 import { cambiaFama } from '../../domain/fama';
 import { FEUDI } from '../../domain/rank';
-import { arruolaDaiBorghi, costoReclutaBorgo, FORTINO_CHIUSO, perdeSoccorso, pesteCitta, recluteDisponibili, uominiPartiti } from '../../domain/borghi';
+import { arruolaDaiBorghi, costoReclutaBorgo, mix, FORTINO_CHIUSO, perdeSoccorso, pesteCitta, recluteDisponibili, uominiPartiti } from '../../domain/borghi';
 import { INT } from '../../domain/economy';
 import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
@@ -72,6 +72,7 @@ import { borders } from '../../domain/geography';
 import { haOpera, prossimaOpera, RISPARMIO_DA } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
 import { forzaInBattaglia, rangoArruolando, rangoDopoBattaglia } from '../../domain/ranghi';
+import COMBAT from '../../battaglia/combat_config.json';
 import { ACRI_PER_ACQUISTO, CANTIERI, COSTS, MAX_ACRI } from '../../domain/investments';
 import { rankOf, soglieRango, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
@@ -111,10 +112,8 @@ export const MURA_MAX = 5;
 /** Costo di ciascun livello delle torri di guardia (il primo, il secondo, il terzo). */
 export const TORRE_COST = [600, 900, 1200] as const;
 export const TORRI_MAX = TORRE_COST.length;
-/** Dove arriva l'avviso delle torri: livello minimo per vederlo in ciascun momento dell'anno. */
-export const TORRE_ALERT: Record<'delibera' | 'dispendimenti' | 'guerra', number> = { delibera: 3, dispendimenti: 2, guerra: 1 };
-/** Livello delle torri che vede anche gli eserciti che arriveranno negli anni seguenti (sotto: solo l'assalto di quest'anno). */
-export const TORRE_LONTANO = 2;
+/** Quanto può sbagliare la voce sugli eserciti in arrivo (stimaNemici): fino a un quinto in più o in meno. */
+export const STIMA_NEMICI = 0.2;
 /** armi per ogni soldato arruolato */
 export const RECRUIT_COST = 2;
 /** soldo annuo per soldato, pagato a fine anno */
@@ -149,7 +148,7 @@ export const VOLUNTEERS_UNHAPPY = 0.5;
 const PREDA_SCONTENTA = 1.2;
 /** forza in battaglia di una leva arruolata con la guerra alle porte, nell'anno dell'arruolamento */
 export let LEVY_STRENGTH = 0.5;
-/** in guerra ogni cerchia di mura vale come 40 difensori e moltiplica la difesa: +50% per cerchia */
+/** in guerra ogni cerchia che i trabucchi non aprono vale come 40 difensori e moltiplica la difesa: +50% per cerchia */
 export let WALL_MEN = 40;
 export let WALL_BONUS = 0.5;
 /** catapulte: costo, manutenzione annua, quante ne servono per aprire una breccia in una cerchia */
@@ -395,6 +394,8 @@ export interface SpadeState extends CondotteState, GiogoState, ProtezioneState {
   muraNuove?: number[];
   /** arruolati nell'anno q da ciascun signore: tutti (n) e quelli con la guerra in vista (leve) */
   leve?: ({ q: number; n: number; leve: number } | null)[];
+  /** la leva forzata dell'anno q, per signore: quanti presi e su quanti servi si contava (src/expansions/spade-castelli/rules.ts, levaForzata) */
+  levaForzata?: ({ q: number; n: number; base: number } | null)[];
   /** ordine dei soldati contro le rivolte, per signore (false: lasciar fare; assente: reprimere) */
   reprimere?: (boolean | null)[];
   /** l'ultima rivolta repressa, per la vignetta dell'imprevisto: anno, signore, soldati mandati, quota spenta (0–1), umore perso */
@@ -470,17 +471,22 @@ export function completaMura(st: SpadeState): void {
 }
 /** Livello delle torri di guardia del signore `i`. */
 export const torriOf = (st: SpadeState, i: number) => st.torri?.[i] ?? 0;
-/**
- * Eserciti in avvicinamento che le torri del signore `i` possono avvistare:
- * partiti in un anno precedente (chi parte quest'anno è ancora oltre i monti).
- */
+/** Eserciti in avvicinamento al feudo del signore `i`: partiti in un anno precedente (chi parte quest'anno è ancora oltre i monti). */
 export const incomingOf = (g: Game, i: number) => campaignsOn(ss(g), i).filter(c => c.q < g.state.q);
-/** Avvistamenti visibili in un momento dell'anno, secondo il livello delle torri. */
-export function towerAlerts(g: Game, i: number, where: keyof typeof TORRE_ALERT): Campaign[] {
-  const lv = torriOf(ss(g), i);
-  if (lv < TORRE_ALERT[where]) return [];
-  // la torre più bassa vede solo chi è già sotto i monti: l'assalto di quest'anno
-  return lv >= TORRE_LONTANO ? incomingOf(g, i) : incomingOf(g, i).filter(c => c.arrive <= g.state.q);
+/**
+ * Gli eserciti nemici che arriveranno sotto le mura del signore `i` alla fine di quest'anno: lo sanno tutti dall'inizio
+ * dell'anno, torri o no (i mercanti li hanno incrociati, in piazza se ne parla). Chi arriverà più tardi, da un feudo lontano,
+ * ancora non si sa. Le torri di guardia non avvisano: servono in battaglia, con l'arciere di vedetta.
+ */
+export const nemiciInArrivo = (g: Game, i: number) => incomingOf(g, i).filter(c => c.arrive <= g.state.q);
+/**
+ * Quanti soldati si dice che porti l'esercito `c` (mercenari compresi): un numero indicativo, fino a STIMA_NEMICI in più o in
+ * meno, a cinquantine (a decine sotto i 200). Lo stesso per tutto l'anno: la voce non cambia a ogni sguardo.
+ */
+export function stimaNemici(c: Campaign): number {
+  const vero = Math.max(0, c.n + (c.merc ?? 0)), r = new Mulberry32(mix(c.owner, c.target, c.q, vero, 0x5717a));
+  const passo = vero < 200 ? 10 : 50;
+  return Math.max(passo, Math.round((vero * (1 + STIMA_NEMICI * (2 * r.next() - 1))) / passo) * passo);
 }
 /** Soldati del signore `i` mandati in difesa di un alleato (in viaggio o sul posto). */
 export const aidAwayOf = (st: SpadeState, i: number) => (st.aiuti ?? []).filter(a => a.owner === i).reduce((k, a) => k + a.n, 0);
@@ -621,11 +627,19 @@ export const bombardRings = (mura: number, cat = 0) => Math.max(0, cat / CATAPUL
 /** Quanto valgono di più i soldati di chi difende la sua città (Orlando Spaccamontagne). */
 export const vigoreDifesa = (p: Player) => (ha(p, 'orlando') ? 1 + PERSONAGGI.orlando.difesa : 1);
 
-/** Forza difensiva media di un feudo (senza il tiro), contro un esercito con `cat` catapulte. */
+/**
+ * Forza difensiva media di un feudo (senza il tiro), contro un esercito con `cat` catapulte: quanti soldati servono a chi assale
+ * per vincere una volta su due. Chi difende casa sua vale COMBAT.vantaggioDifesa volte (1.25: ci vuole il 25% in più), come
+ * nelle battaglie animate; i servi non combattono (come sul campo). Le cerchie che i trabucchi non riescono ad aprire contano
+ * di più: WALL_MEN difensori e +WALL_BONUS ciascuna.
+ */
+/** Quanto vale nella difesa del feudo un soldato in più (defenseOf), con le cerchie che restano in piedi davanti a `cat` catapulte. */
+export const valoreSoldato = (p: Player, mura: number, cat = 0) => vigoreDifesa(p) * COMBAT.vantaggioDifesa * (1 + WALL_BONUS * standingWalls(mura, cat));
+
 export function defenseOf(p: Player, soldati: number, mura: number, cat = 0): number {
   const m = standingWalls(mura, cat);
   // Orlando Spaccamontagne: i soldati che difendono la città valgono di più
-  return (soldati * vigoreDifesa(p) + INT(Math.max(0, p.servi) * MILITIA) + WALL_MEN * m) * (1 + WALL_BONUS * m);
+  return (soldati * vigoreDifesa(p) * COMBAT.vantaggioDifesa + WALL_MEN * m) * (1 + WALL_BONUS * m);
 }
 
 /**
@@ -772,6 +786,61 @@ export function recruit(g: Game, n: number): ActionResult {
   // con la guerra alle porte le reclute sono leve inesperte
   (st.leve ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: l.n + n, leve: l.leve + (warLooms(g, me) ? n : 0) };
   note(g, me, 'recruit', { n });
+  return { ok: true };
+}
+
+/**
+ * La leva forzata (menu Guerra, Esercito): oltre ai volontari, gli armati del signore vanno a prendere gli uomini nelle botteghe.
+ * Fino a `quota` dei servi l'anno, entro il tetto dell'esercito, con le armi pagate come per i volontari; con la guerra in vista
+ * sono leve inesperte come le altre. Ma i mercati e gli opifici restano senza braccia: quest'anno rendono `botteghe` volte la
+ * quota dei servi presa in meno (al più `bottegheMax`), e il popolo si arrabbia: l'umore cala di `umore` punti per ogni servo
+ * su cento preso.
+ */
+export const LEVA_FORZATA = { quota: 0.08, botteghe: 3, bottegheMax: 0.5, umore: 2 };
+
+/** La leva forzata del signore `i` quest'anno: quanti presi e la base (i servi prima della leva). */
+const levaDi = (g: Game, i: number) => {
+  const l = ss(g).levaForzata?.[i];
+  return l && l.q === g.state.q ? l : { q: g.state.q, n: 0, base: Math.max(0, g.state.players[i].servi) };
+};
+
+/** Quanti uomini si possono ancora prendere con la leva forzata quest'anno: la quota dei servi e il tetto dell'esercito. */
+export function levaForzataRoom(g: Game, i = g.state.current): number {
+  const st = ss(g), p = g.state.players[i], l = levaDi(g, i), army = st.soldati[i] + awayOf(st, i);
+  if (vietato(p, 'marcia')) return 0;
+  return Math.max(0, Math.min(INT(l.base * LEVA_FORZATA.quota) - l.n, maxArmy(p, army) - army, Math.max(0, p.servi)));
+}
+
+/** Quanto rendono meno mercati e opifici quest'anno, con `n` uomini presi in tutto su `base` servi (0..bottegheMax). */
+export const perditaBotteghe = (n: number, base: number) => Math.min(LEVA_FORZATA.bottegheMax, (LEVA_FORZATA.botteghe * n) / Math.max(1, base));
+
+/** Quanto cala l'umore prendendo `n` uomini su `base` servi. */
+export const rabbiaLeva = (n: number, base: number) => Math.round((LEVA_FORZATA.umore * 100 * n) / Math.max(1, base));
+
+/** La leva forzata: `n` uomini presi dalle botteghe, oltre ai volontari. */
+export function levaForzata(g: Game, n: number): ActionResult {
+  const no = phaseIs(g, 'investimenti');
+  if (no) return no;
+  const st = ss(g), me = g.state.current, p = g.player;
+  if (!isCount(n)) return { ok: false, reason: 'numero non valido' };
+  if (vietato(p, 'marcia')) return { ok: false, reason: 'la milizia del mercante non si fa con la leva forzata' };
+  const room = levaForzataRoom(g, me);
+  if (n > room) return { ok: false, reason: room > 0 ? `quest'anno la leva forzata può prendere ancora ${room} uomini` : 'quest\'anno la leva forzata non può prendere altri uomini' };
+  if (!canSpend(p, n * RECRUIT_COST)) return { ok: false, reason: 'tesoro e credito insufficienti per le armi' };
+  const l = levaDi(g, me), prima = rabbiaLeva(l.n, l.base);
+  p.servi -= n;
+  p.scudi -= n * RECRUIT_COST;
+  arruolaRango(st, me, n);
+  st.soldati[me] += n;
+  const lv = levyOf(g, me);
+  (st.leve ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: lv.n, leve: lv.leve + (warLooms(g, me) ? n : 0) };
+  (st.levaForzata ??= g.state.players.map(() => null))[me] = { q: g.state.q, n: l.n + n, base: l.base };
+  // le botteghe senza braccia: la rendita di quest'anno (azzerata all'inizio del prossimo turno)
+  g.state.scalars.levaForzata = 1 - perditaBotteghe(l.n + n, l.base);
+  const umore = rabbiaLeva(l.n + n, l.base) - prima;
+  // come la repressione: solo dove il popolo ha un umore (le gabelle)
+  if (umore > 0 && p.umore !== undefined) p.umore = Math.max(0, p.umore - umore);
+  note(g, me, 'levaForzata', { n, umore });
   return { ok: true };
 }
 
@@ -1785,11 +1854,11 @@ function botTreaty(c: BotCtx): void {
   const { g, level, log } = c;
   if (level === 'facile') return;
   const st = ss(g), me = g.state.current, p = g.player;
-  // solo gli eserciti che le sue torri hanno avvistato (entro la fine del turno), come per un giocatore
-  for (const foe of [...new Set(towerAlerts(g, me, 'guerra').map(k => k.owner))]) {
+  // solo gli eserciti che arrivano quest'anno, come per un giocatore
+  for (const foe of [...new Set(nemiciInArrivo(g, me).map(k => k.owner))]) {
     if (treatyBlock(g, foe) || feud(g, me, foe).conto > 0) continue;
-    // l'esercito in marcia è segreto: si stima come per le difese, dai soldati noti e da quelli lontani
-    const force = guessSoldiers(g, me, foe) + awayOf(st, foe) * 0.5;
+    // quanti soldati porta lo dice la voce, come al giocatore
+    const force = nemiciInArrivo(g, me).filter(k => k.owner === foe).reduce((a, k) => a + stimaNemici(k), 0);
     if (defenseOf(p, st.soldati[me], st.mura[me]) >= force * 1.2) continue;
     const dono = Math.floor(Math.min(Math.max(0, p.scudi) * 0.4, lootOf(g, p) * 0.8) / 50) * 50;
     const r = proposeTreaty(g, foe, 3, dono);
@@ -2264,20 +2333,19 @@ function botJoinAlly(c: BotCtx): void {
   }
 }
 
-/** Signori del computer: con un esercito avvistato più forte delle difese, chiedono aiuto all'alleato. */
+/** Signori del computer: con un esercito in arrivo più forte delle difese, chiedono aiuto all'alleato. */
 function botAskAid(c: BotCtx): void {
   const { g, level, log } = c;
   if (level === 'facile') return;
   const st = ss(g), me = g.state.current, p = g.player, ally = allyOf(st, me);
   if (ally === null || aidBlock(g)) return;
-  const seen = towerAlerts(g, me, 'guerra');
-  const foe = seen.reduce((a, k) => a + guessSoldiers(g, me, k.owner) + awayOf(st, k.owner) * 0.5, 0) + siegesOn(st, me).reduce((a, s) => a + s.n, 0);
+  const foe = nemiciInArrivo(g, me).reduce((a, k) => a + stimaNemici(k), 0) + siegesOn(st, me).reduce((a, s) => a + s.n, 0);
   if (!foe) return;
   const def = defenseOf(p, st.soldati[me] + aidAtOf(st, me, g.state.q + 1), st.mura[me]);
   if (def >= foe * 1.1) return;
   const room = aidRoom(g, ally);
   const max = room.soldati || Math.floor(room.scudi / AIUTO_SCUDI);
-  const n = Math.min(max, Math.ceil((foe * 1.1 - def) / (1 + WALL_BONUS * st.mura[me])));
+  const n = Math.min(max, Math.ceil((foe * 1.1 - def) / valoreSoldato(p, st.mura[me])));
   if (n <= 0) return;
   const r = requestAid(g, n);
   if (r.ok) log.push(`chiede aiuto a ${g.state.players[ally].name}${r.answered ? (r.accepted ? `: ${r.sent ? `${r.sent} soldati` : `${r.scudi} scudi`}` : ': negato') : ''}`);
@@ -2314,7 +2382,7 @@ function botProtezione(c: BotCtx): void {
   }
   if (propostaDi(st, me) || q < 3) return;
   const minaccia = threatOf(g, me), def = defenseOf(p, st.soldati[me], st.mura[me]);
-  const temo = recentlyAttacked(st, me, q) > 0 || towerAlerts(g, me, 'dispendimenti').length > 0 || minaccia > def;
+  const temo = recentlyAttacked(st, me, q) > 0 || nemiciInArrivo(g, me).length > 0 || minaccia > def;
   if (!temo && rnd() >= 0.08) return;
   // i soldati che mancano alla difesa, a cinquantine, entro la quota che il tesoro regge
   const voglio = Math.max(PROTEZIONE_MIN, Math.min(1000, Math.ceil(Math.max(minaccia - def * 0.5, 150) / 50) * 50));
@@ -2426,10 +2494,10 @@ function botCards(c: BotCtx): void {
   const { g, level, rnd, log } = c;
   const st = ss(g), me = g.state.current, p = g.player;
   if (!handOf(st, me).length || playedThisYear(g, st, me)) return;
-  const threatened = siegesOn(st, me).length > 0 || towerAlerts(g, me, 'dispendimenti').length > 0;
-  // tregua: sotto un assedio che non si regge, o con un esercito avvistato e poca difesa
+  const threatened = siegesOn(st, me).length > 0 || nemiciInArrivo(g, me).length > 0;
+  // tregua: sotto un assedio che non si regge, o con un esercito in arrivo e poca difesa
   if (cardOf(st, me, 'tregua') && threatened) {
-    const foe = Math.max(0, ...siegesOn(st, me).map(s => s.n), ...towerAlerts(g, me, 'dispendimenti').map(x => x.n));
+    const foe = Math.max(0, ...siegesOn(st, me).map(s => s.n), ...nemiciInArrivo(g, me).map(stimaNemici));
     const weak = defenseOf(p, st.soldati[me] + mercsOf(g, st, me), st.mura[me]) < foe * (level === 'difficile' ? 1.2 : 1);
     if ((weak || level === 'facile') && invokeTruce(g).ok) return void log.push('invoca la tregua di Dio');
   }
@@ -2608,14 +2676,20 @@ function botDefend(c: BotCtx): void {
     const k = Math.min(manca, recruitRoom(g), Math.floor(Math.max(0, p.scudi - reserve) / (RECRUIT_COST + 2 * SOLDO)));
     if (k > 0 && recruit(g, k).ok) log.push(`arruola ${k} soldati per il presidio`);
   }
-  // le torri hanno avvistato un esercito: si arruola contro quanti soldati ha chi lo manda (stimati)
-  const seen = towerAlerts(g, me, 'guerra');
+  // un esercito arriva quest'anno: si arruola contro quanti soldati si dice che porti, contando le leve per quel che valgono
+  const seen = nemiciInArrivo(g, me);
   if (seen.length && level !== 'facile') {
-    const foe = seen.reduce((a, c) => a + guessSoldiers(g, me, c.owner) + awayOf(st, c.owner) * 0.5, 0);
-    const def = defenseOf(p, st.soldati[me], st.mura[me]);
-    const k = Math.min(recruitRoom(g), Math.ceil((foe * 1.1 - def) / (1 + WALL_BONUS * st.mura[me])), Math.floor(Math.max(0, p.scudi - 200) / RECRUIT_COST));
-    if (k > 0 && recruit(g, k).ok) log.push(`le torri avvistano un esercito: arruola ${k} soldati`);
-    botRecluteBorghi(c, Math.ceil((foe * 1.1 - defenseOf(p, st.soldati[me], st.mura[me])) / (1 + WALL_BONUS * st.mura[me])), 200);
+    const foe = seen.reduce((a, c) => a + stimaNemici(c), 0);
+    const manca = () => foe * 1.1 - defenseOf(p, fieldSoldiers(g, me), st.mura[me]);
+    const perUomo = (warLooms(g, me) ? LEVY_STRENGTH : 1) * valoreSoldato(p, st.mura[me]), uomini = () => Math.ceil(manca() / perUomo);
+    const k = Math.min(recruitRoom(g), uomini(), Math.floor(Math.max(0, p.scudi - 200) / RECRUIT_COST));
+    if (k > 0 && recruit(g, k).ok) log.push(`un esercito è in arrivo: arruola ${k} soldati`);
+    botRecluteBorghi(c, uomini(), 200);
+    // i volontari e i borghi non bastano: la leva forzata, che il medio usa solo se manca molto (un quinto dell'esercito nemico)
+    if (manca() > (level === 'difficile' ? 0 : foe * 0.2)) {
+      const f = Math.min(levaForzataRoom(g), uomini(), Math.floor(Math.max(0, p.scudi - 200) / RECRUIT_COST));
+      if (f > 0 && levaForzata(g, f).ok) log.push(`un esercito è in arrivo: leva forzata di ${f} uomini`);
+    }
   }
 }
 
@@ -2638,9 +2712,9 @@ function botUnderSiege(c: BotCtx): void {
       const army = st.soldati[me] + awayOf(st, me);
       const room = maxArmy(p, army) - army;
       // soldati che servono, al netto della moltiplicazione delle mura in piedi
-      const k = Math.min(room, recruitRoom(g), Math.ceil((need - def()) / (1 + WALL_BONUS * standingWalls(st.mura[me], s.cat))) + 1, Math.floor(Math.max(0, p.scudi) / RECRUIT_COST));
+      const k = Math.min(room, recruitRoom(g), Math.ceil((need - def()) / valoreSoldato(p, st.mura[me], s.cat)) + 1, Math.floor(Math.max(0, p.scudi) / RECRUIT_COST));
       if (k > 0 && recruit(g, k).ok) log.push(`arruola ${k} soldati contro l'assedio di ${g.state.players[s.owner].name}`);
-      botRecluteBorghi(c, Math.ceil((need - def()) / (1 + WALL_BONUS * standingWalls(st.mura[me], s.cat))) + 1, 0);
+      botRecluteBorghi(c, Math.ceil((need - def()) / valoreSoldato(p, st.mura[me], s.cat)) + 1, 0);
     }
     const hopeless = winChance(s.n, def(), rnd) > 0.5;
     const pay = level === 'difficile' ? hopeless : level === 'medio' ? hopeless && rnd() < 0.7 : rnd() < 0.3;

@@ -224,6 +224,7 @@ export function renderLive(g: Game, r: Rates): string {
       <tr><td>Macina</td><td>${n(pv.macina)}</td></tr>
       <tr><td>Commerzio <small>(mercati ${n(pv.mercati)} + opifici ${n(pv.opifici)})</small></td><td>${n(pv.commerzio)}</td></tr>
       ${sc.mercatiPeste !== undefined && pv.mercati > 0 ? `<tr class="warn"><td colspan="2">Per la peste i mercati rendono il ${Math.round((1 - sc.mercatiPeste) * 100)}% in meno</td></tr>` : ''}
+      ${sc.levaForzata !== undefined && pv.commerzio > 0 ? `<tr class="warn"><td colspan="2">Per la leva forzata mercati e opifici rendono il ${Math.round((1 - sc.levaForzata) * 100)}% in meno</td></tr>` : ''}
       ${pv.correttivo !== 1 && !reform ? `<tr><td>Riduzione oltre ${RATE_SUM_CAP} punti</td><td>×${pv.correttivo.toFixed(3)}</td></tr>` : ''}
       <tr class="tot"><td>Rendita dell'anno</td><td>${n(pv.totale)} scudi</td></tr>
       ${hasEffetto(p, 'decima') ? `<tr><td>Decima del vescovo <small>(${Math.round(DECIMA * 100)}%)</small></td><td>−${n(pv.totale * DECIMA)}</td></tr>` : ''}

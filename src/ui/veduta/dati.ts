@@ -2,6 +2,7 @@
  * I dati della veduta del reame (index.ts) letti dalla partita: il cerchio del signore, le sue città vicine con l'animo, le
  * città degli altri signori e quello che è passato nell'anno fra la città, i borghi e le città (dalla cronaca).
  */
+import { pesteCitta } from '../../domain/borghi';
 import { cerchio } from '../../domain/contado';
 import { animoVicina, datiVicina } from '../../domain/vicine';
 import type { GameState, Player } from '../../domain/types';
@@ -24,7 +25,7 @@ export function datiVeduta(st: GameState, i: number, chi: Player, model: CityMod
     return { nome: dv.nome, gente: Math.round(v.gente), sotto: `${dv.km} km · ${stato}` };
   });
   const rivali = st.players.flatMap((p, k) => (k === i || p.feudo === chi.feudo || p.caduto !== undefined ? []
-    : [{ feudo: p.feudo, model: cityModel(p, cityExtra(st, k, 'estate')), servi: Math.round(p.servi), sotto: p.name }]));
+    : [{ feudo: p.feudo, model: cityModel(p, cityExtra(st, k, 'estate')), servi: Math.round(p.servi), sotto: p.name, ...(pesteCitta(p, q) ? { peste: true } : {}) }]));
   return { feudo: chi.feudo, livello: cerchio(chi), player: chi, model, q, vicine, rivali, rotte: rotteDellAnno(st, i, chi, 900 + q) };
 }
 

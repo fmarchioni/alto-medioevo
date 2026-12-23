@@ -6,7 +6,7 @@
  * - Salva in modo permanente: scrive i valori in impostazioni.json (solo col server di sviluppo) e li applica.
  * Sta in un velo suo sopra la pagina, fuori dal ridisegno dell'app.
  */
-import { differenze, PARAMETRI, PUO_SALVARE, salvaSuDisco, SEZIONI, valoreDisco, type Parametro, type Valore, type Valori } from '../impostazioni/registro';
+import { differenze, IN_EVIDENZA, PARAMETRI, PUO_SALVARE, salvaSuDisco, SEZIONI, valoreDisco, type Parametro, type Valore, type Valori } from '../impostazioni/registro';
 import { c64ify } from './theme';
 
 /** Anche senza accenti, che il font C64 non ha (prima degli escape: le virgolette basse diventano "). */
@@ -36,14 +36,22 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
       <button type="button" class="ghost imp-chiudi" aria-label="chiudi">✕</button>
     </header>
     <p class="imp-aiuto">Applica vale solo per la partita che cominciate. Reset riporta ai valori salvati su disco; Salva in modo permanente li scrive su disco${PUO_SALVARE ? '' : ' (solo col gioco avviato da avvia-gioco.bat)'}. In giallo i valori diversi dal disco.</p>
-    <div class="imp-corpo">${SEZIONI.map(s => `
-      <details class="imp-sezione" ${s.id === 'economia' ? 'open' : ''}>
+    <div class="imp-corpo">
+      <details class="imp-sezione imp-evidenza" open>
+        <summary>I più importanti <small>(${IN_EVIDENZA.length})</small></summary>
+        <details class="imp-gruppo" open>
+          <summary>I cinque numeri che cambiano di più la partita</summary>
+          <p class="imp-nota">Gli stessi parametri delle loro sezioni, qui sotto: cambiarli qui o là è la stessa cosa.</p>
+          <table class="imp-tabella"><tbody>${IN_EVIDENZA.map(e => riga(e.parametro, e.perche)).join('')}</tbody></table>
+        </details>
+      </details>${SEZIONI.map(s => `
+      <details class="imp-sezione">
         <summary>${esc(s.titolo)} <small>(${s.gruppi.reduce((n, g) => n + g.parametri.length, 0)})</small></summary>
         ${s.gruppi.map(g => `
-        <details class="imp-gruppo" ${s.id === 'economia' ? 'open' : ''}>
+        <details class="imp-gruppo">
           <summary>${esc(g.titolo)} <small>(${g.parametri.length})</small></summary>
           ${g.nota ? `<p class="imp-nota">${esc(g.nota)}</p>` : ''}
-          <table class="imp-tabella"><tbody>${g.parametri.map(riga).join('')}</tbody></table>
+          <table class="imp-tabella"><tbody>${g.parametri.map(p => riga(p)).join('')}</tbody></table>
         </details>`).join('')}
       </details>`).join('')}
     </div>
@@ -58,13 +66,13 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
     </footer>
   </section>`;
 
-  function riga(p: Parametro): string {
+  function riga(p: Parametro, perche?: string): string {
     const v = valori[p.chiave] ?? p.get();
     const input = typeof p.codice === 'boolean'
       ? `<input type="checkbox" data-k="${esc(p.chiave)}" ${v ? 'checked' : ''}>`
       : `<input type="number" step="any" data-k="${esc(p.chiave)}" value="${esc(mostra(v))}">`;
     return `<tr data-riga="${esc(p.chiave)}" data-cerca="${esc(`${p.nome} ${p.nota ?? ''}`.toLowerCase())}">
-      <th scope="row"><code>${esc(p.nome)}</code>${p.nota ? `<small>${esc(p.nota)}</small>` : ''}</th>
+      <th scope="row"><code>${esc(p.nome)}</code>${perche ? `<small>${esc(perche)}</small>` : p.nota ? `<small>${esc(p.nota)}</small>` : ''}</th>
       <td>${input}</td>
       <td class="imp-disco"></td>
     </tr>`;
@@ -76,13 +84,16 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
 
   /** Segna le righe diverse dal disco, e sotto il valore del disco (e del codice, se diverso). */
   function segna(): void {
+    // le righe per chiave, lette una volta sola: un parametro in evidenza ne ha due (in cima e nella sua sezione)
+    const righe = new Map<string, HTMLElement[]>();
+    for (const tr of velo.querySelectorAll<HTMLElement>('tr[data-riga]')) (righe.get(tr.dataset.riga!) ?? righe.set(tr.dataset.riga!, []).get(tr.dataset.riga!)!).push(tr);
     for (const p of PARAMETRI) {
-      const tr = velo.querySelector<HTMLElement>(`tr[data-riga="${CSS.escape(p.chiave)}"]`);
-      if (!tr) continue;
-      const d = valoreDisco(p.chiave), cambiato = valori[p.chiave] !== d;
-      tr.classList.toggle('cambiato', cambiato);
-      const nota = [cambiato ? `disco: ${mostra(d)}` : '', d !== p.codice ? `codice: ${mostra(p.codice)}` : ''].filter(Boolean).join(' · ');
-      tr.querySelector('.imp-disco')!.textContent = c64ify(nota);
+      for (const tr of righe.get(p.chiave) ?? []) {
+        const d = valoreDisco(p.chiave), cambiato = valori[p.chiave] !== d;
+        tr.classList.toggle('cambiato', cambiato);
+        const nota = [cambiato ? `disco: ${mostra(d)}` : '', d !== p.codice ? `codice: ${mostra(p.codice)}` : ''].filter(Boolean).join(' · ');
+        tr.querySelector('.imp-disco')!.textContent = c64ify(nota);
+      }
     }
     filtra();
   }
@@ -130,6 +141,12 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
       el.classList.toggle('errato', !Number.isFinite(n));
       if (!Number.isFinite(n)) return;
       valori[k] = n;
+    }
+    // l'altra riga dello stesso parametro (in evidenza e nella sua sezione) segue
+    for (const altro of velo.querySelectorAll<HTMLInputElement>(`input[data-k="${CSS.escape(k)}"]`)) {
+      if (altro === el) continue;
+      if (altro.type === 'checkbox') altro.checked = el.checked;
+      else altro.value = el.value;
     }
     dice('');
     segna();

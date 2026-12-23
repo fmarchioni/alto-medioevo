@@ -96,6 +96,11 @@ export interface Setup {
   popolo?: { uomini: number; arcieri: number; merli?: number };
   /** la cavalleria di ciascuna parte (uomini, presi dai fanti): vedi CAVALLERIA */
   cavalleria?: { att?: number; dif?: number };
+  /**
+   * Una guerra fra signori o con una città vicina (non le fazioni né i briganti): dietro le mura chi difende ha la tenacia e la
+   * porta di COMBAT.fraSignori, tarate perché chi assale con COMBAT.vantaggioDifesa volte i soldati vinca una volta su due.
+   */
+  fraSignori?: boolean;
   /** la battaglia a tabella (regista.ts): senza mura, chi cade e la rotta li decide la tabella (prova, 2026-12-10) */
   tabella?: boolean;
   /** l'aiuto che i borghi amici manderebbero a chi difende, se il messaggero passa (SOCCORSO): soldati e servi armati */
@@ -337,10 +342,24 @@ function versoCitta(x: number, y: number): [number, number] {
 const fuori = (gx: number, gy: number, m = 1) => Math.max(Math.abs(gx - C), Math.abs(gy - C)) > RING_2 + m;
 /** chi sta proprio sotto le mura prende anche i sassi */
 const SASSI = 1.6;
-const HP_MURA: Record<string, number> = { mura: 650, torre: 900, porta: 900 };
+/**
+ * I punti vita dei pezzi della cerchia (COMBAT.mura.hp: mura, torre, porta). Fra signori (Setup.fraSignori) la porta è quella di
+ * COMBAT.fraSignori, più debole: con la tenacia tiene il vantaggio di chi difende a COMBAT.vantaggioDifesa.
+ */
+const HP_MURA = (k: string, fraSignori?: boolean) => (fraSignori && k === 'porta' ? COMBAT.fraSignori.porta : (COMBAT.mura.hp as Record<string, number>)[k]);
 
-/** chi difende casa sua resiste di più: la manopola della difficoltà */
-const TENACIA = 1.15;
+/**
+ * Il vantaggio di chi difende casa sua nella guerra fra signori: COMBAT.vantaggioDifesa dice quante volte i soldati di chi difende
+ * servono a chi assale per vincere una volta su due (1.25: il 25% in più), con le mura o senza. Il motore lo traduce nella
+ * resistenza dei difensori con la retta misurata da tools/taratura/torri.run.ts: a vantaggioDifesa = rif la tenacia è
+ * tenaciaMura (dietro le mura) o tenaciaCampo (la città senza mura); ogni 0.1 in più di vantaggio aggiunge 0.1 × pendenza.
+ */
+export function tenaciaFraSignori(mura: boolean): number {
+  const f = COMBAT.fraSignori, dv = COMBAT.vantaggioDifesa - f.rif;
+  return Math.max(0.3, mura ? f.tenaciaMura + f.pendenzaMura * dv : f.tenaciaCampo + f.pendenzaCampo * dv);
+}
+/** chi difende casa sua resiste di più, dietro le mura: la manopola della difficoltà degli assedi (COMBAT.mura.tenacia; fra signori vantaggioDifesa) */
+const tenacia = (fraSignori?: boolean) => (fraSignori ? tenaciaFraSignori(true) : COMBAT.mura.tenacia);
 /**
  * A cavallo: velocità, resistenza e danno in più (per fanti e arcieri), e la carica: il primo colpo in mischia vale `carica` volte.
  * L'ariete: lento, robusto, coperto (le frecce gli fanno `frecce` del danno, l'olio bollente `olio`), batte la porta da sotto
@@ -647,7 +666,7 @@ export class Assalto {
     for (const o of this.model.objects) {
       if (o.size < 1 || o.kind === 'vigna') continue;
       const forte = o.kind === 'mura' || o.kind === 'torre' || o.kind === 'porta';
-      const max = forte ? HP_MURA[o.kind] : o.kind === 'palazzo' ? Infinity : 300;
+      const max = forte ? HP_MURA(o.kind, setup.fraSignori) : o.kind === 'palazzo' ? Infinity : 300;
       const s: Struttura = { o, hp: max, max, forte, giu: false, giro: o.id.startsWith('mura-1-') ? giro.indexOf(tileKey(o.gx, o.gy)) : -1, colpita: 9 };
       this.strutture.push(s);
       if (s.giro >= 0) this.cerchia[s.giro] = s;
@@ -1090,9 +1109,9 @@ export class Assalto {
     return !!this.setup.strategiaDif && !this.cerchia.length && !this.setup.campale;
   }
 
-  /** La resistenza in più di chi difende: dietro le mura TENACIA; in campo aperto COMBAT.campoAperto.tenacia (a pari forze, pari). */
+  /** La resistenza in più di chi difende: dietro le mura TENACIA; senza mura COMBAT.campoAperto.tenacia (a pari forze, pari), fra signori vantaggioDifesa. */
   private tenacia(): number {
-    return this.cerchia.length ? TENACIA : COMBAT.campoAperto.tenacia;
+    return this.cerchia.length ? tenacia(this.setup.fraSignori) : this.setup.fraSignori ? tenaciaFraSignori(false) : COMBAT.campoAperto.tenacia;
   }
 
   /** il rango cambia danno e resistenza dei soldati */
@@ -1176,7 +1195,7 @@ export class Assalto {
       const u = this.nuova('dif', 'arciere', s.o.gx + 0.5, s.o.gy + 0.5);
       u.posto = k;
       // le mura restano fuori dal motore: chi ci sta sopra ha la vita di prima
-      u.hp = u.max = STAT.arciere.hp * TENACIA * this.forza('dif', 'arciere');
+      u.hp = u.max = STAT.arciere.hp * tenacia(this.setup.fraSignori) * this.forza('dif', 'arciere');
     }
     const libere: [number, number][] = [];
     for (let gx = 5; gx < 20; gx++) for (let gy = 14; gy < 20; gy++) if (this.libera(gx, gy)) libere.push([gx, gy]);

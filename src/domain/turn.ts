@@ -129,6 +129,9 @@ const BOT_FORZA: Record<BotLevel, number> = { facile: 0, medio: 1, difficile: 2 
 
 const isQuantity = (n: number) => Number.isInteger(n) && n >= 0;
 
+/** Le azioni verso le città del cerchio: dal commercio (Trattati, il cerchio) e dai dispendimenti (il menu Guerra). */
+const FASI_CITTA: GameState['phase']['kind'][] = ['commercio', 'investimenti'];
+
 export class Game {
   constructor(
     public state: GameState,
@@ -242,8 +245,8 @@ export class Game {
     }
   }
 
-  private expect(kind: GameState['phase']['kind']): void {
-    if (this.state.phase.kind !== kind) throw new Error(`azione non valida nella fase ${this.state.phase.kind}`);
+  private expect(kind: GameState['phase']['kind'] | GameState['phase']['kind'][]): void {
+    if (Array.isArray(kind) ? !kind.includes(this.state.phase.kind) : this.state.phase.kind !== kind) throw new Error(`azione non valida nella fase ${this.state.phase.kind}`);
   }
 
   /**
@@ -1494,6 +1497,7 @@ export class Game {
     const st = this.state, p = this.player, sc = st.scalars;
     delete sc.borghiInizio;
     delete sc.mercatiPeste;
+    delete sc.levaForzata;
     delete sc.uominiTornati;
     delete sc.derubati;
     delete p.cantieri;
@@ -1672,7 +1676,7 @@ export class Game {
 
   /** La risposta a quello che chiede la città j (un tributo, o aiuto nella sua guerra): `si` paga o manda. */
   rispondiCitta(j: number, si: boolean, difesa?: { campo?: CampoCitta & { soccorso?: CadutiSoccorso } }): ActionResult & { esito?: EsitoRisposta } {
-    this.expect('commercio');
+    this.expect(FASI_CITTA);
     const p = this.player;
     const r = rispondiAllaCitta(p, j, si, this.state.q, this.attoriPotere(), difesa && { forza: this.forzaSignore(), soldati: this.levaSoldati(), ...(difesa.campo ? { campo: difesa.campo } : {}) });
     if (!r.ok || !r.esito) return r;
@@ -1687,7 +1691,7 @@ export class Game {
 
   /** La città j si sottomette alla minaccia (con POTERE.minaccia volte la sua forza). */
   sottomettiCitta(j: number): ActionResult {
-    this.expect('commercio');
+    this.expect(FASI_CITTA);
     const p = this.player, r = sottometti(p, j, this.state.q, this.forzaSignore());
     if (!r.ok) return r;
     const nome = datiVicina(p, j).nome;
@@ -1702,7 +1706,7 @@ export class Game {
    * sul campo (battaglie animate), al posto dei dadi.
    */
   guerraCitta(j: number, campo?: CampoCitta): ActionResult & { esito?: EsitoGuerra } {
-    this.expect('commercio');
+    this.expect(FASI_CITTA);
     const p = this.player, r = muoviGuerra(p, j, this.state.q, { attacco: this.attaccoSignore(), soldati: this.levaSoldati(), ...(campo ? { campo } : {}) }, this.attoriPotere());
     if (!r.ok || !r.esito) return r;
     this.log(`muove guerra a ${datiVicina(p, j).nome}${r.esito.giusta ? '' : ' senza ragione'}: ${r.esito.win ? 'vince' : 'perde'}`);
@@ -1713,7 +1717,7 @@ export class Game {
 
   /** Il patto con la città amica j. */
   pattoCitta(j: number): ActionResult {
-    this.expect('commercio');
+    this.expect(FASI_CITTA);
     const p = this.player, r = faiPatto(p, j, this.state.q);
     if (!r.ok) return r;
     const nome = datiVicina(p, j).nome;

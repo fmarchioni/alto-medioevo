@@ -13,7 +13,7 @@
  * Messere e conte restano sulla città dal vivo (src/ui/citta). La veduta usa i dati del rilievo in public/geo (Terrarium,
  * AWS Open Data) e i fiumi e laghi di Natural Earth (pubblico dominio).
  */
-import { creaBorghi } from '../../domain/borghi';
+import { borgoMalato, creaBorghi, pesteCitta } from '../../domain/borghi';
 import { createPlayer } from '../../domain/turn';
 import type { Player } from '../../domain/types';
 import { c64ify } from '../theme';
@@ -33,7 +33,7 @@ export type Merce = 'grano' | 'servi' | 'soldati';
 /** Una città del cerchio (VICINE_DATI, dalla più vicina): nome, abitanti e la riga sotto il nome (distanza, animo). */
 export interface VicinaVeduta { nome: string; gente: number; sotto: string }
 /** La città di un altro signore: si disegna se cade nella veduta del granducato. */
-export interface RivaleVeduta { feudo: number; model: CityModel; servi: number; sotto: string }
+export interface RivaleVeduta { feudo: number; model: CityModel; servi: number; sotto: string; /** la peste è nella sua città */ peste?: boolean }
 /** Quel che è passato nell'anno fra due abitati (per nome: la città del signore, un suo borgo, una città vicina). */
 export interface RottaVeduta { da: string; a: string; merce: Merce; quanti: number }
 
@@ -214,6 +214,8 @@ interface Pezzo {
   feudo?: number;
   /** il borgo: la sua città */
   di?: Pezzo;
+  /** c'è la peste: un teschio sotto il nome */
+  peste?: boolean;
 }
 type Box = [number, number, number, number];
 interface Linea { pts: Pt[]; largo: number; da: number }
@@ -298,14 +300,15 @@ function nuovaScena(d: DatiVeduta): Scena {
         const objects = b.objects.filter(ob => ob.kind !== 'mulino');
         const m: CityModel = { seed: model.seed, ground, objects, roads: [], extent: 0, core: 0, key: '', radura };
         pezzi.push({ tipo: 'borgo', nome: b.nome, abitanti: b.abitanti, da: Math.max(1, da), at: dove, geo: P.geo(dove), o: { x: dove.x - qui.x, y: dove.y - qui.y },
-          mondo: { x0: qui.x - 560, y0: qui.y - 380, w: 1120, h: 820, ss: ss * 0.8 }, model: m, sfuma: { cx: qui.x, cy: qui.y + 16, rx: 500, ry: 290, dentro: 0.55 }, layer: null, alpha: 0, di: citta });
+          mondo: { x0: qui.x - 560, y0: qui.y - 380, w: 1120, h: 820, ss: ss * 0.8 }, model: m, sfuma: { cx: qui.x, cy: qui.y + 16, rx: 500, ry: 290, dentro: 0.55 }, layer: null, alpha: 0, di: citta,
+          ...(citta.mia && borgoMalato(p, i, q) ? { peste: true } : {}) });
       });
     });
   }
 
   // la città del signore, coi suoi borghi veri (la veduta non tocca il signore: i borghi si leggono da una copia)
   const servi = Math.max(0, Math.round(d.player.servi));
-  aggiungiCitta(FEUDI[feudo].nome, geoDi(FEUDI[feudo]), { ...d.player }, d.model, d.q, servi, 0, 1.25, { mia: true, feudo }, BORGHI_VERI[feudo]);
+  aggiungiCitta(FEUDI[feudo].nome, geoDi(FEUDI[feudo]), { ...d.player }, d.model, d.q, servi, 0, 1.25, { mia: true, feudo, peste: pesteCitta(d.player, d.q) }, BORGHI_VERI[feudo]);
   // le città del cerchio: la prima da conte, le altre da duca; i loro borghi sono una parte della città
   d.vicine.forEach((v, k) => {
     const luogo = luogoVicina(v.nome);
@@ -344,7 +347,7 @@ function nuovaScena(d: DatiVeduta): Scena {
     const w = P.mondo(geoDi(FEUDI[r.feudo])), rr = vista.rect, mx = rr.w / 3 - 60 / vista.z, my = rr.h / 3 - 60 / vista.z;
     if (!d.italia && (Math.abs(w.x - vista.x) > mx || Math.abs(w.y - vista.y) > my)) continue;
     RIVALI.add(r.feudo);
-    aggiungiCitta(FEUDI[r.feudo].nome, geoDi(FEUDI[r.feudo]), cittadino(r.feudo, r.servi), r.model, d.q, r.servi, 3, 0.35, { rivale: true, sotto: r.sotto, feudo: r.feudo });
+    aggiungiCitta(FEUDI[r.feudo].nome, geoDi(FEUDI[r.feudo]), cittadino(r.feudo, r.servi), r.model, d.q, r.servi, 3, 0.35, { rivale: true, sotto: r.sotto, feudo: r.feudo, ...(r.peste ? { peste: true } : {}) });
   }
   // tutta l'Italia: anche i capoluoghi senza un signore in partita, come città medie
   if (d.italia) FEUDI.forEach((f, i) => {
@@ -692,17 +695,33 @@ function nuovaScena(d: DatiVeduta): Scena {
     const dx = b.x - a.x, dy = b.y - a.y, cx = (a.x + b.x) / 2 - dy * piega, cy = (a.y + b.y) / 2 + dx * piega;
     return { at: (t: number) => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * cx + t ** 2 * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * cy + t ** 2 * b.y }) };
   }
+  /** La spiga di grano, nel tondo dell'icona: lo stelo, i chicchi a coppie e le reste. */
+  function spiga(): void {
+    x.save();
+    x.rotate(0.35);
+    x.lineCap = 'round';
+    x.lineWidth = 1.4; x.strokeStyle = '#3e2617';
+    x.beginPath(); x.moveTo(0, 10); x.lineTo(0, -7); x.stroke();
+    x.fillStyle = '#d9a520';
+    for (let k = 0; k < 4; k++) {
+      const y = 4 - k * 3.6, rx = 2.1 - k * 0.15, ry = 3.4 - k * 0.2;
+      for (const lato of [-1, 1]) {
+        x.beginPath(); x.ellipse(lato * 2.2, y, rx, ry, lato * 0.5, 0, Math.PI * 2); x.fill();
+        x.lineWidth = 0.9; x.stroke();
+        x.beginPath(); x.moveTo(lato * 3, y - 2.6); x.lineTo(lato * 5.2, y - 7); x.lineWidth = 0.8; x.stroke();
+      }
+    }
+    x.beginPath(); x.ellipse(0, -8, 1.6, 2.6, 0, 0, Math.PI * 2); x.fill(); x.lineWidth = 0.9; x.stroke();
+    x.beginPath(); x.moveTo(0, -10.5); x.lineTo(0, -12.5); x.stroke();
+    x.restore();
+  }
   function icona(ix: number, iy: number, merce: Merce): void {
     x.save();
     x.translate(ix, iy);
     x.beginPath(); x.arc(0, 0, 13, 0, Math.PI * 2); x.fillStyle = '#fff8e6'; x.fill();
     x.lineWidth = 3.5; x.strokeStyle = COLORE[merce]; x.stroke();
     x.lineWidth = 1.6; x.strokeStyle = '#3e2617';
-    if (merce === 'grano') {
-      x.fillStyle = '#c9a46a';
-      x.beginPath(); x.ellipse(0, 2, 6.5, 6, 0, 0, Math.PI * 2); x.fill(); x.stroke();
-      x.beginPath(); x.moveTo(-3, -4); x.lineTo(0, -8); x.lineTo(3, -4); x.stroke();
-    } else if (merce === 'servi') {
+    if (merce === 'grano') spiga(); else if (merce === 'servi') {
       x.fillStyle = '#7a5c3a';
       x.beginPath(); x.arc(0, -5, 3, 0, Math.PI * 2); x.fill();
       x.beginPath(); x.moveTo(-5, 7); x.quadraticCurveTo(0, -4, 5, 7); x.closePath(); x.fill();
@@ -771,6 +790,21 @@ function nuovaScena(d: DatiVeduta): Scena {
     }
     x.restore();
   }
+  /** Il teschio della peste, sotto il nome della città o del borgo appestato. */
+  function teschio(cx: number, cy: number, alpha: number): void {
+    x.save();
+    x.globalAlpha = alpha;
+    x.translate(cx, cy);
+    x.beginPath(); x.arc(0, 0, 11, 0, Math.PI * 2); x.fillStyle = 'rgba(43,36,24,0.88)'; x.fill();
+    x.lineWidth = 1.5; x.strokeStyle = '#a8322a'; x.stroke();
+    x.fillStyle = '#f1e6c8';
+    x.beginPath(); x.arc(0, -1.5, 6.5, Math.PI * 0.85, Math.PI * 2.15); x.lineTo(3.6, 5.5); x.lineTo(-3.6, 5.5); x.closePath(); x.fill();
+    x.fillStyle = '#2b2418';
+    x.beginPath(); x.ellipse(-2.6, -1.2, 1.8, 2.1, 0, 0, Math.PI * 2); x.ellipse(2.6, -1.2, 1.8, 2.1, 0, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.moveTo(0, 1.5); x.lineTo(-1, 3.2); x.lineTo(1, 3.2); x.closePath(); x.fill();
+    x.fillRect(-1.6, 4.3, 0.8, 1.2); x.fillRect(0.8, 4.3, 0.8, 1.2);
+    x.restore();
+  }
   function cartiglioDi(p: Pezzo, alpha: number, ingombri: Box[]): void {
     const grande = p.tipo === 'citta' && (p.mia || p.da === 2), testo = p.tipo === 'citta' ? p.nome.toUpperCase() : p.nome;
     const sotto = p.tipo === 'citta' ? `${p.abitanti.toLocaleString('it-IT')} anime${p.sotto ? ' · ' + p.sotto : ''}` : cam.z > 0.2 ? `${p.abitanti} anime` : null;
@@ -781,6 +815,11 @@ function nuovaScena(d: DatiVeduta): Scena {
     const W = canvas.clientWidth, H = canvas.clientHeight, dentro = ([bx, by]: [number, number]): [number, number] => [Math.max(w / 2 + 6, Math.min(W - w / 2 - 6, bx)), Math.max(22, Math.min(H - 22, by))];
     const [cx, cy] = posti.map(dentro).find(([bx, by]) => libero(box(bx, by), altri)) ?? dentro(posti[0]);
     cartiglio(cx, cy, testo, sotto, grande, alpha);
+    if (p.peste) {
+      const h = misura(c64ify(testo), sotto && c64ify(sotto), grande).h, ty = cy + h / 2 + 13;
+      teschio(cx, ty, alpha);
+      cartigli.push([cx - 11, ty - 11, cx + 11, ty + 11]);
+    }
     // lo stemma del capoluogo, appoggiato al lato sinistro del cartiglio
     if (p.feudo !== undefined && (d.italia || p.mia)) {
       const img = stemmaDi(p.feudo), sh = grande ? 34 : 28, sw = (sh * 100) / 120;

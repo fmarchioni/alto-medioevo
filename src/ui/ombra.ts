@@ -74,7 +74,7 @@ function mosseDi(facts: { player: number; fact: ChronicleFact }[], i: number): M
       const d = f.data;
       switch (f.kind) {
         case 'fairJoin': m.quota = Math.max(m.quota, d.tier); break;
-        case 'recruit': m.arruolati += d.n; break;
+        case 'recruit': case 'levaForzata': m.arruolati += d.n; break;
         case 'condottaPartita': m.condotte.push({ n: d.n, chi: d.chi }); break;
         case 'dono': m.doni.push(d.chi); break;
         case 'chiamata': m.chiamata = { target: d.target, chi: d.chi }; break;

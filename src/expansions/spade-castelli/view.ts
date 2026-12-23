@@ -27,9 +27,9 @@ import type { ExpansionView, ExtActionResult, ExtCard, ExtUi, YearScene } from '
 import {
   answerPeace, offerPeace, peaceBlock, BOMBARD_KILL, buildCatapults, CATAPULT_COST, CATAPULT_MAX, CATAPULT_UPKEEP, CATAPULTS_PER_RING, catapultsOf, catAwayOf, FALL_SERVI, liftSiege, PEACE_PER_SOLDIER, peacePrice,
   SIEGE_FALL_WINS, SIEGE_KILL, SIEGE_MORALE_MAX, SIEGE_MORALE_YEARS, SIEGE_SERVI_STEPS, SIEGE_SOLDATI_STEP, siegeNeed, siegesBy, siegesOn, WALL_BONUS, WALL_MEN,
-  awayOf, campaignsBy, MILITIA, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, towerAlerts, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, bandaAccampata, riscattoBriganti, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, canDriveBrigands, driveBrigands,
+  awayOf, campaignsBy, recruitRoom, volunteersOf, warLooms, buildTower, TORRE_COST, TORRI_MAX, torriOf, nemiciInArrivo, stimaNemici, muraNuoveOf, muraTotaliOf, type Campaign, MARCH_SICKNESS, travelYears, bandaAccampata, riscattoBriganti, BRIGAND_TAX, buildWall, CAMPAIGN_COST, declareWar, defenseOf, disband, canDriveBrigands, driveBrigands,
   costoMura, LOOT_GRANO, LOOT_SCUDI, maxArmy, moveBrigands, MURA_MAX, neighbors, payBrigands, RECRUIT_COST, recruit, SOLDIER_VS_HORDE, WALL_VS_HORDE,
-  RECLUTA_BORGO_COST, recruitBorghi, recluteBorghiRoom,
+  RECLUTA_BORGO_COST, recruitBorghi, recluteBorghiRoom, LEVA_FORZATA, levaForzata, levaForzataRoom, perditaBotteghe, rabbiaLeva,
   SOLDO, SPY_COST, SPY_YEARS, DESTROY_FROM_Q, USURA_CAMPAGNA, USURA_MINACCIA, USURA_PACE,
   answerTreaty, feud, proposeTreaty, reparation, RIPARAZIONE_MIN, TRATTATO_MAX, TRATTATO_MIN, treatiesOf, treatyBlock, treatyOf, treatyOfferBetween, treatyOffersBy, treatyOffersTo, hasSpy, hireSpy, knownSoldiers, spyUntil, ss, WALL_EVENT_SHIELD, WAR_MIN, type Dispatch, type SpadeState, type WarGoal, type WarResult,
 } from './rules';
@@ -48,6 +48,7 @@ import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
 import { answerProtection, askProtection, cancelProtection, playProtectionCard, revenge } from './rules';
 import { protezioneDi, quotaSuggerita, PROTEZIONE_SOLDATI } from './protezione';
 import { PROTEZIONE_SUMMARY, protAside, protBottone, protChronicle, protDecisione, protDispatchItem, protSezione, protStato, vedeProtezione } from './protezione-view';
+import COMBAT from '../../battaglia/combat_config.json';
 
 const n = (v: number) => Math.floor(v).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -524,36 +525,37 @@ function muraPanel(g: Game, st: SpadeState): string {
     </ul></details>`;
 }
 
-const TORRE_WHEN = ['', 'solo al momento della guerra, alla fine dell\'anno, e solo per l\'assalto di quell\'anno: c\'è tempo appena per qualche recluta', 'già nei dispendimenti, quando si costruisce, e si vedono anche gli eserciti che arriveranno l\'anno dopo dai feudi lontani', 'all\'inizio dell\'anno, prima di spendere per il grano'];
+/** Che cosa dà ciascun livello delle torri di guardia: una torre in più, e la vedetta più precisa. */
+const TORRE_LIVELLO = ['', 'una torre di legno accanto alla porta di sud, con un arciere di vedetta', 'una seconda torre, di pietra, a nord: le vedette tirano più vicino al bersaglio', 'la terza torre, alta, a ovest: le frecce delle vedette cadono ancora più precise'];
 
 function torriPanel(g: Game, st: SpadeState): string {
   const me = g.state.current, lv = torriOf(st, me);
-  const levels = TORRE_COST.map((c, i) => `<li class="${i < lv ? 'good' : ''}">Livello ${i + 1} (${n(c)} scudi): l'avviso arriva ${TORRE_WHEN[i + 1]}.</li>`).join('');
+  const levels = TORRE_COST.map((c, i) => `<li class="${i < lv ? 'good' : ''}">Livello ${i + 1} (${n(c)} scudi): ${TORRE_LIVELLO[i + 1]}.</li>`).join('');
   const max = lv >= TORRI_MAX;
   // come le carte dei dispendimenti (i mercati, le botteghe): l'icona, il costo, il pulsante; sotto la spiegazione, da aprire
   return `<div class="build-cards"><div class="build-card">${art.torri}
       <div class="build-body">
         <div class="build-head"><span class="build-title">Torri di guardia</span>${max ? '' : `<span class="build-cost">${n(TORRE_COST[lv])} scudi</span>`}</div>
         <div class="build-owned">livello <b>${lv}</b> di ${TORRI_MAX}</div>
-        <p class="build-effect">Le vedette avvistano gli eserciti in marcia verso il feudo. In battaglia, da ogni torre un arciere tira frecce sul nemico, più preciso ai livelli alti.</p>
+        <p class="build-effect">In battaglia, da ogni torre un arciere di vedetta tira frecce sul nemico, più preciso ai livelli alti: un aiuto agli arcieri delle mura.</p>
         <button data-act="ext" data-op="tower" ${max ? 'disabled' : 'class="primary"'}>${max ? 'Torri al livello massimo' : `Alzate le torri al livello ${lv + 1}`}</button>
       </div>
     </div></div>
     <details class="sensale-info"><summary>Come funzionano le torri di guardia</summary><ul class="ext-ledger">
-      <li>Le vedette avvistano gli eserciti nemici in marcia verso il feudo e dicono chi li manda e quando arriveranno; non quanti sono (per quello serve una spia).</li>
-      <li>Un esercito che parte quest'anno si vede dall'anno dopo: contro un confinante combatte alla fine di quell'anno, da un feudo lontano un anno più tardi. Le mura costruite dopo l'avviso non servono per quell'assalto: sono pronte solo a fine anno, dopo le battaglie.</li>
+      <li>Le torri servono alla difesa, non all'avviso: che un esercito nemico arriverà sotto le mura alla fine dell'anno lo sanno tutti dall'inizio di quell'anno, con le torri o senza, e la voce dice anche quanti soldati porta, a occhio.</li>
       ${levels}
       <li>Quando il nemico assale la città, su ogni torre di guardia resta un arciere di vedetta che tira frecce a chi passa, anche se gli altri arcieri sono caduti; lo si ferma solo abbattendo la torre col trabucco. Al secondo livello le sue frecce cadono più vicine al bersaglio, al terzo ancora di più.</li>
       <li>Le torri <b>non contano</b> per il rango.</li>
     </ul></details>`;
 }
 
-/** Avviso delle torri: eserciti nemici in avvicinamento, se le vedette li hanno visti. */
+/** L'avviso degli eserciti nemici che arriveranno sotto le mura alla fine di quest'anno: chi li manda e quanti soldati, a occhio. */
 function alertBox(g: Game, seen: Campaign[]): string {
   if (!seen.length) return '';
   const ps = g.state.players;
-  const rows = seen.map(c => `<li>Da <b>${who(ps[c.owner])}</b>${c.goal === 'distruzione' ? ', con macchine e salmerie come per un lungo assedio' : ''}: arriverà sotto le mura ${c.arrive === g.state.q ? "<b>alla fine di quest'anno</b>" : `alla fine del ${900 + c.arrive}`}.</li>`).join('');
-  return `<div class="tower-alert" role="alert"><b class="tower-alert-head">Truppe nemiche in avvicinamento!</b><span class="tower-alert-from">dalle torri di guardia</span><ul>${rows}</ul></div>`;
+  const rows = seen.map(c => `<li>Da <b>${who(ps[c.owner])}</b>, <b>circa ${n(stimaNemici(c))} soldati</b>${c.cat ? ' con le macchine da assedio' : ''}${c.goal === 'distruzione' ? ' e le salmerie per un lungo assedio' : ''}: arriverà sotto le mura <b>alla fine di quest'anno</b>.</li>`).join('');
+  const leva = g.state.phase.kind === 'investimenti' ? 'Nel menu Guerra potete arruolare, anche con la leva forzata.' : 'Nei dispendimenti potete arruolare, anche con la leva forzata.';
+  return `<div class="tower-alert" role="alert"><b class="tower-alert-head">Truppe nemiche in avvicinamento!</b><span class="tower-alert-from">lo dicono i mercanti, e in piazza non si parla d'altro</span><ul>${rows}</ul><small>${leva}</small></div>`;
 }
 
 /** Nel pannello dell'esercito: l'aiuto in difesa dell'alleato (chiederlo, e quello in arrivo o mandato). */
@@ -589,6 +591,24 @@ const informazioni = (righe: string) => `<details class="ext-info"><summary>Info
 const quanti = (etichetta: string, name: string, max: number, value: number) => `<label class="con-cursore">${etichetta}<span class="qty-row">
         <input type="range" data-per="${name}" min="0" max="${Math.max(0, max)}" step="1" value="${value}" aria-label="${etichetta}: quanti" ${max <= 0 ? 'disabled' : ''}>
         <input type="number" name="${name}" min="1" max="${max}" value="${value}" inputmode="numeric" aria-label="${etichetta}: numero esatto"></span></label>`;
+
+/** La leva forzata: oltre ai volontari, gli uomini presi nelle botteghe; quanto costa alle rendite e all'umore. */
+function levaSection(g: Game): string {
+  const p = g.player, room = levaForzataRoom(g), base = Math.max(0, p.servi);
+  const canPay = Math.max(0, Math.min(room, Math.floor((p.scudi + p.credito) / RECRUIT_COST)));
+  const presi = ss(g).levaForzata?.[g.state.current], gia = presi && presi.q === g.state.q ? presi.n : 0;
+  const esempio = Math.max(1, Math.min(room, Math.floor(base * LEVA_FORZATA.quota)));
+  return `<h3>Leva forzata</h3>
+    <div class="ext-form">
+      ${quanti('Prendere', 'leva-n', room, canPay)}
+      <button data-act="ext" data-op="levaForzata" ${room <= 0 ? 'disabled' : ''}>Leva forzata</button>
+    </div>
+    ${gia ? `<p class="hint warn">Quest'anno la leva ha già preso <b>${n(gia)}</b> uomini: mercati e opifici rendono il ${Math.round(perditaBotteghe(gia, presi!.base) * 100)}% in meno.</p>` : ''}
+    ${informazioni(`
+      <li>Quando i volontari non bastano, i vostri armati vanno a prendere gli uomini nelle botteghe: fino a ${Math.round(LEVA_FORZATA.quota * 100)} servi su cento l'anno${room < Math.floor(base * LEVA_FORZATA.quota) ? `; quest'anno ancora <b>${n(room)}</b>` : ''}. Le armi costano ${RECRUIT_COST} scudi a testa, come per i volontari; con la guerra in vista sono leve inesperte, che quest'anno in battaglia valgono metà di un soldato.</li>
+      <li class="warn">Fa male all'economia: mercati e opifici restano senza braccia, e quest'anno rendono ${LEVA_FORZATA.botteghe} volte la quota presa in meno (con ${n(esempio)} uomini, il ${Math.round(perditaBotteghe(esempio, base) * 100)}% in meno; al più il ${Math.round(LEVA_FORZATA.bottegheMax * 100)}%).</li>
+      <li class="warn">E fa arrabbiare la gente: l'umore del popolo cala di ${LEVA_FORZATA.umore} punti per ogni servo su cento preso (con ${n(esempio)} uomini, ${rabbiaLeva(esempio, base)} punti).</li>`)}`;
+}
 
 /** Le reclute dei borghi amici: solo con i borghi in gioco. */
 function recluteSection(g: Game): string {
@@ -629,6 +649,7 @@ function eserPanel(g: Game, st: SpadeState): string {
       ${quanti('Arruolare', 'recruit-n', room, canArm)}
       <button data-act="ext" data-op="recruit" ${room <= 0 ? 'disabled' : ''}>Arruola</button>
     </div>
+    ${milizia ? '' : levaSection(g)}
     <div class="ext-form">
       <label>Congedare <input type="number" name="disband-n" min="1" max="${s}" value="${s}" inputmode="numeric"></label>
       <button data-act="ext" data-op="disband" ${s === 0 ? 'disabled' : ''}>Congeda</button>
@@ -637,7 +658,7 @@ function eserPanel(g: Game, st: SpadeState): string {
       <li>Quest'anno si fanno avanti <b>${n(vol)}</b> volontari${room < vol ? `; se ne possono arruolare ancora <b>${n(room)}</b>` : ''}. In pace un servo su dieci accetta le armi; con la guerra in vista uno su venticinque, e la metà se il popolo è scontento.${uominiPartiti(p, g.state.q) ? ` ${plural(uominiPartiti(p, g.state.q), 'uomo partito', 'uomini partiti')} quest'anno per i borghi vicini non si possono più arruolare.` : ''}</li>
       ${milizia ? '' : '<li>Solo i soldati nel fortino difendono il feudo e si possono congedare: chi marcia, assedia o torna resta soldato (e vuole il soldo) fino al ritorno.</li>'}
       <li>Il rango: le reclute valgono l'85% di un soldato medio, i veterani il 120%. ${milizia ? `La milizia sale di rango solo quando respinge un assalto, e non oltre "medio"` : 'Ogni battaglia combattuta, vinta o persa, fa salire di rango chi l\'ha combattuta'}; chi si arruola entra recluta e abbassa la media; perdere più del ${Math.round(RANGO.perdite * 100)}% degli uomini in una battaglia fa scendere il rango (i veterani muoiono).</li>
-      <li>In difesa combattono anche i servi: ogni ${Math.round(1 / MILITIA)} servi valgono un soldato (oggi ${n(Math.floor(Math.max(0, p.servi) * MILITIA))}).</li>
+      <li>Chi difende casa sua è avvantaggiato: per prendervi la città un nemico deve portare il ${Math.round((COMBAT.vantaggioDifesa - 1) * 100)}% di soldati in più dei vostri, e di più ancora se non ha i trabucchi per aprire le mura. I servi non combattono.</li>
       <li>Ogni soldato è un servo tolto al lavoro: rende meno gabelle e mercati.</li>
       <li>Armi: ${RECRUIT_COST} scudi a soldato; soldo: ${SOLDO} scudo a soldato a fine anno, anche a chi è lontano${s + away ? ` (quest'anno ${n((s + away) * SOLDO)})` : ''}.</li>`)}
     ${recluteSection(g)}${senzaCatapulte ? '' : `
@@ -721,7 +742,7 @@ function guerraPanel(g: Game, st: SpadeState): string {
       <ul class="ext-ledger">
         <li><b>Il bottino</b>: chi vince porta via fino a ${LOOT_SCUDI} scudi e ${LOOT_GRANO} misure di grano per soldato rimasto in piedi; poi l'esercito torna a casa.</li>
         <li><b>La distruzione</b> si decide sotto le mura. ${g.state.options.battaglieAnimate ? 'Sul campo di battaglia la decidete voi: date fuoco alla città, e la guerra è per distruggerla' : `Senza le battaglie animate la decide il capitano: se il vostro esercito vale almeno ${String(CAPITANO_FORZA).replace('.', ',')} volte la difesa che trova, mette a ferro e fuoco il feudo; se no prende il bottino e torna`}. Se vincete, l'esercito resta ad assediare e torna all'assalto all'inizio di ogni vostro anno. Ogni vittoria saccheggia, uccide il ${Math.round(SIEGE_KILL * 100)}% dei servi, brucia i granai e, con almeno ${CATAPULTS_PER_RING} trabucchi, abbatte una cerchia. Il feudo cade dopo ${needRule}, o quando gli restano meno di ${FALL_SERVI} servi: prendete terre, tesoro e metà dei servi, e il suo signore esce dalla partita. Potete togliere l'assedio quando volete; l'assediato può proporvi la pace a ${PEACE_PER_SOLDIER} scudi per soldato assediante, e siete voi a decidere se accettarla.${early ? ` <b>Non prima dell'anno ${900 + DESTROY_FROM_Q}</b>: nei primi ${DESTROY_FROM_Q} anni ogni signore ha tempo per fortificarsi.` : ''}</li>
-        <li><b>Le battaglie si combattono alla chiusura dell'anno</b>, quando tutti i signori hanno giocato: l'esercito parte a fine turno, e contro un confinante combatte alla fine dell'anno prossimo, contro un feudo lontano alla fine di quello dopo. Fino ad allora il nemico può arruolare e alzare mura, e se ha torri di guardia vi vedrà arrivare.</li>
+        <li><b>Le battaglie si combattono alla chiusura dell'anno</b>, quando tutti i signori hanno giocato: l'esercito parte a fine turno, e contro un confinante combatte alla fine dell'anno prossimo, contro un feudo lontano alla fine di quello dopo. Fino ad allora il nemico può arruolare e alzare mura, e dall'inizio dell'anno in cui arrivate sa che state arrivando, e più o meno con quanti soldati.</li>
         <li>Avete ${n(s)} soldati e ${plural(cat, 'trabucco', 'trabucchi')}${s + merc < WAR_MIN ? ` (servono almeno ${WAR_MIN} soldati: arruolateli nell'esercito)` : ''}. La campagna costa ${CAMPAIGN_COST} scudo a soldato. Al ritorno i soldati restano in marcia e non difendono il feudo: un anno da un confinante, due da un feudo lontano, e la malattia ne porta via fino al ${Math.round(MARCH_SICKNESS * 100)}% per anno di viaggio. In battaglia la forza dei due campi varia del 30% in più o in meno: per stare tranquilli mandate una volta e mezza la difesa nemica.</li>
         <li>I mercenari combattono la prima battaglia e poi se ne vanno.</li>
       </ul></details>`;
@@ -862,7 +883,7 @@ export const view: ExpansionView = {
     // nei dispendimenti tutto ciò che riguarda le armi sta nel menu Guerra
     return ([
       { panel: 'mura', title: 'Mura', sub: `${st.mura[me]} di ${MURA_MAX} cerchie`, art: art.mura },
-      { panel: 'torri', title: 'Torri di guardia', sub: towerAlerts(g, me, 'guerra').length ? 'nemici in vista!' : `livello ${torriOf(st, me)} di ${TORRI_MAX}`, art: art.torri },
+      { panel: 'torri', title: 'Torri di guardia', sub: `livello ${torriOf(st, me)} di ${TORRI_MAX}`, art: art.torri },
       { panel: 'esercito', title: 'Esercito', sub: `${n(st.soldati[me])} soldati${awayOf(st, me) ? `, ${n(awayOf(st, me))} lontani` : ''}${catapultsOf(st, me) ? `, ${n(catapultsOf(st, me))} trabucchi` : ''}`, art: art.esercito },
       { panel: 'guerra', title: 'Guerra', sub: st.lastWar[me] === g.state.q ? 'gia\' combattuta quest\'anno' : siegesBy(st, me).length ? `${siegesBy(st, me).length === 1 ? 'un assedio' : `${siegesBy(st, me).length} assedi`} in corso` : `${neighbors(g, me).length} confinanti, ${g.state.players.filter((x, i) => i !== me && x.caduto === undefined).length - neighbors(g, me).length} lontani`, art: art.guerra, disabled: g.state.players.length < 2 && !g.player.vicine?.length },
       ...(g.state.options.condotte ? [vietato(g.player, 'condotte') ? { panel: 'condotte', title: 'Le potenze', sub: 'doni e favore', art: art.pace } : { panel: 'condotte', title: 'Condotte', sub: condotteSub(g, st), art: art.esercito, fatta: ingaggiOf(st, me).some(x => x.q === g.state.q) }] : []),
@@ -943,6 +964,7 @@ export const view: ExpansionView = {
       case 'tower': return torriOf(st, me) < TORRI_MAX ? TORRE_COST[torriOf(st, me)] : 0;
       case 'recruit': return k('recruit-n') * RECRUIT_COST;
       case 'recruitBorghi': return k('borghi-n') * RECLUTA_BORGO_COST;
+      case 'levaForzata': return k('leva-n') * RECRUIT_COST;
       case 'catapults': return k('catapult-n') * CATAPULT_COST;
       case 'spy': return SPY_COST;
       case 'mercHire': return mercCost(g);
@@ -1074,8 +1096,8 @@ export const view: ExpansionView = {
     ];
   },
 
-  alert(g, where) {
-    return alertBox(g, towerAlerts(g, g.state.current, where));
+  alert(g) {
+    return alertBox(g, nemiciInArrivo(g, g.state.current));
   },
 
   // la fiera di guerra (le condotte): chi chiude l'anno senza mandarvi soldati se lo sente dire dal consigliere
@@ -1109,7 +1131,7 @@ export const view: ExpansionView = {
   open(g, panel) {
     const p = g.player, st = ss(g), me = g.state.current;
     switch (panel) {
-      case 'torri': return torriOf(st, me) ? `Le nostre vedette scrutano i passi, ${h(p)}. Più alte le torri, prima ci avvisano.` : `${h(p)}, senza torri di guardia un esercito nemico ce lo troveremo sotto le mura senza preavviso.`;
+      case 'torri': return torriOf(st, me) ? `Le nostre vedette sono sulle torri, ${h(p)}: quando il nemico assale, tirano con gli arcieri delle mura. Più alte le torri, più precise le frecce.` : `${h(p)}, una torre di guardia accanto alla porta: un arciere in più che tira a chi la assale, anche quando gli altri sono caduti.`;
       case 'mura': return st.mura[me] ? `Le nostre mura hanno ${st.mura[me]} ${st.mura[me] === 1 ? 'cerchia' : 'cerchie'}, ${h(p)}. Un'altra ci renderebbe più sicuri.` : `${h(p)}, il feudo è aperto come un granaio senza porta. Una cerchia di mura terrebbe lontani nemici e briganti.`;
       case 'esercito': return st.soldati[me] ? `Abbiamo ${n(st.soldati[me])} uomini in armi, ${h(p)}. Ricordate che ogni soldato è un servo in meno nei campi.` : pick([`Nessun soldato, ${h(p)}: solo i villici con i forconi. Volete arruolare?`, `Senza esercito non si muove guerra, ${h(p)}, e non si scacciano i briganti.`]);
       case 'guerra': {
@@ -1180,7 +1202,7 @@ export const view: ExpansionView = {
       }
       case 'tower': {
         const r = buildTower(g);
-        return { say: reaction(r, `Le vedette salgono sulle torri, ${h(p)}: ora sono al livello ${torriOf(st, me)}. Nessun esercito ci coglierà di sorpresa.`, p) };
+        return { say: reaction(r, `Le vedette salgono sulle torri, ${h(p)}: ora sono al livello ${torriOf(st, me)}. Chi assale la porta se le troverà sopra la testa.`, p) };
       }
       case 'wall':
         {
@@ -1194,6 +1216,16 @@ export const view: ExpansionView = {
           say: reaction(r, `${n(k)} uomini lasciano i campi e prendono le armi.`, p),
           suono: r.ok ? 'metallo' : undefined,
           notice: r.ok ? { title: 'Bando di arruolamento', body: `${plural(k, 'servo lascia', 'servi lasciano')} i campi e ${k === 1 ? 'prende' : 'prendono'} le armi, per ${n(k * RECRUIT_COST)} scudi di armi. Nel fortino ci sono ora <b>${n(st.soldati[me])} soldati</b>. ${treasury(p)}` } : undefined,
+        };
+      }
+      case 'levaForzata': {
+        const k = field('leva-n'), prima = g.state.scalars.levaForzata ?? 1;
+        const r = levaForzata(g, k);
+        const meno = Math.round((1 - (g.state.scalars.levaForzata ?? 1)) * 100);
+        return {
+          say: reaction(r, `Gli armati sono tornati con ${n(k)} uomini, ${h(p)}. Le botteghe sono mezze vuote, e in piazza si mormora.`, p),
+          suono: r.ok ? 'metallo' : undefined,
+          notice: r.ok ? { title: 'Leva forzata', body: `I vostri armati sono entrati nelle botteghe e ne hanno portato via ${plural(k, 'uomo', 'uomini')}, per ${n(k * RECRUIT_COST)} scudi di armi. Nel fortino ci sono ora <b>${n(st.soldati[me])} soldati</b>. Quest'anno mercati e opifici renderanno il <b>${meno}% in meno</b>${prima < 1 ? ' (in tutto)' : ''}, e il popolo è più scontento. ${treasury(p)}` } : undefined,
         };
       }
       case 'recruitBorghi': {
@@ -1415,6 +1447,7 @@ export const view: ExpansionView = {
       // gli eserciti sono segreti (si scoprono con le spie): la cronaca non ne dice il numero
       case 'recruit': return 'Arruolò nuovi soldati fra i suoi servi.';
       case 'recruitBorghi': return 'Chiamò alle armi i giovani dei borghi amici.';
+      case 'levaForzata': return 'Mandò i suoi armati a prendere gli uomini nelle botteghe, e il popolo mormorò.';
       case 'tower': return d.level === 1 ? 'Fece costruire una torre di guardia sui confini.' : `Alzò le torri di guardia al ${d.level}° livello.`;
       case 'wall': return d.level === 1 ? 'Cinse il feudo di una prima cerchia di mura.' : `Innalzò la ${d.level}ª cerchia di mura.`;
       case 'war': {

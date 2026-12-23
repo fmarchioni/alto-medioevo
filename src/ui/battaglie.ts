@@ -258,6 +258,8 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
       seme,
       scudi: s.scudi, grano: s.grano, acri: Math.max(0, d.acri),
       citta: { signore: d, extra },
+      // la guerra fra signori: le mura e la porta tarate perché basti il 15-20% di soldati in più (COMBAT.fraSignori)
+      fraSignori: true,
       ...(s.goal === 'distruzione' ? { incendio: true } : {}),
       // la cavalleria, da provare (2026-12-07): metà degli arcieri (45 soldati su cento), presa dai fanti, per tutte e due le parti
       cavalleria: { att: Math.round((s.n * 0.45) / 2), dif: Math.round((difensori * 0.45) / 2) },

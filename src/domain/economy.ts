@@ -163,10 +163,10 @@ export function spoilGrain(p: Player, rng: Rng): void {
 export const trustFactor = (p: Player) => (p.fiducia === undefined ? 1 : (MARKET_MULT * p.fiducia) / 100);
 
 /** La rendita dei mercati (senza opifici) con la gabella del commerzio corrente, prima della rendita maggiorata. */
-export function renditaMercati(p: Player, sc: Pick<Scalars, 'mercatiPeste'>): number {
+export function renditaMercati(p: Player, sc: Pick<Scalars, 'mercatiPeste' | 'levaForzata'>): number {
   // i patti con le fazioni (protettorato bizantino, accordi saraceni) arricchiscono il commercio
   const tf = p.patti ? tradeFactors(p).mercati : 1;
-  let l1 = INT(((p.baseMercati * p.rateCommerzio) / 500) * trustFactor(p) * tf * (sc.mercatiPeste ?? 1));
+  let l1 = INT(((p.baseMercati * p.rateCommerzio) / 500) * trustFactor(p) * tf * (sc.mercatiPeste ?? 1) * (sc.levaForzata ?? 1));
   if (l1 < 0) l1 = 0;
   // la città: le botteghe senza addetti sono chiuse e non rendono
   if (p.citta && p.mercato > 1) l1 = INT((l1 * bottegheAttive(p).mercati) / (p.mercato - 1));
@@ -177,7 +177,8 @@ export function renditaMercati(p: Player, sc: Pick<Scalars, 'mercatiPeste'>): nu
 export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   const tf = p.patti ? tradeFactors(p) : { opifici: 1 };
   let l1 = renditaMercati(p, sc);
-  let l2 = INT(((p.baseOpifici * p.rateCommerzio) / 500) * tf.opifici * (ha(p, 'spoletta') ? 1 + PERSONAGGI.spoletta.opifici : 1));
+  // la leva forzata ha preso gli uomini anche negli opifici
+  let l2 = INT(((p.baseOpifici * p.rateCommerzio) / 500) * tf.opifici * (ha(p, 'spoletta') ? 1 + PERSONAGGI.spoletta.opifici : 1) * (sc.levaForzata ?? 1));
   if (l2 < 0) l2 = 0;
   if (p.citta && p.opificio > 1) l2 = INT((l2 * bottegheAttive(p).opifici) / (p.opificio - 1));
   let c = p.rateBevere + p.rateMacina + p.rateCommerzio;

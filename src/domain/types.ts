@@ -235,6 +235,8 @@ export interface Scalars {
   vicine?: import('./vicine').MercatoVicina[];
   /** quota della rendita dei mercati che resta con la peste (assente: niente peste) */
   mercatiPeste?: number;
+  /** quota della rendita di mercati e opifici che resta dopo la leva forzata di quest'anno (Spade e Castelli; assente: niente leva) */
+  levaForzata?: number;
   /** grano reso e mandato in aiuto dai borghi all'inizio dell'anno (solo con `borghi`) */
   borghiInizio?: InizioBorghi;
   /** gli uomini tornati quest'anno dal servizio nei borghi (solo con `borghi`) */

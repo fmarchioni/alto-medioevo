@@ -350,6 +350,22 @@ export function applica(cambi: Valori = {}): void {
   }
 }
 
+/**
+ * I PIÙ IMPORTANTI: i cinque numeri che cambiano di più la partita, mostrati in cima alla finestra per provarli in fretta.
+ * Sono gli stessi parametri delle loro sezioni (stessa chiave): cambiarli qui o là è la stessa cosa.
+ */
+export const IN_EVIDENZA: { parametro: Parametro; perche: string }[] = ([
+  ['rendita/RENDITA.moltiplicatore', "il passo dell'economia: quanto rendono ogni anno bevere, macina, mercati, opifici e il grano venduto"],
+  ['grano/GRANO.perAcro', 'i granai: quanto grano si conserva per acro, e quindi quanti anni di magra capitano'],
+  ['attacchi/BASE_ATTACK_SLOTS', 'quanto spesso le fazioni vengono ad assalire, fin dai primi anni'],
+  ['mazzo/PESO_CHANCE', 'quanto spesso arrivano gli imprevisti del mazzo'],
+  ['motore-vantaggioDifesa/COMBAT.vantaggioDifesa', 'Spade e Castelli: quante volte i soldati di chi difende servono a chi assale per vincere una volta su due (1.25 = il 25% in più), nelle battaglie animate e nei dadi'],
+] as const).map(([k, perche]) => {
+  const parametro = PER_CHIAVE.get(k);
+  if (!parametro) throw new Error(`impostazione in evidenza che non c'è: ${k}`);
+  return { parametro, perche };
+});
+
 /** Si può salvare su disco solo col server di sviluppo (vite.config.ts): nel gioco pubblicato no. */
 export const PUO_SALVARE: boolean = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV && typeof fetch === 'function';
 
