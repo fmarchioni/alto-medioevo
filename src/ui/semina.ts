@@ -61,7 +61,7 @@ export function seminaQuestion(g: Game): string {
 /** Che cosa dice dopo la scelta. */
 export const seminaReaction = (g: Game, tipo: TipoSemina) => tipo === 'maggese'
   ? 'I campi riposeranno: l\'anno prossimo non raccoglieremo nulla, ma la terra sarà fresca. Potete ancora cambiare idea, finché non chiudete l\'anno.'
-  : `${n(semeNecessario(g.player))} misure di ${tipo} vanno nei solchi: sapremo l'anno prossimo che cosa ci renderanno. Potete ancora cambiare idea, finché non chiudete l'anno.`;
+  : `${n(semeNecessario(g.player))} misure di ${tipo} vanno nei solchi: sapremo l'anno prossimo che cosa ci renderanno. Potete ancora cambiare idea, finché non andate alle Rendite.`;
 
 /** La pagina della semina (`say`: il riquadro di Frate Anselmo): tre scelte, con quanto renderebbero in ogni annata. */
 export function renderSemina(g: Game, say: string): string {

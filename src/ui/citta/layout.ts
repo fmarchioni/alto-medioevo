@@ -166,8 +166,12 @@ const SCRIPTORIUM_LOT: Lot = [7, 10];
 const BRIDGE_AT: Lot = [BANK_X + RIVER_W + 1, ROAD_Y];
 const MILL_AT: Lot = [BANK_X, 11];
 const PORT_AT: Lot = [BANK_X, ROAD_Y];
-/** torri di guardia appena fuori dalle mura dell'abitato, accanto alle strade (nord, ovest, sud): restano nell'inquadratura */
-const WATCH: Lot[] = [[ROAD_X + 1, C - RING_2 - 1], [C - RING_2 - 1, ROAD_Y + 1], [ROAD_X + 1, C + RING_2 + 1]];
+/**
+ * torri di guardia appena fuori dalle mura dell'abitato. La prima sta accanto alla porta di sud, quella che gli assalitori
+ * sfondano (sim.ts, portaVicina), alla sua destra e non davanti: la vedetta tira con gli arcieri delle mura a chi attacca la porta.
+ * Le altre accanto alle strade di nord e di ovest. Restano tutte nell'inquadratura.
+ */
+const WATCH: Lot[] = [[ROAD_X + 3, C + RING_2 + 1], [ROAD_X + 1, C - RING_2 - 1], [C - RING_2 - 1, ROAD_Y + 1]];
 const CAMP_AT: Lot = [12, 23];
 /** il lazzaretto, lontano dalle case: oltre le mura del sud, fra la strada e il fiume (un lotto di campo che si ara di rado) */
 const LAZZARETTO_LOT: Lot = [18, 21];

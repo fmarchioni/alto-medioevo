@@ -38,6 +38,11 @@ export interface Player {
   impresa?: Impresa;
   /** titolo corrente 1..10 [t(a)] */
   title: number;
+  /**
+   * Vista moderna (opzione `contado`): il titolo che il re ha concesso a fine anno, in attesa dell'investitura. Il rango
+   * cambia all'inizio del turno seguente del signore (Game.investitura), con la cerimonia, e non mentre l'anno si chiude.
+   */
+  titoloNuovo?: number;
   /** scudi, può essere frazionario dopo una vendita [s(a)] */
   scudi: number;
   /** servi [ss(a)] */

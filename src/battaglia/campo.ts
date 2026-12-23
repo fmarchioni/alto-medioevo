@@ -728,7 +728,7 @@ function comandiDifesa(): string {
     // la schermaglia e l'ultima difesa servono solo quando il nemico ha preso la piazza (il saccheggio)
     + (!k ? '' : `<button data-c="schermaglia" ${a.schermagliaPronta ? '' : 'disabled'}>S Schermaglia: ${SCHERMAGLIA.arcieri * a.per} arcieri e ${SCHERMAGLIA.fanti * a.per} uomini<small>${perche}</small></button>`
     + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`)
-    + (a.unita.some(u => u.parte === 'dif' && u.squadrone) ? `<button data-c="cavalleria" class="${a.cavalleria.dif?.fase !== 'pronta' ? 'scelto' : ''}" ${a.squadrone('dif').length && a.cavalleria.dif?.fase === 'pronta' && !a.fine ? '' : 'disabled'}>C Carica cavalleria: ${a.squadrone('dif').length * a.per}<small>${cavallo('dif', false)}</small></button>` : '')
+    + (a.unita.some(u => u.parte === 'dif' && u.squadrone) ? `<button data-c="cavalleria" class="${a.cavalleria.dif?.fase !== 'pronta' ? 'scelto' : ''}" ${a.squadrone('dif').length && a.cavalleria.dif?.fase === 'pronta' && !a.fine && !a.chiusaDentro('dif') ? '' : 'disabled'}>C Carica cavalleria: ${a.squadrone('dif').length * a.per}<small>${cavallo('dif', false)}</small></button>` : '')
     // l'aiuto dei borghi amici: un messaggero a cavallo, una volta sola
     + (a.setup.soccorso ? `<button data-c="aiuto" class="${a.aiuto ? 'scelto' : ''}" ${a.aiutoPossibile ? '' : 'disabled'}>A Chiedi aiuto ${a.setup.soccorso.amici ?? 'ai borghi'}<small>${statoAiuto()}</small></button>` : '')
     + `<button data-c="resa" ${a.resaPossibile ? '' : 'disabled'}>Resa<small>${a.resa ? 'il nemico ci pensa' : a.resaPossibile ? FAZ?.condizioni ? breveResa(FAZ.condizioni(a)) : 'si ferma tutto' :a.t ? 'rifiutata da poco' : 'a battaglia cominciata'}</small></button>`
@@ -793,6 +793,8 @@ function cavallo(p: 'att' | 'dif', rotta: boolean): string {
   const c = a.cavalleria[p], fase = c?.fase, altra = a.cavalleria[p === 'att' ? 'dif' : 'att'];
   if (rotta) return 'in rotta!';
   if (fase === 'aggira') return 'aggirano il nemico...';
+  // dentro le mura finché la cerchia regge (Assalto.chiusaDentro)
+  if (fase === 'pronta' && a.chiusaDentro(p)) return 'dentro le mura';
   if (fase === 'addosso') return a.t - c!.t < CAVALLERIA.slancio ? (c!.intercettata ? 'intercettati!' : c!.tipo === 'laterale' ? 'carica di fianco!' : 'carica di fronte!') : 'nella mischia';
   // la risposta: la cavalleria nemica è partita, fra poco la si carica dritti
   if (altra?.partita !== undefined) {

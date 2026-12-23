@@ -102,13 +102,25 @@ export function scenaFigure(s: Scena, testo: string): string {
   </figure>`;
 }
 
+/**
+ * La cerimonia di ogni rango (rankOf: 2 conte ... 5 principe), come la racconta la vignetta: chi consegna il titolo, dove,
+ * e che cosa vuol dire per il feudo. `t`: il titolo nuovo; `nome`: il nome del signore, già pronto per l'HTML.
+ */
+const INVESTITURA: Record<number, (t: string, nome: string) => string> = {
+  2: (t, nome) => `Il messo del re è arrivato con la carta sigillata: per la ricchezza e il buon governo del feudo, il re vi fa <b>${t}</b>. Nella cattedrale il vescovo benedice la spada che il messo vi cinge al fianco, e i capi dei borghi vengono a giurarvi fedeltà uno per uno. Da oggi il vostro nome si scrive ${t} ${nome}, e il vostro sguardo arriva fino alla prima città vicina.`,
+  3: (t, nome) => `Alla corte del re, davanti ai grandi del regno, vi inginocchiate e mettete le mani in quelle del sovrano: il re vi fa <b>${t}</b> e vi consegna il vessillo del ducato. Tornate in città fra le trombe e le campane a festa. Da oggi siete ${t} ${nome}, e le tre città vicine guardano a voi.`,
+  4: (t, nome) => `Il re in persona viene nella vostra città con tutta la sua corte. Sul sagrato della cattedrale l'arcivescovo vi pone sul capo la corona ducale con le perle, e il re vi chiama <b>${t}</b>, sopra tutti i duchi del regno. Da oggi siete ${t} ${nome}: le province d'Italia contano i vostri passi.`,
+  5: (t, nome) => `Si celebra a Pavia, nella basilica dove si incoronano i re. Il re vi consegna lo scettro e il manto di ermellino, e l'arcivescovo vi unge la fronte: siete <b>${t}</b>, la più alta dignità del regno dopo il re. Da oggi siete ${t} ${nome}, e la Corona Ferrea non è più lontana.`,
+};
+
 /** Avviso d'inizio turno per il signore che a fine anno ha cambiato titolo. */
 export function titoloNotice(p: Player, before: number, after: number): Notice | null {
   const s = titoloScena(before, after);
   if (!s) return null;
   const sale = rankOf(after) > rankOf(before);
+  const cerimonia = INVESTITURA[rankOf(after)];
   const testo = sale
-    ? `Per la ricchezza e il buon governo del feudo, il re vi innalza al rango di <b>${titleName(after)}</b>. Il vescovo vi consegna la carta del titolo davanti alla corte riunita: da oggi il vostro nome si scrive ${titleName(after)} ${esc(p.name)}.`
+    ? cerimonia?.(titleName(after), esc(p.name)) ?? `Per la ricchezza e il buon governo del feudo, il re vi innalza al rango di <b>${titleName(after)}</b>. Da oggi il vostro nome si scrive ${titleName(after)} ${esc(p.name)}.`
     : `Il feudo ha perso troppo: il re vi toglie il titolo di ${titleName(before)}, e l'araldo spezza il vostro stemma davanti alla corte. Da oggi siete ${titleName(after)} ${esc(p.name)}.`;
   return { title: sale ? s.caption : 'Il titolo perduto', body: scenaFigure(s, testo), html: true, musica: sale ? 'gloria' : 'scongiuro' };
 }

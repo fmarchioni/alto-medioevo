@@ -485,6 +485,16 @@ function nuovaScena(d: DatiVeduta): Scena {
     const resto = riquadriDi(0, NUOVI_RIQ);
     if (lv > 0) riquadriDi(lv, Math.max(1, resto));
   }
+  /**
+   * La camera tenuta nell'inquadratura del rango: si allontana al più fin lì (oltre non c'è niente di vostro, e la terra
+   * finisce nel blu), e quel che si vede non esce dalla cornice del rango; avvicinarsi si può sempre.
+   */
+  function dentroRango(c: Cam): Cam {
+    const r = inquadratura(), cw = Math.max(400, canvas.clientWidth), ch = Math.max(300, canvas.clientHeight);
+    const z = Math.max(r.z, Math.min(1.5, c.z));
+    const mx = Math.max(0, (cw / r.z - cw / z) / 2), my = Math.max(0, (ch / r.z - ch / z) / 2);
+    return { x: Math.max(r.x - mx, Math.min(r.x + mx, c.x)), y: Math.max(r.y - my, Math.min(r.y + my, c.y)), z };
+  }
   /** L'inquadratura di tutta l'Italia, e la camera tenuta dentro. */
   function tutta(): Cam {
     const cw = Math.max(400, canvas.clientWidth), ch = Math.max(300, canvas.clientHeight);
@@ -855,6 +865,8 @@ function nuovaScena(d: DatiVeduta): Scena {
     const k = 1 - Math.exp(-dt * 1.2);
     if (!spinta) cam = { x: cam.x + (meta.x - cam.x) * k, y: cam.y + (meta.y - cam.y) * k, z: Math.exp(Math.log(cam.z) + (Math.log(meta.z) - Math.log(cam.z)) * k) };
     if (d.italia) { cam = dentroItalia(cam); if (scelta) scelta = dentroItalia(scelta); }
+    // la camera non si allontana oltre il rango (si parte dal rango prima, più stretto: è già quasi tutto dentro)
+    else { cam = dentroRango(cam); if (scelta) scelta = dentroRango(scelta); }
     // quel che il livello apre compare quando la camera s'è quasi allargata
     const arrivata = orologio - cambiato > 1.4;
     for (const p of pezzi) {

@@ -73,6 +73,7 @@ import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderEx
 import { FAMA, famaOf, parolaFama } from '../domain/fama';
 import { datiVicina, perchéNoGuerra } from '../domain/vicine';
 import { anteprimaCompra, borghiQuestion, chiediAnselmo, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, dispacciCitta, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
+import { annotaAzione, annotaPasso, avviaDiagnostica } from './diagnostica';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import type { TipoSemina } from '../domain/semina';
 import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloneOzioso, missioneDaLeggere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
@@ -318,6 +319,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     realmText: { key: '', text: '' },
     ombra: null,
   };
+  // i log su disco, col server di sviluppo (src/ui/diagnostica.ts)
+  avviaDiagnostica(() => ui.game);
   if (rete) {
     ui.vista = 'moderna';
     ui.screen = 'setup';
@@ -563,6 +566,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const trucchi = g && g.state.options.trucchi && !g.player.bot && g.state.phase.kind !== 'fine'
       ? '<div class="trucchi"><button data-act="truccoScudi" title="trucco: 10.000 scudi in più">+10.000 scudi</button><button data-act="truccoServi" title="trucco: 500 servi in più">+500 abitanti</button></div>' : '';
     root.innerHTML = c64ify(page + deed + overlay + modal + trucchi);
+    annotaPasso();
     for (const id of aperte) root.querySelector(`details[data-piega="${id}"]`)?.setAttribute('open', '');
     // il tema di guerra dura fino alla fine dell'anno della battaglia
     annoMusica(g && g.state.phase.kind !== 'fine' ? g.state.q : null);
@@ -829,6 +833,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     const btn = { dataset: data };
     const g = ui.game;
     const a = data.act!;
+    annotaAzione(confirmed ? { ...data, confermata: 'si' } : data);
     // un acquisto che manda il tesoro in debito (ma resta nel credito concesso) si conferma prima
     if (g && !confirmed) {
       const cost = purchaseCost(g, a, data, num), p = g.player, after = p.scudi - cost;
@@ -1418,7 +1423,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         if (affamati) {
           ui.confirm = {
             avviso: speechBox(ANSELMO, rimproveroFame(g!.player, affamati)),
-            pulsanti: { torna: 'Torna alla Delibera', chiudi: 'Chiudi anno comunque', prudente: true },
+            pulsanti: { torna: 'Torna alla Delibera', chiudi: 'Alle Rendite comunque', prudente: true },
             run: () => handle({ act: 'chiudiAnno' }, num, true),
           };
           return render();

@@ -273,8 +273,37 @@ export class Game {
     if (!this.insieme) this.inizioTurno();
   }
 
+  /**
+   * Vista moderna, all'inizio del turno: l'investitura del titolo concesso a fine anno (Player.titoloNuovo), poi il cerchio che si
+   * allarga col titolo; all'investitura a conte il contado si divide nei tre borghi (src/domain/contado.ts), da conte si apre la
+   * città più vicina, da duca tutte e tre (src/domain/vicine.ts). Le date (contadoDiviso, vicineDal) e il seme delle città
+   * restano quelli dell'anno chiuso, come quando tutto questo avveniva a fine anno.
+   */
+  private investitura(): void {
+    const st = this.state, p = this.player;
+    if (p.titoloNuovo !== undefined) {
+      p.title = p.titoloNuovo;
+      delete p.titoloNuovo;
+    }
+    if (!st.options.contado || st.q === 0) return;
+    const q = st.q - 1;
+    p.cerchio = cerchio(p);
+    if (p.contado && p.cerchio >= 1) {
+      animoAllInvestitura(p, p.contado, q);
+      delete p.contado;
+      p.contadoDiviso = q;
+      this.record({ t: 'borghi', diviso: true });
+    }
+    const nuove = st.options.borghi ? apriVicine(p, p.cerchio, (st.rngState[0] ?? 0) ^ q, this.capoluogoMedio()) : [];
+    if (nuove.length) {
+      p.vicineDal = q;
+      this.record({ t: 'vicine', nuove });
+    }
+  }
+
   private inizioTurno(): void {
     const st = this.state;
+    this.investitura();
     // Dinastia: il signore può morire prima di cominciare l'anno; l'erede gioca il turno con quello che gli resta
     const succ = this.deathAtTurnStart();
     this.inizioPersonaggio(!!succ);
@@ -2553,25 +2582,15 @@ export class Game {
         p.potereVicine = { ...potere, q: st.q };
       } else delete p.potereVicine;
     }
-    // il cerchio si allarga col titolo; all'investitura a conte il contado si divide nei tre borghi (src/domain/contado.ts)
-    if (st.options.contado) {
-      p.cerchio = cerchio(p);
-      if (p.contado && p.cerchio >= 1) {
-        animoAllInvestitura(p, p.contado, st.q);
-        delete p.contado;
-        p.contadoDiviso = st.q;
-        this.record({ t: 'borghi', diviso: true });
-      }
-      // da conte la città più vicina, da duca tutte e tre (src/domain/vicine.ts)
-      const nuove = st.options.borghi ? apriVicine(p, p.cerchio, (st.rngState[0] ?? 0) ^ st.q, this.capoluogoMedio()) : [];
-      if (nuove.length) {
-        p.vicineDal = st.q;
-        this.record({ t: 'vicine', nuove });
-      }
-    }
     // con più signori chi supera la soglia attende la fine dell'anno: se sono più d'uno, vince il più ricco
     const wait = end.won && st.options.tieBreakWealth && st.players.length > 1;
     this.record({ t: 'yearEnd', usury: end.usury, ...(usuryA !== undefined ? { usuryA } : {}), titleBefore, titleAfter: p.title, tribute: end.tribute, scudi: p.scudi, servi: p.servi, won: end.won && !wait, ...(end.seized ? { seized: end.seized } : {}) });
+    // vista moderna: il re concede il titolo a fine anno, ma il rango cambia all'inizio del turno seguente, con l'investitura
+    // (Game.investitura); i tributi di quest'anno, che si incassano l'anno prossimo, contano già il rango nuovo
+    if (st.options.contado && p.title !== titleBefore && !(end.won && !wait)) {
+      p.titoloNuovo = p.title;
+      p.title = titleBefore;
+    }
     if (end.seized) this.log(`subisce il pignoramento: ${end.seized.acri} acri, ${end.seized.mercati} mercati, ${end.seized.opifici} opifici, ${end.seized.palazzo} piani di palazzo per ${end.seized.paid} scudi`);
     if (end.won && !wait) {
       this.log('sale al trono');

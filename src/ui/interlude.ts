@@ -51,7 +51,7 @@ export function snapshot(state: GameState): YearSnapshot {
     q: state.q,
     players: state.players.map(p => ({
       scudi: p.scudi, servi: p.servi, grano: p.grano, acri: p.acri,
-      mercato: p.mercato, opificio: p.opificio, palazzo: p.palazzo, title: p.title, ka: wealthIndex(p),
+      mercato: p.mercato, opificio: p.opificio, palazzo: p.palazzo, title: p.titoloNuovo ?? p.title, ka: wealthIndex(p),
     })),
   };
 }
@@ -83,7 +83,8 @@ export function buildInterlude(before: YearSnapshot, state: GameState, mapMarker
       delta: { scudi: p.scudi - b.scudi, servi: p.servi - b.servi, grano: p.grano - b.grano, acri: p.acri - b.acri, ka: wealthIndex(p) - b.ka },
       built,
       events: eventsOf(state.log, year, p.name),
-      promotedTo: p.title !== b.title ? titleName(p.title) : null,
+      // vista moderna: il titolo concesso a fine anno, che si riceve con l'investitura all'inizio del turno seguente
+      promotedTo: (p.titoloNuovo ?? p.title) !== b.title ? titleName(p.titoloNuovo ?? p.title) : null,
     };
   });
   return { year, nextYear: year + 1, proclamation: proclaim(year, players), players, map: renderRealmMap(alive.map(x => x.p), mapMarkers, alive.map(x => x.i), mapRoutes, voltiSignori(state, alive.map(x => x.i))), closing: false };

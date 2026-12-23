@@ -243,7 +243,7 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         ${conSpunta(card('feed', 'Nutrire il popolo', sc.pane === undefined ? `ne chiede ${n(sc.domanda)}` : `da parte ${n(sc.pane)} su ${n(sc.domanda)}`), fatte.popolo)}
         ${conSpunta(borghiCard(g), fatte.borghi)}
       </div>${ext}
-      <div class="chiudi-anno"><button data-act="chiudiAnno" class="primary">Chiudi anno</button>${tutte ? spunta : ''}</div>`;
+      <div class="chiudi-anno"><button data-act="chiudiAnno" class="primary">Alle Rendite</button>${tutte ? spunta : ''}</div>`;
   }
   if (t.mode === 'borghi') return renderBorghi(g, t.advisor);
   if (t.mode === 'semina') return renderSemina(g, advisorBox(t.advisor));

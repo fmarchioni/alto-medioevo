@@ -118,7 +118,7 @@ export function ruleNote(mode: TradeMode): string {
 /** Commento dopo un'azione riuscita. */
 export function reaction(mode: TradeMode, qty: number, p: Player, sc: Scalars): string {
   const h = honorific(p);
-  if (qty === 0 && mode === 'feed') return `Niente grano per il popolo, ${h}? Finché non chiudete l'anno, potete ripensarci.`;
+  if (qty === 0 && mode === 'feed') return `Niente grano per il popolo, ${h}? Finché non andate alle Rendite, potete ripensarci.`;
   if (qty === 0) return pick([`Come volete, ${h}: per ora nulla.`, `Saggio aspettare, forse. Nessun ordine dato.`]);
   switch (mode) {
     case 'buy':
@@ -134,7 +134,7 @@ export function reaction(mode: TradeMode, qty: number, p: Player, sc: Scalars): 
         `Affare concluso, ${h}. Nel granaio restano ${n(p.grano)} misure.`,
       ]);
     case 'feed':
-      return `${n(qty)} misure messe da parte per il popolo. Il mercato resta aperto finché non chiudete l'anno.`;
+      return `${n(qty)} misure messe da parte per il popolo. Il mercato resta aperto finché non andate alle Rendite.`;
   }
 }
 

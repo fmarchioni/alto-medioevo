@@ -10,6 +10,8 @@ import COMBATTIMENTO from './combat_config.json';
 import { Regista } from './regista';
 
 export type Gruppo = 'arcieri' | 'fanti' | 'catapulte' | 'cavalieri';
+/** I gruppi che si muovono a ordini: quelli di chi comanda, e il trabucco che il computer manda da solo contro le torri (suTorri). */
+type Mossa = Gruppo | 'staccato';
 
 /**
  * Soldati per omino: una battaglia ha al più COMBAT.scala.omini omini per parte (contando la milizia di chi difende), e ognuno vale
@@ -156,6 +158,8 @@ export interface Unita {
   cavallo?: boolean;
   /** l'ariete (nel gruppo delle catapulte): batte le porte da sotto */
   ariete?: boolean;
+  /** il trabucco che il computer che assale manda da solo contro le torri di guardia (suTorri): fuori dal gruppo delle catapulte */
+  staccato?: boolean;
   /** l'atlante con cui disegnarlo, se non quello del suo tipo (Setup.aspetto) */
   aspetto?: string;
   morto?: number;
@@ -505,7 +509,7 @@ export class Assalto {
    */
   vedette: Unita[] = [];
   proiettili: Proiettile[] = [];
-  ordini: Partial<Record<Gruppo, Ordine>> = {};
+  ordini: Partial<Record<Mossa, Ordine>> = {};
   eventi: Evento[] = [];
   t = 0;
   presa = 0;
@@ -1340,15 +1344,15 @@ export class Assalto {
     return this.unita.filter(u => u.morto === undefined && !u.via);
   }
 
-  di(g: Gruppo): Unita[] {
-    const tipo = g === 'arcieri' ? 'arciere' : g === 'catapulte' ? 'catapulta' : 'fante';
-    return this.unita.filter(u => u.parte === 'att' && u.tipo === tipo && !!u.squadrone === (g === 'cavalieri') && u.morto === undefined && !u.rotta);
+  di(g: Mossa): Unita[] {
+    const tipo = g === 'arcieri' ? 'arciere' : g === 'catapulte' || g === 'staccato' ? 'catapulta' : 'fante';
+    return this.unita.filter(u => u.parte === 'att' && u.tipo === tipo && !!u.squadrone === (g === 'cavalieri') && !!u.staccato === (g === 'staccato') && u.morto === undefined && !u.rotta);
   }
 
   // ------------------------------------------------------------ comandi
 
   /** Ordine a un gruppo: su mura, torri, porte e case si attacca, altrove si va. */
-  ordina(g: Gruppo, gx: number, gy: number): boolean {
+  ordina(g: Mossa, gx: number, gy: number): boolean {
     if (!dentro(gx, gy) || isWater(gx)) return false;
     const st = this.tiles.get(tileKey(gx, gy));
     const s = st && !st.giu && st.max !== Infinity && !(g === 'fanti' && !st.forte) && !(g === 'arcieri' && !st.forte) ? st : undefined;
@@ -1357,7 +1361,7 @@ export class Assalto {
     this.ordini[g] = { tipo: s ? 'attacca' : 'muovi', gx, gy, ...(s ? { s } : {}), campo: new Float32Array(0), versione: -1 };
     this.traccia(g);
     // fuori portata per le macchine, che non entrano in città
-    if (g === 'catapulte' && !this.ordini[g]!.campo.length) {
+    if ((g === 'catapulte' || g === 'staccato') && !this.ordini[g]!.campo.length) {
       delete this.ordini[g];
       return false;
     }
@@ -1365,7 +1369,7 @@ export class Assalto {
   }
 
   /** Dove si mette il gruppo (un posto a testa) e la strada per arrivarci. */
-  private traccia(g: Gruppo): void {
+  private traccia(g: Mossa): void {
     const o = this.ordini[g]!, us = this.di(g);
     o.versione = this.versione;
     if (!us.length) return;
@@ -1373,7 +1377,7 @@ export class Assalto {
     // parte dall'omino più vicino al centro del gruppo: il centro può cadere dentro un edificio
     const capo = us.reduce((a, b) => (Math.hypot(a.x - cx, a.y - cy) <= Math.hypot(b.x - cx, b.y - cy) ? a : b));
     // gli arieti vanno fin sotto la porta; le altre macchine restano a una tessera dalla cerchia
-    const arieti = us.some(u => u.ariete), macchine = g === 'catapulte', margine = arieti ? 0 : 1;
+    const arieti = us.some(u => u.ariete), macchine = g === 'catapulte' || g === 'staccato', margine = arieti ? 0 : 1;
     const da = this.campo([cella(capo.x, capo.y)], !macchine, undefined, macchine && margine);
     const tx = o.gx + 0.5, ty = o.gy + 0.5;
     const [min, max] = o.uomini ? [4, 7.4] : o.tipo === 'muovi' ? [0, 40] : g === 'fanti' ? [0.5, 1.5] : g === 'arcieri' ? [2.6, 4.8] : arieti ? [0.6, 1.6] : [4, 7.4];
@@ -1385,7 +1389,7 @@ export class Assalto {
       posti.push({ x, y, v: o.tipo === 'muovi' && !o.uomini ? d * 10 + via * 0.01 : via + d * 0.6 });
     }
     posti.sort((a, b) => a.v - b.v);
-    const aCella = g === 'catapulte' ? 1 : g === 'fanti' ? this.formazione()?.aCella ?? 3 : 2;
+    const aCella = macchine ? 1 : g === 'fanti' ? this.formazione()?.aCella ?? 3 : 2;
     const scelti = posti.slice(0, Math.max(1, Math.ceil(us.length / aCella)));
     if (!scelti.length) return;
     const ordinati = [...us].sort((a, b) => a.x - b.x), pp = [...scelti].sort((a, b) => a.x - b.x || a.y - b.y);
@@ -1437,7 +1441,7 @@ export class Assalto {
   /** La cavalleria di `p` può caricare adesso? È pronta e c'è un nemico in piedi da raggiungere (come caricaCavalleria). */
   puoCaricare(p: Parte): boolean {
     const c = this.cavalleria[p], us = this.squadrone(p);
-    if (!c || c.fase !== 'pronta' || !us.length || this.fine || this.resa) return false;
+    if (!c || c.fase !== 'pronta' || !us.length || this.fine || this.resa || this.chiusaDentro(p)) return false;
     const da = this.campo(us.map(u => cella(u.x, u.y)), false);
     return this.vivi().some(v => v.parte !== p && v.posto === undefined && !v.rotta && da[cella(v.x, v.y)] < LONTANO);
   }
@@ -1448,7 +1452,7 @@ export class Assalto {
    */
   caricaCavalleria(p: Parte): boolean {
     const c = this.cavalleria[p], us = this.squadrone(p);
-    if (!c || c.fase !== 'pronta' || !us.length || this.fine || this.resa) return false;
+    if (!c || c.fase !== 'pronta' || !us.length || this.fine || this.resa || this.chiusaDentro(p)) return false;
     const m = centro(us), da = this.campo(us.map(u => cella(u.x, u.y)), false);
     const nemici = this.vivi().filter(v => v.parte !== p && v.posto === undefined && !v.rotta && da[cella(v.x, v.y)] < LONTANO);
     if (!nemici.length) return false;
@@ -1569,7 +1573,7 @@ export class Assalto {
    */
   momentoCarica(p: Parte, tempo?: TempoCavalleria): boolean {
     const c = this.cavalleria[p], us = this.squadrone(p);
-    if (!c || c.fase !== 'pronta' || !us.length) return false;
+    if (!c || c.fase !== 'pronta' || !us.length || this.chiusaDentro(p)) return false;
     const campo = p === 'att' ? this.campoDif : this.campoAtt, altra = this.cavalleria[p === 'att' ? 'dif' : 'att'];
     // il momento giusto: il nemico è vicino e i fanti sono già nella mischia, o il palazzo è assalito, o il nemico è entrato
     // in città (il campo di chi assale conta solo chi è dentro), o la cavalleria nemica ha caricato da un po' (la risposta)
@@ -1588,6 +1592,14 @@ export class Assalto {
     const attesa = altra?.partita !== undefined && !risposta && tempo !== 'subito';
     const vicino = CAVALLERIA.vicino + (p === 'att' ? this.indietroCav : 0);
     return risposta || cedono ? d < LONTANO : tempo === 'subito' ? d < vicino * 1.5 : d < vicino && !aspetta && !attesa && (!!this.sacco || dentro_ || this.mischiaInCorso());
+  }
+
+  /**
+   * La cavalleria di chi difende resta dentro le mura finché la cerchia regge: davanti alla porta chiusa non serve a niente
+   * (si ammassava contro il battente). Esce solo a porta sfondata o con una breccia nelle mura.
+   */
+  chiusaDentro(p: Parte): boolean {
+    return p === 'dif' && this.cerchia.length > 0 && !this.setup.campale && !this.cerchia.some(c => c?.giu);
   }
 
   /** Si combatte corpo a corpo da qualche parte (a terra, fuori dalla cavalleria)? */
@@ -2410,7 +2422,7 @@ export class Assalto {
       this.animi(0.5);
       this.adatta();
     }
-    for (const g of ['arcieri', 'fanti', 'catapulte'] as const) {
+    for (const g of ['arcieri', 'fanti', 'catapulte', 'staccato'] as const) {
       const o = this.ordini[g];
       // bersaglio abbattuto: i fanti entrano e puntano al palazzo, gli altri aspettano un nuovo ordine
       if (o?.s?.giu) {
@@ -2537,7 +2549,7 @@ export class Assalto {
   }
 
   /** Segue l'ordine del gruppo. Ritorna true se è arrivato al suo posto. */
-  private obbedisci(u: Unita, g: Gruppo): { arrivato: boolean; porta?: Struttura } {
+  private obbedisci(u: Unita, g: Mossa): { arrivato: boolean; porta?: Struttura } {
     const o = this.ordini[g];
     if (!o || !o.campo.length || !u.slot) return { arrivato: true };
     const d = Math.hypot(u.slot[0] - u.x, u.slot[1] - u.y);
@@ -3003,12 +3015,12 @@ export class Assalto {
   }
 
   private catapulta(u: Unita): void {
-    const s = this.ordini.catapulte?.s;
+    const gruppo = u.staccato ? 'staccato' : 'catapulte', s = this.ordini[gruppo]?.s;
     if (u.parte === 'att' && !u.ariete && this.mirino === 'unita' && (!s || s.giu)) return this.tiraAgliUomini(u);
     const x = s ? s.o.gx + s.o.size / 2 : 0, y = s ? s.o.gy + s.o.size / 2 : 0, d = s ? Math.hypot(x - u.x, y - u.y) : 99;
     // appena il bersaglio è a tiro si ferma e lancia
     if (!s || s.giu || d > STAT.catapulta.gittata || d < 2.5) {
-      this.obbedisci(u, 'catapulte');
+      this.obbedisci(u, gruppo);
       return;
     }
     this.verso(u, x, y);
@@ -3424,31 +3436,92 @@ export function apri(a: Assalto, s: Struttura | undefined, coprono: boolean, mer
 
 /** Le torri di guardia che il trabucco non raggiunge (suTorri), per battaglia: non si riprova a ogni passo. */
 const lontane = new WeakMap<Assalto, Set<Struttura>>();
+/** Per battaglia: se il computer che assale manda un trabucco da solo contro le torri di guardia (staccaTrabucco). */
+const staccare = new WeakMap<Assalto, boolean>();
+/** Le battaglie in cui un trabucco è già stato staccato: se torna col gruppo, o cade, non se ne stacca un altro. */
+const tornati = new WeakSet<Assalto>();
 
 /**
- * Il trabucco del computer che assale butta giù le torri di guardia (con la loro vedetta: Assalto.vedette), una alla volta,
- * dalla più vicina: prima della porta solo quelle che hanno a tiro i suoi uomini (GITTATA_MURA + 1), caduta la porta (o senza
- * porta da battere) tutte; poi torna su `s`, la porta o la breccia. true finché mira a una torre.
+ * Con quanti mezzi d'assedio (trabucchi e arieti) il computer che assale stacca un trabucco contro le torri di guardia, prima
+ * della porta: con tre o più sempre, con due una volta su due (`meta`), con uno mai: tutto va sulla porta.
+ */
+export const STACCO_TORRI = { sempre: 3, meta: 2 };
+
+/** Il computer che assale stacca un trabucco contro le torri? Deciso una volta per battaglia, dal seme (non tocca la sorte). */
+function staccaTrabucco(a: Assalto): boolean {
+  const gia = staccare.get(a);
+  if (gia !== undefined) return gia;
+  const mezzi = a.setup.catapulte + (a.setup.arieti ?? 0);
+  const si = a.vedette.length > 0 && a.setup.catapulte > 0
+    && (mezzi >= STACCO_TORRI.sempre || (mezzi >= STACCO_TORRI.meta && hash(a.setup.seme ?? 1, 41, 7, 3) < 0.5));
+  staccare.set(a, si);
+  return si;
+}
+
+/**
+ * Il trabucco del computer che assale e le torri di guardia (con la loro vedetta: Assalto.vedette). Finché la porta `s` è in
+ * piedi il grosso dei trabucchi la batte, e contro le torri va al più un trabucco staccato (staccaTrabucco, Unita.staccato),
+ * dalla torre più vicina, finché ce ne sono; poi torna col gruppo. Caduta la porta (o senza porta da battere) tutti i trabucchi
+ * buttano giù le torri rimaste, una alla volta, dalla più vicina. true finché il gruppo mira a una torre.
  * (Provato il 2026-12-21: abbattendole tutte prima della porta, con tre torri la porta non cadeva più prima del tramonto.)
+ * (2026-12-23, chi gioca: con più di un mezzo d'assedio uno contro le torri, al 50% con due, sempre con tre.)
  */
 function suTorri(a: Assalto, s: Struttura | undefined): boolean {
-  const cat = a.di('catapulte').filter(u => !u.ariete);
-  if (!cat.length) return false;
-  const ora = a.ordini.catapulte?.s, guardia = (x?: Struttura) => !!x?.o.sprite.startsWith('torre-guardia');
-  if (ora && !ora.giu && guardia(ora)) return true;
   const no = lontane.get(a) ?? new Set<Struttura>();
   lontane.set(a, no);
-  const cx = cat.reduce((k, u) => k + u.x, 0) / cat.length, cy = cat.reduce((k, u) => k + u.y, 0) / cat.length;
-  const libero = !s || s.giu, uomini = a.vivi().filter(u => u.parte === 'att' && u.tipo !== 'catapulta' && !u.via && !u.rotta);
-  const minaccia = (t: Struttura) => uomini.some(u => Math.hypot(u.x - t.o.gx - 0.5, u.y - t.o.gy - 0.5) < GITTATA_MURA + 1);
-  const torri = a.vedette.map(u => u.vedetta!).filter(t => !t.giu && !no.has(t) && (libero || minaccia(t)))
-    .sort((p, q) => Math.hypot(p.o.gx - cx, p.o.gy - cy) - Math.hypot(q.o.gx - cx, q.o.gy - cy));
-  for (const t of torri) {
+  const guardia = (x?: Struttura) => !!x?.o.sprite.startsWith('torre-guardia');
+  const inPiedi = () => a.vedette.map(u => u.vedetta!).filter(t => !t.giu && !no.has(t));
+  const vicine = (us: Unita[]) => {
+    const cx = us.reduce((k, u) => k + u.x, 0) / us.length, cy = us.reduce((k, u) => k + u.y, 0) / us.length;
+    return inPiedi().sort((p, q) => Math.hypot(p.o.gx - cx, p.o.gy - cy) - Math.hypot(q.o.gx - cx, q.o.gy - cy));
+  };
+  const libero = !s || s.giu;
+  // il trabucco staccato: sceglie chi va (il più vicino alle torri), poi una torre dopo l'altra; finite, torna col gruppo
+  if (!libero && staccaTrabucco(a)) {
+    let solo = a.di('staccato');
+    const grosso = a.di('catapulte').filter(u => !u.ariete);
+    if (!solo.length && grosso.length && a.di('catapulte').length > 1 && !tornati.has(a)) {
+      const t = vicine(grosso)[0];
+      if (t) {
+        const u = grosso.reduce((p, q) => (Math.hypot(p.x - t.o.gx, p.y - t.o.gy) <= Math.hypot(q.x - t.o.gx, q.y - t.o.gy) ? p : q));
+        u.staccato = true;
+        tornati.add(a);
+        u.slot = undefined;
+        solo = [u];
+        // il gruppo perde un trabucco: si ricalcolano i posti
+        if (a.ordini.catapulte) a.ordina('catapulte', a.ordini.catapulte.gx, a.ordini.catapulte.gy);
+      }
+    }
+    if (solo.length) {
+      const ora = a.ordini.staccato?.s;
+      if (!(ora && !ora.giu && guardia(ora))) {
+        let preso = false;
+        for (const t of vicine(solo)) {
+          if ((preso = a.ordina('staccato', t.o.gx, t.o.gy))) break;
+          no.add(t);
+        }
+        if (!preso) {
+          // nessuna torre (più) a tiro: torna col gruppo, sulla porta
+          for (const u of solo) [u.staccato, u.slot] = [undefined, undefined];
+          delete a.ordini.staccato;
+          if (s && a.t >= 0.1) a.ordina('catapulte', s.o.gx, s.o.gy);
+        }
+      }
+    }
+    return false;
+  }
+  // caduta la porta: lo staccato torna col gruppo, e il gruppo va sulle torri rimaste
+  for (const u of a.di('staccato')) [u.staccato, u.slot] = [undefined, undefined];
+  delete a.ordini.staccato;
+  if (!libero) return false;
+  const cat = a.di('catapulte').filter(u => !u.ariete);
+  if (!cat.length) return false;
+  const ora = a.ordini.catapulte?.s;
+  if (ora && !ora.giu && guardia(ora)) return true;
+  for (const t of vicine(cat)) {
     if (a.ordina('catapulte', t.o.gx, t.o.gy)) return true;
     no.add(t);
   }
-  // nessuna torre (più) a tiro: si torna alla porta, se l'ordine di prima era una torre ormai giù o è andato perso
-  if (s && !s.giu && (!a.ordini.catapulte || guardia(a.ordini.catapulte.s)) && a.t >= 0.1) a.ordina('catapulte', s.o.gx, s.o.gy);
   return false;
 }
 

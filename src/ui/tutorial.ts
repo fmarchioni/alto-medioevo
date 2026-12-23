@@ -131,7 +131,7 @@ const PAGES: Page[] = [
     text: [
       'Ogni anno il popolo chiede una certa quantità di grano. Date di più e nasceranno nuovi servi; date di meno e la fame ne porterà via.',
       'Ma il popolo si abitua presto: il grano dato oltre la domanda la fa crescere l\'anno dopo. Se poi viene una carestia e il grano non basta, la fame non perdona.',
-      'Il grano per il popolo si mette da parte, e intanto si può ancora comprare, vendere e sfamare i borghi. Tutto si conferma con "Chiudi anno": una spunta verde segna le scelte già fatte. I servi sono la vostra ricchezza: senza di loro nessuno pagherebbe le gabelle.',
+      'Il grano per il popolo si mette da parte, e intanto si può ancora comprare, vendere e sfamare i borghi. Tutto si conferma con "Alle Rendite": una spunta verde segna le scelte già fatte. I servi sono la vostra ricchezza: senza di loro nessuno pagherebbe le gabelle.',
     ],
     quip: 'Un signore senza servi è come un mercante senza clienti: un uomo solo con tanta merce!',
     art: () => frame(`<rect width="320" height="170" fill="#f0e2bc"/>
