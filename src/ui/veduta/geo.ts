@@ -10,6 +10,8 @@
  */
 import { toGrid, toWorld } from '../citta/iso';
 
+/** la profondità del mare fuori dai dati del rilievo: il suo colore è MARE_FONDO */
+const FONDO = 2000;
 /** tessere per chilometro */
 export const K = 2.6;
 /** il centro della pianta di una città, nella sua griglia */
@@ -91,8 +93,8 @@ export class Rilievo {
     const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * this.w + x0;
     return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + this.w] * (1 - fx) + a[i + this.w + 1] * fx) * fy;
   }
-  /** metri sul mare (sotto zero: il fondo del mare) */
-  quota(g: Geo): number { return this.bilineare(this.h, g, -100); }
+  /** metri sul mare (sotto zero: il fondo del mare); fuori dai dati, mare fondo (lo stesso blu del fondo della tela) */
+  quota(g: Geo): number { return this.bilineare(this.h, g, -FONDO); }
   ombra(g: Geo): number { return this.bilineare(this.ombre, g, 1); }
   terra(g: Geo): boolean { return this.quota(g) > 0.5; }
   /** quota della terra attorno a un punto, in quote da 0 a 1 (raggio in km) */
@@ -114,6 +116,8 @@ const hex = (s: string): Rgb => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 1
 const MARE: [number, Rgb][] = [[0, hex('#4a8ea3')], [40, hex('#3f7d93')], [400, hex('#2d6079')], [2000, hex('#234b63')]];
 const TERRA: [number, Rgb][] = [[0, hex('#4d6427')], [250, hex('#55692b')], [600, hex('#68693a')], [1100, hex('#786b48')], [1700, hex('#86807a')], [2300, hex('#a8a6a2')], [2700, hex('#eef1f2')]];
 const SABBIA = hex('#c9b27c');
+/** il colore del mare fondo, fuori dai dati: la tela della veduta si riempie con questo */
+export const MARE_FONDO = '#234b63';
 function rampa(r: [number, Rgb][], v: number): Rgb {
   if (v <= r[0][0]) return r[0][1];
   for (let i = 1; i < r.length; i++) if (v <= r[i][0]) {

@@ -17,6 +17,7 @@ import { creaBorghi } from '../../domain/borghi';
 import { createPlayer } from '../../domain/turn';
 import type { Player } from '../../domain/types';
 import { c64ify } from '../theme';
+import { stemma } from '../stemmi';
 import { Assets, casaAoe, spriteUrl } from '../citta/assets';
 import { graficaAoe } from '../citta/atlanti';
 import { CASE_AOE } from '../citta/case-aoe';
@@ -24,7 +25,7 @@ import { contadoDi, POSTI, R_CAMPI } from '../citta/contado';
 import { toWorld } from '../citta/iso';
 import { BANK_X, cityModel, hash, RIVER_W, tileKey, type CityModel, type Ground } from '../citta/layout';
 import { drawStatic, K as RK, makeLayer, WORLD, type Mondo } from '../citta/render';
-import { C0, discesa, K, percorso, Proiezione, Rilievo, terreno, type Geo, type Pt } from './geo';
+import { C0, discesa, K, MARE_FONDO, percorso, Proiezione, Rilievo, terreno, type Geo, type Pt } from './geo';
 import { BORGHI_VERI, BORGHI_VICINE, FEUDI, luogoVicina, rotta, type Luogo } from './luoghi';
 
 export type Merce = 'grano' | 'servi' | 'soldati';
@@ -47,6 +48,12 @@ export interface DatiVeduta {
   vicine: VicinaVeduta[];
   rivali: RivaleVeduta[];
   rotte: RottaVeduta[];
+  /**
+   * In prova (tools/italia.html, docs/espansione-citta.md 4.4e): la carta si apre su tutta l'Italia. La terra si dipinge a
+   * riquadri dove si guarda, più fini quanto più ci si avvicina; tutti i capoluoghi sono disegnati, con stemma, nome e signore;
+   * la camera resta dentro l'Italia. Niente frecce al bordo: i capoluoghi si trovano muovendo la carta.
+   */
+  italia?: boolean;
 }
 
 /** Il centro di una città nel suo strato (toWorld(12, 12)): lo stesso per tutte, che hanno la stessa pianta di 24 × 24. */
@@ -87,7 +94,7 @@ const schermo = (wx: number, wy: number) => ({ x: (wx - cam.x) * cam.z + canvas.
 function chiaveDi(d: DatiVeduta): string {
   const b = (d.player.borghi ?? []).map(x => `${x.nome}:${Math.round(x.anime ?? 0)}:${x.covo ?? ''}`).join(',');
   return [d.feudo, d.livello, d.q, d.model.key, b, d.vicine.map(v => `${v.nome}:${v.gente}:${v.sotto}`).join(','), d.rivali.map(r => `${r.feudo}:${r.model.key}`).join(','),
-    d.rotte.map(r => `${r.da}>${r.a}:${r.merce}:${r.quanti}`).join(',')].join('|');
+    d.rotte.map(r => `${r.da}>${r.a}:${r.merce}:${r.quanti}`).join(','), d.italia ? 'italia' : ''].join('|');
 }
 
 /**
@@ -178,6 +185,7 @@ function comandi(): void {
 interface Scena {
   inquadratura(l: number): Cam & { rect: { x0: number; y0: number; w: number; h: number } };
   terraDel(l: number): void;
+  tutta?(): Cam;
   disegna(dt: number): void;
 }
 
@@ -202,6 +210,8 @@ interface Pezzo {
   sotto?: string;
   mia?: boolean;
   rivale?: boolean;
+  /** il capoluogo: l'indice in FEUDI, per lo stemma accanto al nome */
+  feudo?: number;
   /** il borgo: la sua città */
   di?: Pezzo;
 }
@@ -295,7 +305,7 @@ function nuovaScena(d: DatiVeduta): Scena {
 
   // la città del signore, coi suoi borghi veri (la veduta non tocca il signore: i borghi si leggono da una copia)
   const servi = Math.max(0, Math.round(d.player.servi));
-  aggiungiCitta(FEUDI[feudo].nome, geoDi(FEUDI[feudo]), { ...d.player }, d.model, d.q, servi, 0, 1.25, { mia: true }, BORGHI_VERI[feudo]);
+  aggiungiCitta(FEUDI[feudo].nome, geoDi(FEUDI[feudo]), { ...d.player }, d.model, d.q, servi, 0, 1.25, { mia: true, feudo }, BORGHI_VERI[feudo]);
   // le città del cerchio: la prima da conte, le altre da duca; i loro borghi sono una parte della città
   d.vicine.forEach((v, k) => {
     const luogo = luogoVicina(v.nome);
@@ -332,10 +342,17 @@ function nuovaScena(d: DatiVeduta): Scena {
   for (const r of d.rivali) {
     if (r.feudo === feudo || !FEUDI[r.feudo]) continue;
     const w = P.mondo(geoDi(FEUDI[r.feudo])), rr = vista.rect, mx = rr.w / 3 - 60 / vista.z, my = rr.h / 3 - 60 / vista.z;
-    if (Math.abs(w.x - vista.x) > mx || Math.abs(w.y - vista.y) > my) continue;
+    if (!d.italia && (Math.abs(w.x - vista.x) > mx || Math.abs(w.y - vista.y) > my)) continue;
     RIVALI.add(r.feudo);
-    aggiungiCitta(FEUDI[r.feudo].nome, geoDi(FEUDI[r.feudo]), cittadino(r.feudo, r.servi), r.model, d.q, r.servi, 3, 0.35, { rivale: true, sotto: r.sotto });
+    aggiungiCitta(FEUDI[r.feudo].nome, geoDi(FEUDI[r.feudo]), cittadino(r.feudo, r.servi), r.model, d.q, r.servi, 3, 0.35, { rivale: true, sotto: r.sotto, feudo: r.feudo });
   }
+  // tutta l'Italia: anche i capoluoghi senza un signore in partita, come città medie
+  if (d.italia) FEUDI.forEach((f, i) => {
+    if (i === feudo || RIVALI.has(i)) return;
+    RIVALI.add(i);
+    const servi = 1800 + Math.round(hash(i, 3, 1, 9) * 1400), p = cittadino(i, servi);
+    aggiungiCitta(f.nome, geoDi(f), p, cityModel(p, { stagione: 'estate', mura: 1 }), d.q, servi, 3, 0.35, { rivale: true, sotto: 'senza signore', feudo: i });
+  });
   for (const f of dopo) f();
 
   // ---- strade e fiumi, nel mondo della veduta
@@ -413,6 +430,74 @@ function nuovaScena(d: DatiVeduta): Scena {
     if (terre.has(l)) return;
     const { rect } = inquadratura(l), ss = Math.min(0.9, 2200 / rect.w, 2200 / rect.h);
     terre.set(l, { c: terreno(rl, P, rect, ss), r: rect, ss });
+  }
+
+  // ---- tutta l'Italia (d.italia): la terra a riquadri di RIQ punti, a livelli di dettaglio che raddoppiano (il primo, tutta
+  // l'Italia in ~2000 punti, si dipinge subito e non si butta; gli altri dove si guarda, al più TETTO_RIQ in memoria)
+  const RIQ = 256, TETTO_RIQ = 220, NUOVI_RIQ = 3;
+  const confini = (() => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    // tutti i dati del rilievo (public/geo/rilievo.json: z 7, da 5,6° a 19,7° est, da 36° a 48,9° nord)
+    for (let k = 0; k <= 40; k++) for (const [lat, lon] of [[36 + k * 0.3225, 5.7], [36 + k * 0.3225, 19.6], [36, 5.7 + k * 0.3475], [48.9, 5.7 + k * 0.3475]]) {
+      const w = P.mondo({ lat, lon });
+      x0 = Math.min(x0, w.x); x1 = Math.max(x1, w.x); y0 = Math.min(y0, w.y); y1 = Math.max(y1, w.y);
+    }
+    return { x0, y0, w: x1 - x0, h: y1 - y0 };
+  })();
+  const SS0 = 2048 / Math.max(confini.w, confini.h), LIV_MAX = Math.max(0, Math.floor(Math.log2(0.9 / SS0)));
+  const riquadri = new Map<string, HTMLCanvasElement>();
+  /** I riquadri del livello `lv` che cadono nello schermo: si disegnano quelli pronti, e se ne dipingono al più `budget`. */
+  function riquadriDi(lv: number, budget: number): number {
+    const ss = SS0 * 2 ** lv, T = RIQ / ss, cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const vx0 = cam.x - cw / 2 / cam.z, vx1 = cam.x + cw / 2 / cam.z, vy0 = cam.y - ch / 2 / cam.z, vy1 = cam.y + ch / 2 / cam.z;
+    const i0 = Math.max(0, Math.floor((vx0 - confini.x0) / T)), i1 = Math.min(Math.ceil(confini.w / T) - 1, Math.floor((vx1 - confini.x0) / T));
+    const j0 = Math.max(0, Math.floor((vy0 - confini.y0) / T)), j1 = Math.min(Math.ceil(confini.h / T) - 1, Math.floor((vy1 - confini.y0) / T));
+    // dal centro verso fuori, perché il dettaglio arrivi prima dove si guarda
+    const celle: [number, number][] = [];
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) celle.push([i, j]);
+    const ci = (vx0 + vx1) / 2, cj = (vy0 + vy1) / 2;
+    celle.sort((a, b) => Math.hypot(confini.x0 + (a[0] + 0.5) * T - ci, confini.y0 + (a[1] + 0.5) * T - cj) - Math.hypot(confini.x0 + (b[0] + 0.5) * T - ci, confini.y0 + (b[1] + 0.5) * T - cj));
+    for (const [i, j] of celle) {
+      const k = `${lv}:${i},${j}`, wx = confini.x0 + i * T, wy = confini.y0 + j * T;
+      let c = riquadri.get(k);
+      if (!c) {
+        if (budget <= 0) continue;
+        budget--;
+        c = terreno(rl, P, { x0: wx, y0: wy, w: T, h: T }, ss);
+        riquadri.set(k, c);
+        if (lv > 0 && riquadri.size > TETTO_RIQ) { const vecchio = [...riquadri.keys()].find(q => !q.startsWith('0:')); if (vecchio) riquadri.delete(vecchio); }
+      } else if (lv > 0) { riquadri.delete(k); riquadri.set(k, c); }
+      const s = schermo(wx, wy);
+      // mezzo punto in più per lato: niente fessure fra un riquadro e l'altro
+      x.drawImage(c, s.x - 0.5, s.y - 0.5, T * cam.z + 1, T * cam.z + 1);
+    }
+    return budget;
+  }
+  function terraItalia(): void {
+    const px = Math.min(2, window.devicePixelRatio || 1), lv = Math.max(0, Math.min(LIV_MAX, Math.ceil(Math.log2((cam.z * px) / SS0))));
+    const resto = riquadriDi(0, NUOVI_RIQ);
+    if (lv > 0) riquadriDi(lv, Math.max(1, resto));
+  }
+  /** L'inquadratura di tutta l'Italia, e la camera tenuta dentro. */
+  function tutta(): Cam {
+    const cw = Math.max(400, canvas.clientWidth), ch = Math.max(300, canvas.clientHeight);
+    return { x: confini.x0 + confini.w / 2, y: confini.y0 + confini.h / 2, z: Math.min(cw / confini.w, ch / confini.h) * 1.15 };
+  }
+  function dentroItalia(c: Cam): Cam {
+    const z = Math.max(tutta().z * 0.9, Math.min(1.5, c.z));
+    return { x: Math.max(confini.x0, Math.min(confini.x0 + confini.w, c.x)), y: Math.max(confini.y0, Math.min(confini.y0 + confini.h, c.y)), z };
+  }
+
+  // ---- gli stemmi dei capoluoghi, accanto al nome (lo stesso SVG della carta del turno, src/ui/stemmi.ts)
+  const stemmi = new Map<number, HTMLImageElement>();
+  function stemmaDi(f: number): HTMLImageElement {
+    let i = stemmi.get(f);
+    if (!i) {
+      i = new Image();
+      i.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(stemma(f, FEUDI[f].nome, 'xmlns="http://www.w3.org/2000/svg" width="100" height="120"'))}`;
+      stemmi.set(f, i);
+    }
+    return i;
   }
 
   // ---- gli alberi, da vicino: boschi sul rilievo (più fitti in collina, radi in pianura), mai su abitati, fiumi e strade
@@ -679,6 +764,11 @@ function nuovaScena(d: DatiVeduta): Scena {
     const W = canvas.clientWidth, H = canvas.clientHeight, dentro = ([bx, by]: [number, number]): [number, number] => [Math.max(w / 2 + 6, Math.min(W - w / 2 - 6, bx)), Math.max(22, Math.min(H - 22, by))];
     const [cx, cy] = posti.map(dentro).find(([bx, by]) => libero(box(bx, by), altri)) ?? dentro(posti[0]);
     cartiglio(cx, cy, testo, sotto, grande, alpha);
+    // lo stemma del capoluogo, appoggiato al lato sinistro del cartiglio
+    if (p.feudo !== undefined && (d.italia || p.mia)) {
+      const img = stemmaDi(p.feudo), sh = grande ? 34 : 28, sw = (sh * 100) / 120;
+      if (img.complete && img.naturalWidth) { x.save(); x.globalAlpha = alpha; x.drawImage(img, cx - w / 2 - sw + 4, cy - sh / 2, sw, sh); x.restore(); }
+    }
   }
 
   // ---- l'orizzonte del granduca: gli altri feudi, verso dove stanno
@@ -757,6 +847,7 @@ function nuovaScena(d: DatiVeduta): Scena {
     const meta = scelta ?? inquadratura();
     const k = 1 - Math.exp(-dt * 1.2);
     if (!spinta) cam = { x: cam.x + (meta.x - cam.x) * k, y: cam.y + (meta.y - cam.y) * k, z: Math.exp(Math.log(cam.z) + (Math.log(meta.z) - Math.log(cam.z)) * k) };
+    if (d.italia) { cam = dentroItalia(cam); if (scelta) scelta = dentroItalia(scelta); }
     // quel che il livello apre compare quando la camera s'è quasi allargata
     const arrivata = orologio - cambiato > 1.4;
     for (const p of pezzi) {
@@ -765,10 +856,11 @@ function nuovaScena(d: DatiVeduta): Scena {
     }
     const nuovo = (da: number) => (da > 0 && da === livello ? Math.min(1, Math.max(0, (orologio - cambiato - 1.4) * 1.2)) : 1);
 
-    x.fillStyle = '#2d6079';
+    x.fillStyle = d.italia ? MARE_FONDO : '#2d6079';
     x.fillRect(0, 0, cw, ch);
     x.imageSmoothingEnabled = true;
     x.imageSmoothingQuality = 'high';
+    if (d.italia) terraItalia();
     for (const t of [...terre.values()].sort((a, b) => a.ss - b.ss)) {
       const s = schermo(t.r.x0, t.r.y0);
       x.drawImage(t.c, s.x, s.y, t.r.w * cam.z, t.r.h * cam.z);
@@ -791,12 +883,17 @@ function nuovaScena(d: DatiVeduta): Scena {
     }
     disegnaPorti();
     // le frecce (dal granducato quelle dei borghi non si leggono più)
-    for (const r of frecce) if (r.per.alpha > 0 && !(r.livello === 1 && livello === 3)) disegnaFreccia(r, orologio, r.per.alpha);
+    // con tutta l'Italia, da lontano restano solo i capoluoghi: le città del cerchio e le frecce si leggono dal granducato in giù
+    const lontano = !!d.italia && cam.z < inquadratura(3).z * 0.45;
+    if (!lontano) for (const r of frecce) if (r.per.alpha > 0 && !(r.livello === 1 && livello === 3)) disegnaFreccia(r, orologio, r.per.alpha);
     cartigli.length = 0;
     const ingombri: Box[] = pezzi.map(p => { const c = schermo(p.at.x, p.at.y), r = (p.tipo === 'citta' ? 600 : 280) * cam.z; return [c.x - r, c.y - r * 0.6, c.x + r, c.y + r * 0.6]; });
-    for (const p of pezzi) if (p.alpha > 0 && p.tipo === 'citta') cartiglioDi(p, p.alpha, ingombri);
+    // con tutta l'Italia, i cartigli dei capoluoghi fuori dallo schermo non si schiacciano sul bordo
+    const inVista = (p: Pezzo) => { const c = schermo(p.at.x, p.at.y); return c.x > -40 && c.y > -40 && c.x < cw + 40 && c.y < ch + 40; };
+    for (const p of pezzi) if (p.alpha > 0 && p.tipo === 'citta' && (!d.italia || (inVista(p) && (!lontano || p.feudo !== undefined)))) cartiglioDi(p, p.alpha, ingombri);
     if (cam.z > 0.1 && livello < 3) for (const p of pezzi) if (p.alpha > 0 && p.tipo === 'borgo') cartiglioDi(p, p.alpha * Math.min(1, (cam.z - 0.1) / 0.05), ingombri);
-    if (livello === 3) orizzonte(nuovo(3));
+    // con tutta l'Italia niente frecce al bordo: i capoluoghi si trovano muovendo la carta
+    if (livello === 3 && !d.italia) orizzonte(nuovo(3));
     rosa();
     // i crediti dei dati della carta
     x.save();
@@ -806,5 +903,11 @@ function nuovaScena(d: DatiVeduta): Scena {
     x.restore();
   }
 
-  return { inquadratura, terraDel, disegna };
+  return { inquadratura, terraDel, disegna, ...(d.italia ? { tutta } : {}) };
+}
+
+/** Con tutta l'Italia (DatiVeduta.italia): la camera va su tutta l'Italia, o torna all'inquadratura del rango. */
+export function vedutaItalia(tutta: boolean): void {
+  if (!scena?.tutta) return;
+  scelta = tutta ? scena.tutta() : null;
 }
