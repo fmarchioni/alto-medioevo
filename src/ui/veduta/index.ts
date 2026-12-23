@@ -361,7 +361,14 @@ function nuovaScena(d: DatiVeduta): Scena {
     for (const b of pezzi.filter(p => p.di === c)) strade.push({ pts: percorso(rl, P, c.geo, b.geo).map(g => P.mondo(g)), largo: 22, da: b.da });
     if (!c.mia && !c.rivale) strade.push({ pts: percorso(rl, P, mie[0].geo, c.geo).map(g => P.mondo(g)), largo: 30, da: c.da });
   }
-  const fiumi: Linea[] = acque!.fiumi.map(f => ({ pts: f.p.map(([lon, lat]) => P.mondo({ lat, lon })), largo: f.rango <= 6 ? 80 : f.rango <= 8 ? 62 : 48, da: 0 }));
+  // i fiumi si fermano dove la terra sfuma nel mare fondo, al bordo dei dati
+  const fiumi: Linea[] = [];
+  for (const f of acque!.fiumi) {
+    let pts: Pt[] = [];
+    const chiudi = () => { if (pts.length > 1) fiumi.push({ pts, largo: f.rango <= 6 ? 80 : f.rango <= 8 ? 62 : 48, da: 0 }); pts = []; };
+    for (const [lon, lat] of f.p) { if (rl.dentro({ lat, lon }) > 0.6) pts.push(P.mondo({ lat, lon })); else chiudi(); }
+    chiudi();
+  }
   const laghi: Pt[][] = acque!.laghi.map(l => l.p.map(([lon, lat]) => P.mondo({ lat, lon })));
   // il fiume di ogni città: dove esce dalla città, dalla parte più bassa, scende al mare o a un fiume vero
   for (const c of pezzi.filter(p => p.tipo === 'citta')) {
@@ -806,10 +813,10 @@ function nuovaScena(d: DatiVeduta): Scena {
     }
   }
 
-  // ---- la rosa dei venti: nella veduta il nord sta in alto a destra, come per i borghi
+  // ---- la rosa dei venti: nella veduta il nord sta in alto, come nelle carte
   function rosa(): void {
     const rx = canvas.clientWidth - 70, ry = canvas.clientHeight - 70;
-    const dir = (e: number, nn: number) => { const w = toWorld(e, -nn), l = Math.hypot(w.x, w.y); return { x: w.x / l, y: w.y / l }; };
+    const dir = (e: number, nn: number) => ({ x: e, y: -nn });
     x.save();
     x.font = "11px 'C64 Pro Mono', monospace";
     x.textAlign = 'center';

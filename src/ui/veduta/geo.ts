@@ -8,7 +8,7 @@
  * - percorso: una strada che resta in terra (A* su una griglia di 1 km, la salita costa);
  * - discesa: il fiume di una città che scende fino al mare o fino a un fiume vero.
  */
-import { toGrid, toWorld } from '../citta/iso';
+import { toWorld } from '../citta/iso';
 
 /** la profondità del mare fuori dai dati del rilievo: il suo colore è MARE_FONDO */
 const FONDO = 2000;
@@ -16,6 +16,8 @@ const FONDO = 2000;
 export const K = 2.6;
 /** il centro della pianta di una città, nella sua griglia */
 export const C0 = 12;
+/** il centro della città del signore nel mondo, e i punti del mondo per chilometro */
+const ORIGINE = toWorld(C0, C0), KM = 32 * K;
 
 export interface Pt { x: number; y: number }
 export interface Geo { lat: number; lon: number }
@@ -28,9 +30,13 @@ export class Proiezione {
   }
   km(g: Geo): { e: number; n: number } { return { e: (g.lon - this.lon0) * this.kx, n: (g.lat - this.lat0) * 110.57 }; }
   geoKm(e: number, n: number): Geo { return { lat: this.lat0 + n / 110.57, lon: this.lon0 + e / this.kx }; }
-  /** nella griglia il nord è -gy e l'est +gx (contado.ts: il borgo a nord sta in [14, -8]) */
-  mondo(g: Geo): Pt { const { e, n } = this.km(g); return toWorld(C0 + e * K, C0 - n * K); }
-  geo(p: Pt): Geo { const { gx, gy } = toGrid(p.x, p.y); return this.geoKm((gx - C0) / K, (C0 - gy) / K); }
+  /**
+   * Il nord in alto e l'est a destra, come nelle carte vere, con le distanze uguali nei due sensi.
+   * Il chilometro vale 32·K punti del mondo: la stessa area di una tessera isometrica (64×32 a rombo),
+   * così città e borghi, disegnati nella loro griglia, restano grandi come prima rispetto alle distanze.
+   */
+  mondo(g: Geo): Pt { const { e, n } = this.km(g); return { x: ORIGINE.x + e * KM, y: ORIGINE.y - n * KM }; }
+  geo(p: Pt): Geo { return this.geoKm((p.x - ORIGINE.x) / KM, (ORIGINE.y - p.y) / KM); }
 }
 
 // ---- il rilievo
@@ -86,6 +92,11 @@ export class Rilievo {
     const z = 2 ** this.meta.z, r = (g.lat * Math.PI) / 180;
     return [((g.lon + 180) / 360) * z * 256 - this.meta.x0 * 256, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * z * 256 - this.meta.y0 * 256];
   }
+  /** Quanto un punto sta dentro i dati del rilievo, da 0 (sul bordo o fuori) a 1 (a 60 punti, circa 70 km, dal bordo). */
+  dentro(g: Geo): number {
+    const [x, y] = this.punto(g), m = Math.min(x, y, this.w - x, this.hh - y);
+    return Math.max(0, Math.min(1, m / 60));
+  }
   private bilineare(a: Float32Array, g: Geo, fuori: number): number {
     let [x, y] = this.punto(g);
     x -= 0.5; y -= 0.5;
@@ -118,6 +129,7 @@ const TERRA: [number, Rgb][] = [[0, hex('#4d6427')], [250, hex('#55692b')], [600
 const SABBIA = hex('#c9b27c');
 /** il colore del mare fondo, fuori dai dati: la tela della veduta si riempie con questo */
 export const MARE_FONDO = '#234b63';
+const FONDO_RGB = hex(MARE_FONDO);
 function rampa(r: [number, Rgb][], v: number): Rgb {
   if (v <= r[0][0]) return r[0][1];
   for (let i = 1; i < r.length; i++) if (v <= r[i][0]) {
@@ -149,6 +161,9 @@ export function terreno(rl: Rilievo, p: Proiezione, r: { x0: number; y0: number;
       const s = Math.max(0.45, Math.min(1.4, rl.ombra(g)));
       col = [col[0] * s, col[1] * s, col[2] * s];
     }
+    // verso il bordo dei dati la terra sfuma nel mare fondo: niente taglio netto sui Balcani o sulla Francia
+    const dd = rl.dentro(g);
+    if (dd < 1) { const f = dd * dd * (3 - 2 * dd); col = [FONDO_RGB[0] + (col[0] - FONDO_RGB[0]) * f, FONDO_RGB[1] + (col[1] - FONDO_RGB[1]) * f, FONDO_RGB[2] + (col[2] - FONDO_RGB[2]) * f]; }
     // una grana leggera, fissa sul mondo (a ogni 12 px di mondo), perché il verde non sembri dipinto a pennarello
     const n = 0.95 + rumore(wx / 12, wy / 12) * 0.1, i = (py * c.width + px) * 4;
     d[i] = col[0] * n; d[i + 1] = col[1] * n; d[i + 2] = col[2] * n; d[i + 3] = 255;
