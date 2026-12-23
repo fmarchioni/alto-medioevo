@@ -7,5 +7,6 @@
 !/package-lock.json
 !/tsconfig.json
 !/wrangler.jsonc
+!/vite.config.ts
 !/src/
 !/public/
