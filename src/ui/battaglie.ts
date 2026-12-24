@@ -16,6 +16,7 @@ import { BATTLE_OPTIONS, type Combattuta, condizioniResa, type FactionId, type F
 import { CAMPI_MAX, CAMPO_BRUCIATO, uominiInCampo } from '../domain/fazioni';
 import { condizioniGuerra, type CondizioniGuerra } from '../domain/resa';
 import type { Game } from '../domain/turn';
+import type { ForzeGesta } from '../domain/gesta/gesta';
 import type { CadutiSoccorso, EsitoScontro, Player, Scontro } from '../domain/types';
 import { SPADE_ID, subExt } from '../domain/vocazioni';
 import { RANGO } from '../domain/ranghi';
@@ -401,6 +402,7 @@ export function ricordaAiuto(on: boolean): void {
 export async function battagliaGesta(g: Game, titolo: string): Promise<{ win: boolean; soldati: number; servi: number } | null> {
   const f = g.forzeDellaGesta();
   if (!f) return null;
+  if (f.difesa) return difesaGesta(g, f, titolo);
   const p = g.player, i = g.state.current, leva = levaGuerra(p, g.levaSoldati());
   const propri = leva.soldati + leva.servi, alleati = f.campoAlleati.reduce((s, a) => s + a.uomini, 0), n = Math.max(1, propri + alleati);
   musicaGuerra('attacco', g.state.q);
@@ -418,4 +420,32 @@ export async function battagliaGesta(g: Game, titolo: string): Promise<{ win: bo
   // i caduti: la parte dei propri sull'esercito, prima i servi della leva poi i soldati, in proporzione
   const morti = Math.max(0, a.conti().caduti), suoi = Math.round((morti * propri) / n), servi = Math.round((suoi * leva.servi) / Math.max(1, propri));
   return { win: !vinceDifesa(a.fine), soldati: suoi - servi, servi };
+}
+
+/**
+ * La battaglia della grande impresa in difesa (Nodo.difesa): il nemico assale la città vera di chi gioca, che la difende coi
+ * suoi soldati e i servi, e con gli uomini degli alleati dentro le mura. Ritorna i caduti del signore (degli alleati, la loro
+ * parte dei soldati caduti non conta).
+ */
+async function difesaGesta(g: Game, f: ForzeGesta, titolo: string): Promise<{ win: boolean; soldati: number; servi: number }> {
+  const p = g.player, i = g.state.current;
+  const extra = { ...cityExtra(g.state, i, 'estate'), breccia: false, accampamento: false };
+  const soldati = Math.max(0, extra.soldati ?? 0), mura = Math.max(0, extra.mura ?? 0);
+  const alleati = f.campoAlleati.reduce((s, a) => s + a.uomini, 0), difensori = soldati + alleati;
+  musicaGuerra('difesa', g.state.q);
+  const a = await apriBattaglia({
+    setup: {
+      soldati: Math.max(1, f.campoNemici), catapulte: 0, difensori, servi: Math.max(0, p.servi), mura, feudo: p.feudo,
+      seme: (g.state.q * 7919 + p.feudo * 104729 + 1231) >>> 0,
+      scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano), acri: Math.max(0, p.acri),
+      citta: { signore: p, extra },
+      rango: { att: 1, dif: rangoDi(g, i) },
+      vigore: vigoreDifesa(p),
+    },
+    ruolo: 'difesa',
+    tinte: { aoe: graficaAoe(), feudo: p.feudo },
+    titolo,
+  });
+  const morti = caduti(a, difensori), suoi = difensori > 0 ? Math.round((morti.soldati * soldati) / difensori) : 0;
+  return { win: vinceDifesa(a.fine), soldati: suoi, servi: morti.servi };
 }

@@ -63,8 +63,11 @@ export interface Battuta {
 
 export type Nodo =
   | { id: string; tipo: 'dialogo'; chi: string; testo: string; battute: Battuta[] }
-  /** la battaglia: `nemici` è la forza del nemico rispetto a un'orda dell'anno (gesta.ts la conta) */
-  | { id: string; tipo: 'battaglia'; chi: string; titolo: string; testo: string; fazione: FactionId; nemici: number; mura: number; vinta: string; persa: string }
+  /**
+   * la battaglia: `nemici` è la forza del nemico rispetto a un'orda dell'anno (gesta.ts la conta). Con `difesa` è il nemico che
+   * assale la città del signore, dietro le sue mura (allora `mura` non conta), e gli alleati difendono con lui.
+   */
+  | { id: string; tipo: 'battaglia'; chi: string; titolo: string; testo: string; fazione: FactionId; nemici: number; mura: number; difesa?: boolean; vinta: string; persa: string }
   | { id: string; tipo: 'fine'; chi: string; riuscito: boolean; testo: string };
 
 export interface Atto {

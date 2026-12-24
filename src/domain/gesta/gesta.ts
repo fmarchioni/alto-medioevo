@@ -13,6 +13,7 @@ import { hordeSize, uominiInCampo, winChance, type FactionId } from '../fazioni'
 import { FEUDI } from '../rank';
 import { Mulberry32 } from '../rng';
 import type { Atto, Copione, Nodo, StatoCopione } from './copione';
+import { BARI } from './bari';
 import { NAPOLI } from './napoli';
 
 export const GESTA = {
@@ -27,8 +28,8 @@ export const GESTA = {
 } as const;
 
 /** Le imprese scritte, per città (FEUDI). */
-export const COPIONI: Record<string, Copione> = { napoli: NAPOLI };
-const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli' };
+export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI };
+const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari' };
 
 /** L'impresa della città `feudo` (indice in FEUDI), se è già scritta. */
 export const copioneDi = (feudo: number): Copione | undefined => {
@@ -122,27 +123,34 @@ export interface ForzeGesta {
   campoNemici: number;
   campoAlleati: { id: string; uomini: number }[];
   mura: number;
+  /** il nemico assale la città del signore (Nodo.difesa) */
+  difesa: boolean;
 }
 
 export function forzeGesta(g: StatoGesta, n: Extract<Nodo, { tipo: 'battaglia' }>, q: number): ForzeGesta {
   const orda = hordeSize(n.fazione, q, 0.5), campo = uominiInCampo(n.fazione, orda, q);
-  const k = GESTA.guarnigione * n.nemici * g.nemici;
+  const k = GESTA.guarnigione * n.nemici * g.nemici, difesa = !!n.difesa;
   return {
     fazione: n.fazione,
-    nemici: Math.round(orda * k * (n.mura > 0 ? GESTA.mura : 1)),
+    nemici: Math.round(orda * k * (!difesa && n.mura > 0 ? GESTA.mura : 1)),
     alleati: Object.entries(g.alleati).map(([id, x]) => ({ id, forza: Math.round(orda * x) })),
     campoNemici: Math.max(20, Math.round(campo * k)),
     campoAlleati: Object.entries(g.alleati).map(([id, x]) => ({ id, uomini: Math.round(campo * x) })),
-    mura: n.mura,
+    mura: difesa ? 0 : n.mura,
+    difesa,
   };
 }
 
-/** La probabilità di prendere la torre coi dadi: `attacco` la forza del signore (servi e soldati, come contro le città). */
-export const chanceGesta = (f: ForzeGesta, attacco: number) => winChance(attacco + f.alleati.reduce((s, a) => s + a.forza, 0), f.nemici);
+/**
+ * La probabilità di vincere la battaglia dell'atto coi dadi: `forza` quella del signore (all'assalto servi e soldati, come contro
+ * le città; in difesa con le sue mura, Game.forzaSignore), e gli alleati con lui, dietro le stesse mura (`mura`) se difende.
+ */
+export const chanceGesta = (f: ForzeGesta, forza: number, mura = 1) => winChance(forza + f.alleati.reduce((s, a) => s + a.forza, 0) * mura, f.nemici);
 
 /** I nomi degli alleati, per i testi. */
 export const NOME_ALLEATO: Record<string, string> = {
   papato: 'le milizie del Papa', bisanzio: 'i Bizantini dello stratego', capua: 'i cavalieri di Capua', gaeta: 'gli uomini di Gaeta',
+  tagmata: "i tagmata dell'imperatore", puglia: 'le milizie di Puglia',
 };
 
 /** La sorte di un passo dell'impresa: un seme proprio dallo stato (anno, signore, atto, nodo), che non tocca la sequenza RND del C64. */

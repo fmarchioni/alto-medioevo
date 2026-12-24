@@ -1281,7 +1281,12 @@ export class Game {
   /** La probabilità di vincere la battaglia dell'atto coi dadi. */
   chanceDellaGesta(): number {
     const f = this.forzeDellaGesta();
-    return f ? chanceGesta(f, this.attaccoSignore()) : 0;
+    return f ? this.chanceForze(f) : 0;
+  }
+
+  /** La probabilità coi dadi della battaglia dell'atto: all'assalto senza le proprie mura, in difesa con. */
+  private chanceForze(f: ForzeGesta): number {
+    return f.difesa ? chanceGesta(f, this.forzaSignore(), this.rules?.factionDefense?.(this).mura ?? 1) : chanceGesta(f, this.attaccoSignore());
   }
 
   /** Il signore dice la sua battuta nella scena dell'impresa. Se la scena arriva alla fine, l'atto si chiude. */
@@ -1313,7 +1318,7 @@ export class Game {
     if (campo) ({ win, soldati, servi } = campo);
     else {
       const f = forzeGesta(s.gesta, n, q), leva = levaGuerra(p, this.levaSoldati());
-      win = sorteGesta(q, this.state.current, this.state.rngState, s.gesta, n.id).next() < chanceGesta(f, this.attaccoSignore());
+      win = sorteGesta(q, this.state.current, this.state.rngState, s.gesta, n.id).next() < this.chanceForze(f);
       const k = win ? GESTA.perdite.vinta : GESTA.perdite.persa;
       soldati = Math.round(leva.soldati * k);
       servi = Math.round(leva.servi * k);
