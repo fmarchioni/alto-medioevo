@@ -692,7 +692,8 @@ function createCity(): City {
     if (strutture.model === m) return strutture;
     // i cinque livelli delle mura: più bassi i primi, e la cerchia interna (del palazzo) più bassa dell'esterna, per vedere la città
     const giu = MURA_BASSE[m.mura ?? 5] ?? 0;
-    const tutte: Struttura[] = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0, bassa: o.id.startsWith('mura-2-') ? Math.min(MURA_BASSA_MAX, Math.max(MURA_INTERNA, giu + 6)) : giu }));
+    // in pace le grate delle porte stanno alzate (la gente passa sotto, non attraverso); con la guerra alle porte sono chiuse
+    const tutte: Struttura[] = m.objects.filter(pezzoDiMura).map(o => ({ o, hp: 1, max: 1, forte: true, giu: false, giro: -1, colpita: 0, bassa: o.id.startsWith('mura-2-') ? Math.min(MURA_BASSA_MAX, Math.max(MURA_INTERNA, giu + 6)) : giu, ...(o.kind === 'porta' && !m.guerra ? { aperta: 1 } : {}) }));
     return (strutture = { model: m, tutte, dove: new Map(tutte.map(s => [`${s.o.gx},${s.o.gy}`, s])) });
   };
   const muraFigures = (m: CityModel, out: Figure[]) => {
@@ -706,8 +707,31 @@ function createCity(): City {
     }
   };
 
+  /** Il peschereccio di AoE ormeggiato al pontile del porto (Vie dei mercanti), che dondola piano. */
+  const barcaPorto = (o: CityObject, out: Figure[]) => {
+    const e = EDIFICI_AOE.barca, img = assets.get('aoe-edificio:barca');
+    if (!e || !img) return;
+    const gx = o.gx + BARCA_PORTO[0], gy = o.gy + BARCA_PORTO[1], k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(gx, gy);
+    const w = e.cw * k, h = e.ch * k;
+    out.push({
+      x: c.x - e.ax * k - 4, y: c.y - e.ay * k - 4, w: w + 8, h: h + 8, depth: gx + gy,
+      paint(ctx) {
+        ctx.save();
+        ctx.translate(c.x, c.y + Math.sin(clock * 1.6) * 0.8);
+        ctx.fillStyle = 'rgba(20, 40, 50, .3)';
+        ctx.beginPath();
+        ctx.ellipse(0, 3, w * 0.42, h * 0.1, -0.46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.rotate(Math.sin(clock * 1.1) * 0.015);
+        ctx.drawImage(img, 0, 0, e.cw, e.ch, -e.ax * k, -e.ay * k, w, h);
+        ctx.restore();
+      },
+    });
+  };
+
   const aoeFigures = (m: CityModel, out: Figure[]) => {
     for (const o of m.objects) {
+      if (o.sprite === 'porto' && graficaAoe()) barcaPorto(o, out);
       const img = aoeEdificio(o), e = EDIFICI_AOE[o.sprite];
       if (!img || !e) continue;
       // il mulino sta sulla riva (gx alto è il fiume): il piede un poco indietro, verso terra; gli altri al centro del lotto
@@ -762,14 +786,18 @@ function createCity(): City {
     udienzaDetta = true;
     setTimeout(() => udienzaAttesa?.(), 0);
   };
-  /** Le porte di AoE si alzano quando il messo è vicino, e riscendono dietro di lui (come sul campo di battaglia). */
+  /** Le porte di AoE: in pace sempre alzate; con la guerra alle porte si alzano solo quando il messo è vicino, e riscendono dietro di lui (come sul campo di battaglia). */
   const CANCELLO = { vicino: 2.6, secondi: 0.8 };
+  /** dove sta il peschereccio ormeggiato, in tessere dall'angolo del lotto del porto (sul fiume, accanto al pontile) */
+  const BARCA_PORTO: [number, number] = [2.1, 0.7];
+  /** il pontile senza l'acqua dipinta sta più in là della tessera della riva, sul fiume */
+  const PONTILE_X = 0.7;
   const cancelli = (m: CityModel, dt: number) => {
     if (!muraAoe()) return;
     const passanti = cast.filter(inUdienza).map(w => poseOf(w));
     for (const s of struttureDi(m).tutte) {
       if (s.o.kind !== 'porta') continue;
-      const vuole = passanti.some(p => Math.hypot(p.gx - s.o.gx - 0.5, p.gy - s.o.gy - 0.5) < CANCELLO.vicino) ? 1 : 0, ora = s.aperta ?? 0;
+      const vuole = !m.guerra || passanti.some(p => Math.hypot(p.gx - s.o.gx - 0.5, p.gy - s.o.gy - 0.5) < CANCELLO.vicino) ? 1 : 0, ora = s.aperta ?? 0;
       if (vuole !== ora) s.aperta = Math.max(0, Math.min(1, ora + Math.sign(vuole - ora) * (dt / CANCELLO.secondi)));
     }
   };
@@ -810,7 +838,9 @@ function createCity(): City {
       const mondo = voluto, tutto = quadro(model);
       if (!layer || layerDi !== mondo) [layer, layerDi] = [makeLayer(mondo), mondo];
       // senza gli edifici che si disegnano animati (aoeFigures); con la grafica di AoE, le sue case
-      const fermi = tutto.objects.filter(o => !aoeEdificio(o) && !(muraAoe() && pezzoDiMura(o))), conAoe = graficaAoe() ? casePerAoe(tutto, fermi) : fermi;
+      // il porto dipinto ha la sua acqua e la sua barca, che stonano sul fiume di AoE: con la grafica di AoE resta il solo pontile (barcaPorto)
+      const fermi = tutto.objects.filter(o => !aoeEdificio(o) && !(muraAoe() && pezzoDiMura(o))).map(o => (o.sprite === 'porto' && graficaAoe() ? { ...o, sprite: 'pontile', gx: o.gx + PONTILE_X } : o));
+      const conAoe = graficaAoe() ? casePerAoe(tutto, fermi) : fermi;
       statics = drawStatic(layer, conAoe.length < tutto.objects.length || conAoe !== fermi ? { ...tutto, objects: conAoe } : tutto, assets, undefined, mondo);
       staticDirty = false;
     }

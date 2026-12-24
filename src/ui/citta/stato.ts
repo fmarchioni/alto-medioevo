@@ -31,7 +31,11 @@ export function cityExtra(st: GameState, i: number, stagione?: Stagione): CityEx
     x.soldati = s.soldati?.[i] ?? 0;
     x.accampamento = (s.campagne ?? []).some(c => c.owner === i) || (s.assedi ?? []).some(a => a.owner === i || a.target === i);
     x.breccia = (s.assedi ?? []).some(a => a.target === i);
+    // la guerra alle porte: un assedio, o un esercito nemico che arriva quest'anno (come l'avviso, nemiciInArrivo)
+    if (x.breccia || (s.campagne ?? []).some(c => c.target === i && c.arrive <= st.q)) x.guerra = true;
   }
+  // una fazione assale la città: le porte si chiudono
+  if (i === st.current && st.phase.kind === 'evento' && st.phase.faction) x.guerra = true;
   const vie = subExt<MercantiState>(st, VIE);
   if (vie) {
     const s = vie;

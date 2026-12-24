@@ -52,11 +52,16 @@ export interface CityExtra {
   porto?: boolean;
   /** la peste nei borghi: il lazzaretto costruito per l'epidemia, fuori dalle mura */
   lazzaretto?: boolean;
+  /** la guerra alle porte (un assedio, un esercito che arriva quest'anno, una fazione): le grate delle porte restano chiuse */
+  guerra?: boolean;
 }
+
+/** una bottega della piazza smontata per la guerra: il tipo e lo sprite che aveva (per contarne i mercati, come NEL_LOTTO di sim.ts) */
+export interface Smontata { kind: 'mercato' | 'opificio'; sprite: string }
 
 export type CityKind = 'palazzo' | 'casa' | 'mercato' | 'opificio' | 'mulino' | 'granaio' | 'chiesa' | 'fondaco' | 'banco' | 'porto' | 'scriptorium' | 'ponte'
   | 'cantina' | 'torchio' | 'fiera'
-  | 'mura' | 'porta' | 'torre' | 'caserma' | 'assedio' | 'accampamento' | 'lazzaretto' | 'covone' | 'vigna' | 'natura';
+  | 'mura' | 'porta' | 'torre' | 'caserma' | 'assedio' | 'accampamento' | 'lazzaretto' | 'sfollati' | 'covone' | 'vigna' | 'natura';
 
 export interface CityObject {
   /** posto occupato: stabile fra un modello e il successivo (serve a riconoscere ciò che è nuovo) */
@@ -88,6 +93,10 @@ export interface CityModel {
   key: string;
   /** livello delle mura (0..5): con la grafica di AoE, più sono basse più il livello è basso */
   mura?: number;
+  /** la guerra alle porte (CityExtra.guerra): senza, le grate delle porte stanno alzate e la gente passa */
+  guerra?: boolean;
+  /** la piazza del mercato con la guerra alle porte (PIANTA.piazza): le botteghe chiuse, smontate nelle case (i trabucchi le colpiscono lì) */
+  smontate?: Smontata[];
   /** la veduta del reame: i borghi da mostrare attorno alla città (contado.ts) */
   contado?: Contado;
   /** tessere fuori dalla mappa dove il bosco non cresce (attorno ai borghi) */
@@ -105,6 +114,24 @@ export function hash(seed: number, gx: number, gy: number, salt = 0): number {
 }
 
 const dist = (gx: number, gy: number) => Math.max(Math.abs(gx - C), Math.abs(gy - C));
+/**
+ * La piazza del mercato (dal 2026-12-24; ?piazza=0 in qualunque pagina torna alla pianta di prima). Fra la porta di sud e la cerchia del
+ * palazzo, dove si combatte quando cade la porta, stanno i mercati, il banco e la fiera (granai e caserma vanno a nord) e le
+ * case, sparse per tutta la città invece che strette attorno al palazzo. Con la guerra alle porte (CityExtra.guerra) la città
+ * si ridisegna: le botteghe della piazza chiudono, smontate nelle case (CityModel.smontate), e le sue case si spostano negli
+ * altri posti liberi; lo spiazzo resta libero per la battaglia. L'anno dopo tutto torna com'era. Solo l'aspetto: le rendite no.
+ */
+export const PIANTA = { piazza: typeof location === 'undefined' || new URLSearchParams(location.search).get('piazza') !== '0' };
+const inPiazza = (gy: number) => PIANTA.piazza && gy > C + RING_1 && gy < C + RING_2;
+const PIAZZA_LOTTI = {
+  mercati: [[11, 16], [15, 16], [9, 16], [17, 16], [9, 18]] as Lot[],
+  granai: [[17, 6], [18, 10], [8, 6], [6, 8]] as Lot[],
+  fondaco: [5, 5] as Lot,
+  banco: [11, 18] as Lot,
+  fiera: [5, 17] as Lot,
+};
+/** i lotti della pianta in uso: quella di sempre, o quella con la piazza del mercato */
+const lotti = () => (PIANTA.piazza ? PIAZZA_LOTTI : { mercati: MARKET_LOTS, granai: BARN_LOTS, fondaco: FONDACO_LOT, banco: BANCO_LOT, fiera: FIERA_LOT });
 const inMap = (gx: number, gy: number) => gx >= 0 && gy >= 0 && gx < N && gy < N;
 export const isWater = (gx: number) => gx > BANK_X && gx <= BANK_X + RIVER_W;
 export const isRoad = (gx: number, gy: number) => gx < BANK_X && (gx === ROAD_X || gy === ROAD_Y);
@@ -173,6 +200,8 @@ const PORT_AT: Lot = [BANK_X, ROAD_Y];
  */
 const WATCH: Lot[] = [[ROAD_X + 3, C + RING_2 + 1], [ROAD_X + 1, C - RING_2 - 1], [C - RING_2 - 1, ROAD_Y + 1]];
 const CAMP_AT: Lot = [12, 23];
+/** le tende degli sfollati (piazza del mercato in guerra): fuori dalla porta di nord, ai lati della strada, al posto di un campo */
+const SFOLLATI_LOTS: Lot[] = [[12, 0], [16, 0], [10, 0]];
 /** il lazzaretto, lontano dalle case: oltre le mura del sud, fra la strada e il fiume (un lotto di campo che si ara di rado) */
 const LAZZARETTO_LOT: Lot = [18, 21];
 /** campi riservati al grano; i successivi nell'elenco sono dei vigneti */
@@ -190,36 +219,43 @@ interface Plan {
   fields: Lot[];
   /** tessere dell'abitato lasciate libere: alberi e cespugli */
   green: { at: Lot; sprite: string }[];
+  /** gli orti e gli alberi dentro le mura: con la piazza del mercato, in guerra, ci vanno le case sfollate dalla piazza */
+  orti: Lot[];
 }
 
 const plans = new Map<number, Plan>();
 
 function planFor(seed: number): Plan {
-  const hit = plans.get(seed);
+  const chiave = seed * 2 + (PIANTA.piazza ? 1 : 0), hit = plans.get(chiave);
   if (hit) return hit;
   const taken = new Set<number>();
   const take = (gx: number, gy: number, n = 1) => {
     for (let x = gx; x < gx + n; x++) for (let y = gy; y < gy + n; y++) taken.add(tileKey(x, y));
   };
-  for (const l of [...MARKET_LOTS, ...WORKSHOP_LOTS, ...BARN_LOTS, FONDACO_LOT, BANCO_LOT, CHURCH_LOT, SCRIPTORIUM_LOT]) take(l[0], l[1], 2);
-  take(FIERA_LOT[0], FIERA_LOT[1], 3);
+  const lt = lotti();
+  for (const l of [...lt.mercati, ...WORKSHOP_LOTS, ...lt.granai, lt.fondaco, lt.banco, CHURCH_LOT, SCRIPTORIUM_LOT]) take(l[0], l[1], 2);
+  take(lt.fiera[0], lt.fiera[1], 3);
   take(LAZZARETTO_LOT[0], LAZZARETTO_LOT[1], 2);
   for (const l of [...WATCH, CAMP_AT]) take(l[0], l[1]);
 
   // case: nell'abitato, fra le due cerchie, dal centro verso fuori
   const houses: (Lot & { d?: number })[] = [];
   const green: Plan['green'] = [];
+  const orti: Lot[] = [];
   for (let gx = C - RING_2 + 1; gx < C + RING_2; gx++) for (let gy = C - RING_2 + 1; gy < C + RING_2; gy++) {
     if (dist(gx, gy) <= RING_1 || isRoad(gx, gy) || taken.has(tileKey(gx, gy))) continue;
     if (hash(seed, gx, gy, 3) < 0.16) {
+      orti.push([gx, gy]);
       const r = hash(seed, gx, gy, 4);
       if (r < 0.75) green.push({ at: [gx, gy], sprite: r < 0.3 ? TREES[5 + Math.floor(r * 6.6)] : r < 0.55 ? 'cespuglio-1' : 'cespuglio-2' });
       continue;
     }
     houses.push([gx, gy]);
   }
-  const hd = (l: Lot) => Math.hypot(l[0] - C, l[1] - C) + hash(seed, l[0], l[1], 5) * 2.2;
+  // con la piazza del mercato le case si spargono per tutta la città (appena un po' più fitte verso il palazzo)
+  const hd = PIANTA.piazza ? (l: Lot) => Math.hypot(l[0] - C, l[1] - C) * 0.35 + hash(seed, l[0], l[1], 5) * 4 : (l: Lot) => Math.hypot(l[0] - C, l[1] - C) + hash(seed, l[0], l[1], 5) * 2.2;
   houses.sort((a, b) => hd(a) - hd(b));
+  orti.sort((a, b) => hd(a) - hd(b));
 
   // campi di 2×2 fuori dalla seconda cerchia: due fasce in alto, due a sinistra, una in basso
   const fields: Lot[] = [];
@@ -240,8 +276,8 @@ function planFor(seed: number): Plan {
     const r = hash(seed, gx, gy, 4);
     if (r < 0.5) green.push({ at: [gx, gy], sprite: r < 0.3 ? TREES[Math.floor(r * 23)] : r < 0.42 ? 'cespuglio-1' : 'sassi' });
   }
-  const plan = { houses, fields, green };
-  plans.set(seed, plan);
+  const plan = { houses, fields, green, orti };
+  plans.set(chiave, plan);
   return plan;
 }
 
@@ -298,9 +334,17 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   put('palazzo', 'palazzo', palaceSprite(k.piani), [C - 1, C - 1], 3);
 
   // case (con le vocazioni, non nel lotto della caserma)
-  const caserma: Lot | null = (x.soldati ?? 0) > 0 ? (x.fondaco ? CASERMA_CON_FONDACO : CASERMA_LOT) : null;
-  const libere = plan.houses.map((at, i) => ({ at, i })).filter(({ at }) => !(x.fondaco && caserma && at[0] >= caserma[0] && at[0] < caserma[0] + 2 && at[1] >= caserma[1] && at[1] < caserma[1] + 2));
+  const caserma: Lot | null = (x.soldati ?? 0) > 0 ? (x.fondaco ? CASERMA_CON_FONDACO : (PIANTA.piazza ? PIAZZA_LOTTI.fondaco : CASERMA_LOT)) : null;
+  // la guerra alle porte sgombra la piazza del mercato: le botteghe chiudono, si combatte lì
+  const chiusa = (l: Lot) => !!x.guerra && inPiazza(l[1]);
+  const lt = lotti();
+  // con la guerra alle porte le case della piazza vanno negli altri posti liberi (gli stessi id per quelle che restano)
+  const sfollate = x.guerra && PIANTA.piazza ? plan.orti.map((at, j) => ({ at, i: plan.houses.length + j })) : [];
+  const libere = [...plan.houses.map((at, i) => ({ at, i })), ...sfollate].filter(({ at }) => !chiusa(at)).filter(({ at }) => !(x.fondaco && caserma && at[0] >= caserma[0] && at[0] < caserma[0] + 2 && at[1] >= caserma[1] && at[1] < caserma[1] + 2));
   const nCase = Math.min(housesShown(k.case), libere.length);
+  // gli sfollati: le case della piazza in pace, con la guerra alle porte; uno, due o tre mucchi di tende fuori dalla porta di nord
+  const sfollati = x.guerra && PIANTA.piazza ? plan.houses.slice(0, housesShown(k.case)).filter(at => inPiazza(at[1])).length : 0;
+  const tende = sfollati ? SFOLLATI_LOTS.slice(0, Math.min(SFOLLATI_LOTS.length, 1 + Math.floor(sfollati / 8))) : [];
   for (const { at, i } of libere.slice(0, nCase)) {
     put('casa', `casa-${i}`, HOUSE_SPRITES[Math.floor(hash(seed, at[0], at[1], 7) * HOUSE_SPRITES.length)], at, 1, hash(seed, at[0], at[1], 8) < 0.5);
   }
@@ -311,9 +355,10 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   if (ere && era >= 4) put('scriptorium', 'scriptorium', 'scriptorium', SCRIPTORIUM_LOT, 2);
 
   // mercati, opifici, granai; il mulino sul fiume è la prima opera (senza le ere: il primo opificio)
-  marketLots(k.mercati, MARKET_LOTS.length).forEach((sprite, i) => put('mercato', `mercato-${i}`, sprite, MARKET_LOTS[i], 2));
+  const smontate: Smontata[] = [];
+  marketLots(k.mercati, lt.mercati.length).forEach((sprite, i) => (chiusa(lt.mercati[i]) ? smontate.push({ kind: 'mercato', sprite }) : put('mercato', `mercato-${i}`, sprite, lt.mercati[i], 2)));
   if (ere ? era >= 1 : k.opifici >= 1) put('mulino', 'mulino', 'mulino', MILL_AT, 1);
-  shops(ere ? k.opifici : k.opifici - 1, WORKSHOP_LOTS.length).forEach((big, i) => put('opificio', `opificio-${i}`, big ? 'opificio-2' : 'opificio-1', WORKSHOP_LOTS[i], 2));
+  shops(ere ? k.opifici : k.opifici - 1, WORKSHOP_LOTS.length).forEach((big, i) => (chiusa(WORKSHOP_LOTS[i]) ? smontate.push({ kind: 'opificio', sprite: big ? 'opificio-2' : 'opificio-1' }) : put('opificio', `opificio-${i}`, big ? 'opificio-2' : 'opificio-1', WORKSHOP_LOTS[i], 2)));
   // strade e ponti: le strade della mappa lastricate e il ponte sul fiume
   if (ere && era >= 3) {
     for (let i = 0; i < N; i++) {
@@ -324,14 +369,14 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   }
   // senza granai da costruire (regole originali) si vedono i magazzini del grano
   const granai = p.granai !== undefined ? k.granai : Math.ceil(k.magazzini / 2);
-  const nGranai = granai <= 3 ? granai : granai < 10 ? 3 : BARN_LOTS.length;
-  for (let i = 0; i < nGranai; i++) put('granaio', `granaio-${i}`, 'granaio', BARN_LOTS[i], 2);
+  const nGranai = granai <= 3 ? granai : granai < 10 ? 3 : lt.granai.length;
+  for (let i = 0; i < nGranai; i++) put('granaio', `granaio-${i}`, 'granaio', lt.granai[i], 2);
 
   // Vie dei mercanti
-  if (x.fondaco) put('fondaco', 'fondaco', 'fondaco', FONDACO_LOT, 2);
-  if (x.banco) put('banco', 'banco', 'banco', BANCO_LOT, 2);
+  if (x.fondaco) put('fondaco', 'fondaco', 'fondaco', lt.fondaco, 2);
+  if (x.banco && !chiusa(lt.banco)) put('banco', 'banco', 'banco', lt.banco, 2);
   if (x.porto) put('porto', 'porto', 'porto', PORT_AT, 1);
-  if (x.fiera) put('fiera', 'fiera', 'fiera', FIERA_LOT, 3);
+  if (x.fiera && !chiusa(lt.fiera)) put('fiera', 'fiera', 'fiera', lt.fiera, 3);
 
   // campi: l'aspetto segue la stagione; in carestia una parte resta incolta
   const st = x.stagione ?? 'primavera';
@@ -340,6 +385,7 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   const nCampi = Math.ceil(zolle / 4);
   for (let i = 0; i < nCampi; i++) {
     const [fx, fy] = plan.fields[i];
+    if (tende.some(t => t[0] === fx && t[1] === fy)) continue;
     const r = hash(seed, fx, fy, 9);
     const barren = x.annata === 'carestia' && r < 0.4;
     const mown = st === 'autunno' || (st === 'raccolto' && r >= 0.5);
@@ -402,6 +448,7 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   if (caserma) put('caserma', 'caserma', casermaSprite(x.soldati ?? 0), caserma, 2);
   if (x.accampamento) put('accampamento', 'accampamento', 'accampamento', CAMP_AT, 1);
   if (x.lazzaretto) put('lazzaretto', 'lazzaretto', 'lazzaretto', LAZZARETTO_LOT, 2);
+  tende.forEach((l, i) => put('sfollati', `sfollati-${i}`, `sfollati-${(i % 2) + 1}`, l, 2));
 
   // verde: solo dove nulla è stato costruito o coltivato
   const used = new Set<number>(ground.keys());
@@ -424,12 +471,12 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
     if (o.kind === 'natura' || o.kind === 'ponte') continue;
     const d = Math.max(dist(o.gx, o.gy), dist(o.gx + Math.max(1, o.size) - 1, o.gy + Math.max(1, o.size) - 1));
     extent = Math.max(extent, d);
-    if (o.kind !== 'covone' && o.kind !== 'vigna' && o.kind !== 'accampamento' && o.kind !== 'lazzaretto') core = Math.max(core, d);
+    if (o.kind !== 'covone' && o.kind !== 'vigna' && o.kind !== 'accampamento' && o.kind !== 'lazzaretto' && o.kind !== 'sfollati') core = Math.max(core, d);
   }
   for (let i = 0; i < nCampi; i++) extent = Math.max(extent, dist(plan.fields[i][0], plan.fields[i][1]), dist(plan.fields[i][0] + 1, plan.fields[i][1] + 1));
 
   const key = objects.map(o => `${o.id}:${o.sprite}`).join(',') + '|' + [...ground].map(([t, g]) => `${t}:${g.sprite}`).join(',');
-  return { seed, ground, objects, roads, extent, core, key, mura };
+  return { seed, ground, objects, roads, extent, core, key, mura, ...(x.guerra ? { guerra: true } : {}), ...(smontate.length ? { smontate } : {}) };
 }
 
 /** Ciò che c'è in `next` e non c'era (o era diverso) in `prev`: i "momenti" da mostrare. */

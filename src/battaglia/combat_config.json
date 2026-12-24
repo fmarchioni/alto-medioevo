@@ -80,6 +80,6 @@
   "campoAperto": { "tornano": 0.5, "tenacia": 1.0, "ingaggio": 22 },
   "mura": { "tenacia": 1.15, "hp": { "mura": 650, "torre": 900, "porta": 900 } },
   "vantaggioDifesa": 1.25,
-  "fraSignori": { "porta": 600, "rif": 1.25, "tenaciaMura": 1.225, "pendenzaMura": 2.5, "tenaciaCampo": 1.45, "pendenzaCampo": 1.6 },
+  "fraSignori": { "porta": 600, "rif": 1.25, "tenaciaMura": 1.095, "pendenzaMura": 2.5, "tenaciaCampo": 1.37, "pendenzaCampo": 1.6 },
   "cambioFormazione": { "durata": 4, "coesione": 8, "attacco": 0.85 }
 }

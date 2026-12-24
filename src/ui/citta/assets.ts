@@ -40,6 +40,8 @@ export const SPRITES: Record<string, SpriteSpec> = {
 'mercato-2': t('edifici', 0.95), 'opificio-1': t('edifici', 0.98), 'opificio-2': t('edifici', 0.98),
   mulino: t('edifici', 2), granaio: t('edifici', 0.82), chiesa: t('edifici', 0.98), cattedrale: t('edifici', 1.08), fondaco: t('edifici', 1), banco: t('edifici', 0.85),
   porto: t('edifici', 2), cava: t('edifici', 1),
+  // con la grafica di AoE il porto è il solo pontile (tools/pontile-dal-porto.py), sul fiume vero, col peschereccio di AoE accanto
+  pontile: t('edifici', 2),
   // opere delle ere (foglio prompt19/prompt20): scriptorium 2×2; il ponte è lungo cinque tessere, ancorato alla testata sulla riva lontana
   scriptorium: t('edifici', 1), ponte: t('edifici', 2.8, [0.944, 0.93]),
   maggese: t('terreno'), legumi: t('terreno'), pecore: t('natura', 0.78), pecora: t('natura', 0.78),
@@ -60,6 +62,8 @@ export const SPRITES: Record<string, SpriteSpec> = {
   accampamento: t('difese', 1.6), assedio: t('difese', 1.2),
   // il lazzaretto: con la grafica di AoE la cappella fra le tende (edifici-aoe.ts); con quella classica le tende dell'accampamento
   lazzaretto: t('difese', 1.1, undefined, 'accampamento'),
+  // gli sfollati della piazza del mercato (PIANTA.piazza): con la grafica di AoE le tende civili; con quella classica l'accampamento
+  'sfollati-1': t('difese', 1.1, undefined, 'accampamento'), 'sfollati-2': t('difese', 1.1, undefined, 'accampamento'),
 };
 
 /**

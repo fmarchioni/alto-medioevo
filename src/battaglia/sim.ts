@@ -3,7 +3,7 @@
  * Coordinate di griglia della vista moderna (src/ui/citta/layout.ts); tempi in secondi, distanze in tessere.
  * Ogni omino vale `per` soldati. La pagina è tools/assalto.html, la taratura tools/assalto/taratura.test.ts.
  */
-import { C, cityModel, hash, isWater, RING_2, tileKey, type CityExtra, type CityModel, type CityObject } from '../ui/citta/layout';
+import { C, cityModel, hash, isWater, RING_2, tileKey, type CityExtra, type CityModel, type CityObject, type Smontata } from '../ui/citta/layout';
 import type { PagamentoResa } from '../domain/resa';
 import type { Player } from '../domain/types';
 import COMBATTIMENTO from './combat_config.json';
@@ -520,6 +520,8 @@ export const sgombro = (gx: number, gy: number) => gx >= -1 && gx <= 21 && gy >=
 export class Assalto {
   model: CityModel;
   strutture: Struttura[] = [];
+  /** la piazza del mercato (PIANTA.piazza): le botteghe chiuse per la guerra, ognuna smontata in una casa; se la casa crolla è perduta */
+  smontate: (Smontata & { casa: Struttura })[] = [];
   unita: Unita[] = [];
   /**
    * Gli arcieri di vedetta, uno in cima a ogni torre di guardia (Spade e Castelli, le torri del livello): tirano a chi passa a
@@ -660,8 +662,8 @@ export class Assalto {
     this.mirino = setup.strategia?.trabucco ?? 'mura';
     const p = { feudo: setup.feudo ?? 0, servi: setup.servi, acri: setup.acri ?? 500, mercato: 9, opificio: 4, palazzo: 4, granai: 2 };
     this.model = setup.citta
-      ? cityModel(setup.citta.signore, { ...setup.citta.extra, stagione: 'estate', mura: setup.mura, soldati: setup.difensori })
-      : cityModel(p as unknown as Parameters<typeof cityModel>[0], { stagione: 'estate', mura: setup.mura, soldati: setup.difensori });
+      ? cityModel(setup.citta.signore, { ...setup.citta.extra, stagione: 'estate', mura: setup.mura, soldati: setup.difensori, guerra: true })
+      : cityModel(p as unknown as Parameters<typeof cityModel>[0], { stagione: 'estate', mura: setup.mura, soldati: setup.difensori, guerra: true });
     const giro = this.giroMura();
     for (const o of this.model.objects) {
       if (o.size < 1 || o.kind === 'vigna') continue;
@@ -672,6 +674,9 @@ export class Assalto {
       if (s.giro >= 0) this.cerchia[s.giro] = s;
       for (let a = 0; a < o.size; a++) for (let b = 0; b < o.size; b++) this.tiles.set(tileKey(o.gx + a, o.gy + b), s);
     }
+    // le botteghe della piazza chiuse per la guerra: ognuna nascosta in una casa a sorte (sempre la stessa, col seme)
+    const case_ = this.strutture.filter(s => s.o.kind === 'casa');
+    if (case_.length) (this.model.smontate ?? []).forEach((b, k) => this.smontate.push({ ...b, casa: case_[Math.floor(hash(this.seme, k, case_.length, 11) * case_.length)] }));
     // i popolani prendono le armi solo se il feudo non ha soldati (il mercante senza milizia): altrimenti intralciano
     const milizia = setup.campale ? Math.max(0, Math.round(setup.campale.milizia)) : setup.popolo ? Math.max(0, Math.round(setup.popolo.uomini)) : miliziaDi(setup.difensori, setup.servi);
     // in campo aperto i servi armati possono uscire insieme ai soldati (l'assalto al covo dei borghi): contano tutti
@@ -2399,7 +2404,8 @@ export class Assalto {
   /** Il conto delle distruzioni: quanto costa rimettere in piedi la città, per voce. */
   danni(): { voce: string; quanti: number; scudi: number }[] {
     const giu = this.strutture.filter(s => s.giu);
-    const nuovi = (kind: 'mercato' | 'opificio') => giu.filter(s => s.o.kind === kind).reduce((n, s) => n + (NEL_LOTTO[s.o.sprite] ?? 1), 0);
+    const nuovi = (kind: 'mercato' | 'opificio') => giu.filter(s => s.o.kind === kind).reduce((n, s) => n + (NEL_LOTTO[s.o.sprite] ?? 1), 0)
+      + this.smontate.filter(b => b.kind === kind && b.casa.giu).reduce((n, b) => n + (NEL_LOTTO[b.sprite] ?? 1), 0);
     const out: { voce: string; quanti: number; scudi: number }[] = [];
     for (const kind of ['mercato', 'opificio'] as const) {
       const n = nuovi(kind);

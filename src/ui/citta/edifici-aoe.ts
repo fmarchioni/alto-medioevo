@@ -11,5 +11,7 @@ export const EDIFICI_AOE: Readonly<Record<string, EdificioAoe>> = {
   barca: { n: 1, cols: 1, cw: 60, ch: 74, ax: 33, ay: 60, durata: 1, scala: 1 },
   chiesa: { n: 1, cols: 1, cw: 277, ch: 360, ax: 141, ay: 291, durata: 1, scala: 0.58, porta: [0.98, 1.78] },
   lazzaretto: { n: 1, cols: 1, cw: 287, ch: 360, ax: 137, ay: 267, durata: 1, scala: 0.7 },
+  'sfollati-1': { n: 1, cols: 1, cw: 359, ch: 285, ax: 126, ay: 167, durata: 1, scala: 0.55 },
+  'sfollati-2': { n: 1, cols: 1, cw: 398, ch: 282, ax: 240, ay: 137, durata: 1, scala: 0.55 },
   cattedrale: { n: 1, cols: 1, cw: 468, ch: 596, ax: 226, ay: 482, durata: 1, scala: 0.42, porta: [0.78, 1.62] },
 };
