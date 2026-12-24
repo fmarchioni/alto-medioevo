@@ -15,6 +15,7 @@ import { Mulberry32 } from '../rng';
 import type { Atto, Copione, Nodo, StatoCopione } from './copione';
 import { BARI } from './bari';
 import { NAPOLI } from './napoli';
+import { TORINO } from './torino';
 
 export const GESTA = {
   /** la borsa: questa parte del tesoro alla scelta della carta, almeno `borsaMin` scudi (se ci sono) */
@@ -28,8 +29,8 @@ export const GESTA = {
 } as const;
 
 /** Le imprese scritte, per città (FEUDI). */
-export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI };
-const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari' };
+export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI, torino: TORINO };
+const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari', Taurinum: 'torino' };
 
 /** L'impresa della città `feudo` (indice in FEUDI), se è già scritta. */
 export const copioneDi = (feudo: number): Copione | undefined => {
@@ -151,6 +152,7 @@ export const chanceGesta = (f: ForzeGesta, forza: number, mura = 1) => winChance
 export const NOME_ALLEATO: Record<string, string> = {
   papato: 'le milizie del Papa', bisanzio: 'i Bizantini dello stratego', capua: 'i cavalieri di Capua', gaeta: 'gli uomini di Gaeta',
   tagmata: "i tagmata dell'imperatore", puglia: 'le milizie di Puglia',
+  montanari: 'i montanari di Orso', vescovo: 'le milizie del vescovo',
 };
 
 /** La sorte di un passo dell'impresa: un seme proprio dallo stato (anno, signore, atto, nodo), che non tocca la sequenza RND del C64. */

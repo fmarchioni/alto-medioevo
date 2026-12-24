@@ -78,8 +78,8 @@ export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string 
   if (nodo.tipo === 'battaglia') {
     const f = g.forzeDellaGesta(), alleati = Object.keys(gs.alleati).map(a => NOME_ALLEATO[a] ?? a);
     const con = alleati.length ? ` Con voi: ${alleati.join(', ')}.` : ' Siete soli.';
-    const dado = animate ? '' : ` Probabilità di ${nodo.difesa ? 'respingerli' : 'prenderla'}: ${Math.round(g.chanceDellaGesta() * 100)}%.`;
-    const dove = nodo.difesa ? 'I nemici sotto le mura' : 'I nemici dietro la palizzata';
+    const dado = animate ? '' : ` Probabilità di ${nodo.difesa ? 'respingerli' : nodo.mura > 0 ? 'prenderla' : 'passare'}: ${Math.round(g.chanceDellaGesta() * 100)}%.`;
+    const dove = nodo.difesa ? 'I nemici sotto le mura' : nodo.mura > 0 ? 'I nemici dietro la palizzata' : 'I nemici che sbarrano la strada';
     return `${head}${speechBox(chi(gs, nodo.chi), `${nodo.testo}${con}`)}
       <p class="preview">${dove}: circa ${n(f?.campoNemici ?? 0)} uomini.${dado}</p>
       <div class="btns"><button data-act="gestaAssalto" class="primary">${nodo.difesa ? 'Alle mura' : "All'assalto"}: ${esc(nodo.titolo)}</button></div>`;
