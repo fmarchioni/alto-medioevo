@@ -1550,5 +1550,11 @@ details.regole .hint p { margin: 0 0 6px; }
 .gesta-testa b { display: block; font-size: 1.1rem; }
 .gesta-testa span { display: block; opacity: .8; margin-bottom: 6px; }
 .gesta-stato { margin: 4px 0; font-size: .9rem; line-height: 1.4; }
+.gesta-come, .regno-aside button.link { background: none; border: none; padding: 0; margin: 4px 0 0; color: var(--gold); text-decoration: underline; cursor: pointer; font: inherit; font-size: .9rem; text-align: left; }
+.gesta-istruzioni h3 { margin: 14px 0 6px; font-size: 1.05rem; }
+.gesta-istruzioni ul, .gesta-istruzioni ol { margin: 4px 0; padding-left: 22px; line-height: 1.45; }
+.gesta-istruzioni li { margin: 3px 0; }
+.gesta-istruzioni .gesta-fasi > li { margin: 8px 0; }
+.gesta-istruzioni .gesta-fasi ul { margin-top: 2px; font-size: .92rem; }
 .gesta-volto { overflow: hidden; border-radius: 10px; border: 2px solid var(--gold); }
 .gesta-volto img.portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }

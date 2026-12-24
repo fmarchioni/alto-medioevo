@@ -16,6 +16,8 @@ import type { Atto, Copione, Nodo, StatoCopione } from './copione';
 import { BARI } from './bari';
 import { BENEVENTO } from './benevento';
 import { MILANO } from './milano';
+import { PALERMO } from './palermo';
+import { VERONA } from './verona';
 import { NAPOLI } from './napoli';
 import { RAVENNA } from './ravenna';
 import { ROMA } from './roma';
@@ -33,8 +35,8 @@ export const GESTA = {
 } as const;
 
 /** Le imprese scritte, per città (FEUDI). */
-export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI, torino: TORINO, roma: ROMA, benevento: BENEVENTO, ravenna: RAVENNA, milano: MILANO };
-const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari', Taurinum: 'torino', Roma: 'roma', Beneventum: 'benevento', Ravenna: 'ravenna', Mediolanum: 'milano' };
+export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI, torino: TORINO, roma: ROMA, benevento: BENEVENTO, ravenna: RAVENNA, milano: MILANO, palermo: PALERMO, verona: VERONA };
+const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari', Taurinum: 'torino', Roma: 'roma', Beneventum: 'benevento', Ravenna: 'ravenna', Mediolanum: 'milano', Panormus: 'palermo', Verona: 'verona' };
 
 /** L'impresa della città `feudo` (indice in FEUDI), se è già scritta. */
 export const copioneDi = (feudo: number): Copione | undefined => {
@@ -161,6 +163,7 @@ export const NOME_ALLEATO: Record<string, string> = {
   imperiali: "i cavalieri dell'imperatore",
   milizie: 'le milizie di Ravenna', classe: "i vassalli dell'abbazia di Classe", veneziani: 'i Veneziani di Pietro',
   capitanei: "i capitanei dell'arcivescovo", bergamo: 'gli uomini del conte di Bergamo', berengario: 'i cavalieri di Berengario',
+  jund: 'il jund di Palermo', girgenti: 'i Berberi di Girgenti', flotta: 'i rais della flotta', clero: 'il clero di Raterio', milone: 'i vassalli del conte Milone', bavaresi: 'i cavalieri di Arnolfo',
 };
 
 /** La sorte di un passo dell'impresa: un seme proprio dallo stato (anno, signore, atto, nodo), che non tocca la sequenza RND del C64. */

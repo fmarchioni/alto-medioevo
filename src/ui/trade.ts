@@ -36,6 +36,8 @@ export interface TradeUi {
   replica?: Replica;
   /** la grande impresa: la replica dopo una battuta o la battaglia (src/ui/gesta.ts) */
   gesta?: import('./gesta').ReplicaGesta;
+  /** la pagina delle istruzioni della grande impresa, aperta da chi gioca */
+  istruzioniGesta?: boolean;
   /** la finestra per comprare l'eccedenza del borgo `i` (src/ui/borghi.ts) */
   compra?: { i: number; qty: number };
   /** la pagina dei felloni (src/ui/felloni.ts) */

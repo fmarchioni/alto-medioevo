@@ -29,7 +29,7 @@ export function regnoAside(g: Game): string {
   const v = Math.round(avanzamento(st, st.current, c) * 100);
   const attesa = c.attesa !== undefined && st.q <= c.attesa ? `<p class="impresa-due">Dopo l'ultimo fallimento, i tentativi riprendono a contare dal ${900 + c.attesa + 1}.</p>` : '';
   const falliti = c.fallimenti ? `<p class="impresa-due">Tentativi falliti: ${c.fallimenti}.</p>` : '';
-  return `<section class="imprese regno-aside"><b>La carta del regno: ${NOME_CARTA[c.id]}</b><p>${esc(testoCarta(st, c))}</p><p>${esc(puntoCarta(st, st.current, c))}${/ su \d/.test(puntoCarta(st, st.current, c)) ? '' : ` (${v}%)`}</p>${falliti}${attesa}</section>`;
+  return `<section class="imprese regno-aside"><b>La carta del regno: ${NOME_CARTA[c.id]}</b><p>${esc(testoCarta(st, c))}</p><p>${esc(puntoCarta(st, st.current, c))}${/ su \d/.test(puntoCarta(st, st.current, c)) ? '' : ` (${v}%)`}</p>${falliti}${attesa}${c.id === 'impresa' && c.gesta ? '<button class="link" data-act="gestaIstruzioni">Come funziona l\'impresa</button>' : ''}</section>`;
 }
 
 /** Le notizie della carta del regno, per la cronaca: titolo e testo, senza dire quale carta finché non è compiuta. */

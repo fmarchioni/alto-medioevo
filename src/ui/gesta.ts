@@ -43,7 +43,7 @@ function stato(g: StatoGesta): string {
 
 function testa(g: StatoGesta, titolo: string, luogo: string, arte: string): string {
   return `<h2>${esc(copione(g).titolo)}</h2>
-    <div class="gesta-testa"><img class="gesta-arte" src="${illustrationUrl(arte)}" alt=""><div><b>${esc(titolo)}</b><span>${esc(luogo)}</span>${stato(g)}</div></div>`;
+    <div class="gesta-testa"><img class="gesta-arte" src="${illustrationUrl(arte)}" alt=""><div><b>${esc(titolo)}</b><span>${esc(luogo)}</span>${stato(g)}<button class="gesta-come link" data-act="gestaIstruzioni">Come funziona l'impresa</button></div></div>`;
 }
 
 /** Quel che comporta la battuta, sotto il testo. */
@@ -53,10 +53,60 @@ function sotto(g: StatoGesta, b: Battuta & { ok: boolean }): string {
   return `${esc(b.effetto)}${costo}`;
 }
 
-/** La scena: la replica se c'è, altrimenti il nodo a cui si è. */
+/** Le istruzioni già lette in questa sessione (signore e impresa): la pagina si apre da sola solo la prima volta. */
+const lette = new Set<string>();
+const chiave = (g: Game) => `${g.state.current}:${g.player.regno?.carta?.gesta?.id ?? ''}`;
+export const istruzioniLette = (g: Game) => lette.add(chiave(g));
+/** La pagina delle istruzioni si apre da sola: all'inizio del primo atto, la prima volta. */
+const daLeggere = (g: Game) => {
+  const s = g.scenaGesta();
+  return !!s && s.gesta.atto === 0 && s.nodo.id === s.atto.inizio && !lette.has(chiave(g));
+};
+
+const NUMERO: Record<number, string> = { 2: 'Due', 3: 'Tre', 4: 'Quattro' };
+
+/** La pagina delle istruzioni: come funziona l'impresa, e le sue fasi atto per atto. */
+export function renderIstruzioniGesta(g: Game): string {
+  const gs = g.player.regno?.carta?.gesta;
+  if (!gs) return '';
+  const c = copione(gs), anno = 900 + g.state.q;
+  const potenze = (Object.entries(c.potenze) as [Potenza, number][]).map(([k, v]) => `${NOME_POTENZA[k]} (si parte da ${v})`).join(' e ');
+  const fasi = c.atti.map((a, k) => {
+    const nomi = [...new Set(a.nodi.map(x => x.chi).filter(x => x !== 'anselmo' && x !== 'ardengo'))].map(x => c.personaggi[x]).filter(Boolean).map(p => `${p.nome}, ${p.ruolo}`);
+    const b = a.nodi.find(x => x.tipo === 'battaglia');
+    const battaglia = b?.tipo === 'battaglia'
+      ? `<li><b>La battaglia:</b> ${esc(b.titolo)}, ${b.difesa ? 'in difesa della vostra città, con gli alleati dentro le mura' : b.mura > 0 ? "all'assalto delle mura, con gli alleati" : 'in campo aperto, con gli alleati al vostro fianco'}.</li>` : '';
+    const stato = k < gs.atto ? ' <span class="impresa-due">(compiuto)</span>' : k === gs.atto ? ' <span class="impresa-due">(da giocare)</span>' : '';
+    return `<li><b>${esc(a.titolo)}</b> · ${esc(a.luogo)}${stato}<ul>
+      ${nomi.length ? `<li><b>Chi incontrate:</b> ${esc(nomi.join('; '))}.</li>` : ''}
+      ${a.alleati ? `<li><b>Servono almeno ${a.alleati[0]} alleati</b> alla fine dell'atto, o l'atto fallisce.</li>` : ''}
+      ${battaglia}</ul></li>`;
+  }).join('');
+  const testo = (prima: boolean) => prima ? "Comincia l'impresa" : 'Torna alla partita';
+  return `<div class="gesta-istruzioni"><h2>La grande impresa: ${esc(c.titolo)}</h2>
+    <p><i>${esc(c.sottotitolo)}</i></p>
+    <h3>Come funziona</h3>
+    <ul>
+      <li>È la vostra <b>carta del regno</b>: compiuta, a fine anno salite al trono. Vince chi compie per primo la sua carta, e gli altri signori non sanno quale avete.</li>
+      <li><b>${NUMERO[c.atti.length] ?? c.atti.length} atti, uno all'anno.</b> La scena dell'atto si apre prima della Delibera${gs.atto === 0 ? `, a cominciare da quest'anno (${anno})` : ''}. Se la lasciate a metà, a fine anno la finisce il computer per voi.</li>
+      <li><b>La borsa:</b> ${n(gs.borsa0)} scudi presi dal tesoro quando avete scelto la carta. Le battute che costano scudi li prendono dalla borsa; se la borsa non basta, la battuta resta chiusa. Alcune battute costano grano, dai vostri granai.</li>
+      <li><b>Gli alleati</b> si convincono parlando: combattono con voi nelle battaglie e aprono certe battute.</li>
+      ${potenze ? `<li><b>Il favore delle potenze</b>, ${esc(potenze)}, sale e scende con le vostre risposte, e apre o chiude certe battute.</li>` : ''}
+      <li><b>Le promesse contano:</b> quel che promettete in un atto può tornare negli atti seguenti, nel bene e nel male.</li>
+      <li><b>La sorte:</b> alcune battute dicono quante volte su dieci riescono. Sotto ogni battuta c'è scritto che cosa comporta.</li>
+      <li><b>Le battaglie</b> si combattono coi dadi (la probabilità è scritta prima) o sul campo, con le battaglie animate. Combattono i vostri soldati e i servi, con gli alleati.</li>
+      <li><b>Se un atto fallisce</b> si paga la penale della carta (un decimo del tesoro, umore in calo, un anno d'attesa) e l'atto si rifà fra due anni. Il tesoro rimette scudi nella borsa. Se fallisce il primo atto, gli alleati sono da cercare di nuovo.</li>
+    </ul>
+    <h3>Le fasi</h3>
+    <ol class="gesta-fasi">${fasi}</ol>
+    <div class="btns"><button data-act="gestaComincia" class="primary">${testo(daLeggere(g))}</button></div></div>`;
+}
+
+/** La scena: la replica se c'è, altrimenti il nodo a cui si è. La prima volta, prima la pagina delle istruzioni. */
 export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string {
   const s = g.scenaGesta(), gs = s?.gesta ?? g.player.regno?.carta?.gesta;
   if (!gs) return '';
+  if (!r && daLeggere(g)) return renderIstruzioniGesta(g);
   if (r) {
     const detto = r.detto ? `<div class="dialogo"><p class="detto">${esc(r.detto)}</p></div>` : '';
     const risposta = r.risposta ? speechBox(chi(gs, r.chi), r.risposta) : '';

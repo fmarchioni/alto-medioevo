@@ -81,7 +81,7 @@ import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, 
 import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { deveScegliereRegno, regnoAside, renderSceltaRegno } from './regno';
-import { renderGesta, replicaAssalto, replicaBattuta } from './gesta';
+import { istruzioniLette, renderGesta, renderIstruzioniGesta, replicaAssalto, replicaBattuta } from './gesta';
 import { seminaQuestion, seminaReaction } from './semina';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import type { StileContado } from '../domain/contado';
@@ -1161,6 +1161,13 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'gestaAvanti':
         delete ui.trade.gesta;
         return render();
+      case 'gestaIstruzioni':
+        ui.trade.istruzioniGesta = true;
+        return render();
+      case 'gestaComincia':
+        istruzioniLette(g!);
+        delete ui.trade.istruzioniGesta;
+        return render();
       case 'gestaAssalto': {
         const s = g!.scenaGesta();
         if (!s || s.nodo.tipo !== 'battaglia' || ui.inBattaglia) return render();
@@ -1939,6 +1946,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   if (end || over) body = '';
   else if (deveScegliere(g)) body = renderScelta(g);
   else if (deveScegliereRegno(g)) body = renderSceltaRegno(g);
+  else if (trade.istruzioniGesta && g.player.regno?.carta?.gesta) body = renderIstruzioniGesta(g);
   else if (ph.kind === 'commercio' && (trade.gesta || g.scenaGesta())) body = renderGesta(g, trade.gesta, !!st.options.battaglieAnimate);
   else if (deveAccogliere(g)) body = renderArrivo(g, trade.porta === turnKey(g));
   else if (casataOpen) body = renderCasata(g, casata!);
