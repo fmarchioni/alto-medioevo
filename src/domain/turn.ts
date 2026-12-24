@@ -1275,7 +1275,7 @@ export class Game {
   /** Le forze della battaglia dell'atto (il nodo a cui si è deve essere una battaglia). */
   forzeDellaGesta(): ForzeGesta | null {
     const s = this.gestaAperta();
-    return s?.nodo.tipo === 'battaglia' ? forzeGesta(s.gesta, s.nodo, this.state.q) : null;
+    return s?.nodo.tipo === 'battaglia' ? forzeGesta(s.gesta, s.nodo, this.state.q, s.nodo.difesa ? this.forzaSignore() : this.attaccoSignore()) : null;
   }
 
   /** La probabilità di vincere la battaglia dell'atto coi dadi. */
@@ -1286,7 +1286,9 @@ export class Game {
 
   /** La probabilità coi dadi della battaglia dell'atto: all'assalto senza le proprie mura, in difesa con. */
   private chanceForze(f: ForzeGesta): number {
-    return f.difesa ? chanceGesta(f, this.forzaSignore(), this.rules?.factionDefense?.(this).mura ?? 1) : chanceGesta(f, this.attaccoSignore());
+    // il computer combatte l'impresa peggio di chi gioca (GESTA.bot.forza): conta meno la sua forza e quella degli alleati
+    const k = this.player.bot ? GESTA.bot.forza : 1, g = k === 1 ? f : { ...f, alleati: f.alleati.map(a => ({ ...a, forza: a.forza * k })) };
+    return f.difesa ? chanceGesta(g, this.forzaSignore() * k, this.rules?.factionDefense?.(this).mura ?? 1) : chanceGesta(g, this.attaccoSignore() * k);
   }
 
   /** Il signore dice la sua battuta nella scena dell'impresa. Se la scena arriva alla fine, l'atto si chiude. */
@@ -1317,7 +1319,7 @@ export class Game {
     let win: boolean, soldati: number, servi: number;
     if (campo) ({ win, soldati, servi } = campo);
     else {
-      const f = forzeGesta(s.gesta, n, q), leva = levaGuerra(p, this.levaSoldati());
+      const f = this.forzeDellaGesta()!, leva = levaGuerra(p, this.levaSoldati());
       win = sorteGesta(q, this.state.current, this.state.rngState, s.gesta, n.id).next() < this.chanceForze(f);
       const k = win ? GESTA.perdite.vinta : GESTA.perdite.persa;
       soldati = Math.round(leva.soldati * k);
@@ -1363,7 +1365,10 @@ export class Game {
         this.fineAtto(s.gesta, s.atto);
         continue;
       }
-      const b = battutaDelComputer(s.gesta, s.atto, s.nodo, this.player.grano);
+      // il computer a volte sbaglia battuta (GESTA.bot.errore): una a caso fra quelle alla sua portata
+      const r = sorteGesta(this.state.q, this.state.current, this.state.rngState, s.gesta, `bot/${s.nodo.id}/${passi}`);
+      const possibili = this.player.bot && r.next() < GESTA.bot.errore ? battute(s.gesta, s.nodo, this.player.grano).filter(x => x.ok) : [];
+      const b = possibili.length ? possibili[Math.floor(r.next() * possibili.length)] : battutaDelComputer(s.gesta, s.atto, s.nodo, this.player.grano);
       if (!b) {
         // nessuna battuta alla sua portata: l'atto fallisce
         this.fineAttoForzato(s.gesta, s.atto);

@@ -32,6 +32,17 @@ export const GESTA = {
   mura: 1.25,
   /** i caduti di chi assale coi dadi: parte del suo esercito, vincendo o perdendo */
   perdite: { vinta: 0.15, persa: 0.4 },
+  /**
+   * Il computer, quando gioca l'impresa (un signore guidato dal computer): nelle battaglie conta questa parte della sua forza
+   * (alleati compresi), e in ogni dialogo sbaglia battuta (una a caso fra quelle alla sua portata) con questa probabilità.
+   */
+  bot: { forza: 0.75, errore: 0.3 },
+  /**
+   * I nemici crescono con la forza del signore: le battaglie sono tarate su un signore di forza `forzaRif` all'anno `annoRif`
+   * (negli anni dopo, la stessa forza cresce come le orde). Un signore più forte trova nemici e alleati più numerosi, nella
+   * proporzione (forza / riferimento) ^ `esponente`: un esercito più grande aiuta ancora, ma poco.
+   */
+  scala: { forzaRif: 250, annoRif: 15, esponente: 0.9 },
 } as const;
 
 /** Le imprese scritte, per città (FEUDI). */
@@ -134,8 +145,16 @@ export interface ForzeGesta {
   difesa: boolean;
 }
 
-export function forzeGesta(g: StatoGesta, n: Extract<Nodo, { tipo: 'battaglia' }>, q: number): ForzeGesta {
-  const orda = hordeSize(n.fazione, q, 0.5), campo = uominiInCampo(n.fazione, orda, q);
+/** Quanto crescono nemici e alleati per un signore di forza `forza` (GESTA.scala): almeno 1. */
+export function scalaGesta(fazione: FactionId, q: number, forza: number): number {
+  const { forzaRif, annoRif, esponente } = GESTA.scala;
+  const rif = forzaRif * hordeSize(fazione, q, 0.5) / Math.max(1, hordeSize(fazione, annoRif, 0.5));
+  return Math.max(1, Math.pow(Math.max(0, forza) / rif, esponente));
+}
+
+/** Nemici e alleati della battaglia dell'atto; `forza`: quella del signore che combatte (assente: come il riferimento). */
+export function forzeGesta(g: StatoGesta, n: Extract<Nodo, { tipo: 'battaglia' }>, q: number, forza = 0): ForzeGesta {
+  const sc = scalaGesta(n.fazione, q, forza), orda = hordeSize(n.fazione, q, 0.5) * sc, campo = uominiInCampo(n.fazione, hordeSize(n.fazione, q, 0.5), q) * sc;
   const k = GESTA.guarnigione * n.nemici * g.nemici, difesa = !!n.difesa;
   return {
     fazione: n.fazione,
