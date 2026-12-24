@@ -162,6 +162,10 @@ export interface Player {
   terra?: number;
   /** il personaggio scelto (solo con `personaggi`, src/domain/personaggi.ts) */
   personaggio?: import('./personaggi').PersonaggioId;
+  /** la carta del regno: le due offerte alla soglia del trono, la carta in mano, quelle già avute (solo con `regno`, src/domain/regno.ts) */
+  regno?: import('./regno').RegnoSignore;
+  /** chi ha fatto cadere il feudo, conquistandolo in guerra (con `caduto`; serve alla carta del regno "abbatti il rivale") */
+  cadutoPer?: number;
   /** l'usura degli altri signori incassata dal suo ultimo turno (solo col personaggio dell'usuraio): gli scudi sono già nel tesoro */
   usuraAltrui?: { da: number; scudi: number }[];
   /** i personaggi fra cui il signore deve ancora scegliere: all'inizio della partita e, nella Dinastia, quando succede l'erede */
@@ -349,6 +353,11 @@ export interface Options {
   felloni?: boolean;
   /** la rendita maggiorata: tutte le voci della rendita (bevere, macina, mercati, opifici) per RENDITA.moltiplicatore (src/domain/economy.ts) */
   rendita?: boolean;
+  /**
+   * la carta del regno (src/domain/regno.ts): alla soglia del trono si sceglie una di due carte, e sale al trono chi la compie
+   * per primo; ogni fallimento costa una penale. Solo nella vista moderna, non nella Dinastia
+   */
+  regno?: boolean;
   /** i trucchi, per provare in fretta: in basso a destra +10.000 scudi e +500 abitanti. Solo in locale, scelti all'avvio (provvisori) */
   trucchi?: boolean;
 }
@@ -422,7 +431,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; /** la disgrazia è opera di un fellone */ fellone?: import('./felloni').FelloneId; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; /** la disgrazia è opera di un fellone */ fellone?: import('./felloni').FelloneId; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** la fazione della carta del regno (src/domain/regno.ts): viene ogni anno finché non la si vince */ regno?: true; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
     /** un imprevisto di abilità con la città (events.ts ABILITA): si aspettano i clic sui bersagli (Game.esitoAbilita) */ abilita?: import('./events').Abilita }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
@@ -595,6 +604,11 @@ export type ActionResult = { ok: true } | { ok: false; reason: string };
 /** Un fatto avvenuto nel turno di un signore, annotato per il libro delle cronache. */
 export type ChronicleFact =
   | { t: 'buy'; qty: number; price: number }
+  /**
+   * la carta del regno: `offerte` (alla soglia del trono, le due carte da scegliere), `scelta`, `fallimento` (con la penale:
+   * gli scudi persi, e chi li ha presi), `nuova` (la carta non si può più compiere: se ne pesca un'altra), `compiuta`
+   */
+  | { t: 'regno'; k: 'offerte' | 'scelta' | 'fallimento' | 'nuova' | 'compiuta' | 'atto'; id?: import('./regno').CartaRegnoId; scudi?: number; a?: number; /** atto: riuscito */ ok?: boolean }
   | { t: 'sell'; qty: number; price: number; coloni?: number }
   | { t: 'feed'; qty: number; demand: number; delta: number }
   /** grano dato a un borgo vicino, o comprato dalla sua eccedenza */

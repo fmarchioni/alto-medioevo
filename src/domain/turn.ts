@@ -16,7 +16,7 @@ import {
   INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitantiDi } from './borghi';
-import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, faiPatto, fineAnnoPotere, fineAnnoVicine, mercatiVicine, muoviGuerra, richiesteVicine, rispondiAllaCitta, sottometti, vendiAllaCitta, type AttoriPotere, type CampoCitta, type EsitoGuerra, type EsitoRisposta } from './vicine';
+import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, faiPatto, fineAnnoPotere, fineAnnoVicine, mercatiVicine, levaGuerra, muoviGuerra, richiesteVicine, rispondiAllaCitta, sottometti, vendiAllaCitta, type AttoriPotere, type CampoCitta, type EsitoGuerra, type EsitoRisposta } from './vicine';
 import { animoAllInvestitura, cerchio, consigliereContado, STILI_CONTADO, type AnnoContado, type StileContado } from './contado';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
@@ -50,6 +50,9 @@ import type { Rng } from './rng';
 import type { ActionResult, AnnataKind, CadutiSoccorso, BotLevel, ChronicleFact, EsitoScontro, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
 import { cambiaFama, fineAnnoFama, pagaFazione, SCELTE_PAGATE } from './fama';
+import { annoDelPopolo, avanzamento, compiuta, contaOra, NOME_CARTA, offerteRegno, penale, possibile, REGNO, type CartaRegno, type ContestoRegno } from './regno';
+import { attoDaGiocare, attoDi, chanceGesta, chiudiAtto, copioneDi, forzeGesta, GESTA, nodoDi, nuovaGesta, ricostituisci, sorteGesta, type FineAtto, type ForzeGesta, type StatoGesta } from './gesta/gesta';
+import { battutaDelComputer, battute, dici, type Atto, type Nodo } from './gesta/copione';
 
 export interface NewPlayer {
   name: string;
@@ -1129,6 +1132,250 @@ export class Game {
     p.offerta = offertaDi(p.feudo, liberi, new Mulberry32(seme).next());
   }
 
+  // ---------- la carta del regno (src/domain/regno.ts)
+
+  /** Quel che la partita permette, per le carte che possono uscire. */
+  contestoRegno(): ContestoRegno {
+    const o = this.state.options;
+    return { guerra: !!this.rules?.esercito, fazioni: !!o.fazioni, gabelle: !!o.gabelle };
+  }
+
+  /**
+   * Fine anno con la carta del regno. Chi ha la carta: il popolo in festa conta l'anno; compiuta, si sale al trono (`end.won`);
+   * se non si può più compiere (il rivale è caduto per mano d'altri) se ne pesca un'altra. Chi non l'ha e arriva alla soglia
+   * del trono pesca le due carte da scegliere, e non sale ancora al trono. Mazzo vuoto: la soglia basta, come prima.
+   */
+  private regnoFineAnno(end: { won: boolean; tribute: ReturnType<typeof calculateVassalTribute> }, kin?: (a: number, b: number) => boolean): void {
+    const st = this.state, i = st.current, p = this.player, k = this.contestoRegno();
+    const nonAncora = () => {
+      if (!end.won) return;
+      end.won = false;
+      end.tribute = calculateVassalTribute(st.players, i, kin);
+    };
+    const r = p.regno;
+    // le offerte rimaste senza scelta (un signore lasciato ai bot): la prima
+    if (r?.offerte?.length) this.scegliRegno(this.sceltaBotRegno(r.offerte));
+    const c = p.regno?.carta;
+    // l'atto dell'impresa non giocato (il computer, o chi gioca che l'ha lasciato): lo gioca il computer
+    if (c?.id === 'impresa' && this.gestaAperta()) this.giocaGestaComputer();
+    if (c) {
+      if (c.id === 'popolo' && annoDelPopolo(p, c, st.q, this.rivoltaNellAnno()) === 'fallita') this.fallisceRegno();
+      if (compiuta(st, i, c)) {
+        p.regno!.compiuta = st.q;
+        this.log(`compie la carta del regno: ${NOME_CARTA[c.id]}`);
+        this.record({ t: 'regno', k: 'compiuta', id: c.id });
+        end.won = true;
+        return;
+      }
+      nonAncora();
+      if (!possibile(st, i, c, k)) {
+        delete p.regno!.carta;
+        this.record({ t: 'regno', k: 'nuova', id: c.id });
+        this.offriRegno(offerteRegno(st, i, k));
+      }
+      return;
+    }
+    if (!end.won) return;
+    const offerte = offerteRegno(st, i, k);
+    if (!offerte.length) return;
+    nonAncora();
+    this.offriRegno(offerte);
+  }
+
+  /** Le due carte offerte: chi gioca sceglie all'inizio del turno seguente; il computer subito. */
+  private offriRegno(offerte: CartaRegno[]): void {
+    const p = this.player;
+    if (!offerte.length) return;
+    (p.regno ??= {}).offerte = offerte;
+    this.log('arriva alla soglia del trono: pesca la carta del regno');
+    this.record({ t: 'regno', k: 'offerte' });
+    if (p.bot) this.scegliRegno(this.sceltaBotRegno(offerte));
+  }
+
+  /** La carta che sceglie il computer: la più alla sua portata (il popolo, le orde), il cerchio se è già avanti, il rivale per ultimo. */
+  sceltaBotRegno(offerte: CartaRegno[]): number {
+    const pref: Record<string, number> = { popolo: 1, impresa: 0.9, orde: 0.5, cerchio: 0, abbatti: 0.2 };
+    const st = this.state, i = st.current;
+    let best = 0, v = -Infinity;
+    offerte.forEach((c, k) => {
+      const x = (c.id === 'cerchio' ? 0.8 * avanzamento(st, i, c) : 0) + (pref[c.id] ?? 0);
+      if (x > v) [best, v] = [k, x];
+    });
+    return best;
+  }
+
+  /** Il signore sceglie la carta del regno fra le due offerte. */
+  scegliRegno(k: number): ActionResult {
+    const p = this.player, r = p.regno, c = r?.offerte?.[k];
+    if (!r || !c) return { ok: false, reason: 'non c\'è una carta del regno da scegliere' };
+    r.carta = c;
+    r.avute = [...(r.avute ?? []), c.id];
+    delete r.offerte;
+    // la grande impresa: la borsa esce dal tesoro, e il primo atto si gioca da quest'anno
+    const copione = c.id === 'impresa' ? copioneDi(p.feudo) : undefined;
+    if (copione) {
+      c.gesta = nuovaGesta(copione, p.scudi);
+      p.scudi -= c.gesta.borsa;
+    }
+    this.log(`sceglie la carta del regno: ${NOME_CARTA[c.id]}${c.fazione ? ` (${c.fazione})` : ''}${c.bersaglio !== undefined ? ` (${this.state.players[c.bersaglio]?.name})` : ''}`);
+    this.record({ t: 'regno', k: 'scelta', id: c.id });
+    return { ok: true };
+  }
+
+  /** Quest'anno il signore di turno ha avuto una rivolta. */
+  private rivoltaNellAnno(): boolean {
+    const st = this.state;
+    return (st.chronicle ?? []).some(e => e.year === this.year && e.player === st.current && e.fact.t === 'event' && e.fact.id === RIOT_EVENT);
+  }
+
+  /** Un tentativo fallito della carta del regno del signore `i`: la penale, e la notizia. `vincitore`: chi prende gli scudi. */
+  fallisceRegno(vincitore?: number, i = this.state.current): void {
+    const st = this.state, c = st.players[i].regno?.carta;
+    if (!st.options.regno || !c || !contaOra(c, st.q)) return;
+    const scudi = penale(st, i, vincitore);
+    st.log.push(`${this.year} · ${st.players[i].name}: fallisce un tentativo della carta del regno (${NOME_CARTA[c.id]}): ${scudi} scudi di penale`);
+    this.note(i, { t: 'regno', k: 'fallimento', id: c.id, scudi, ...(vincitore !== undefined ? { a: vincitore } : {}) });
+  }
+
+  /** Una guerra fra signori (Spade e Castelli): chi ha la carta "abbatti il rivale" e perde contro il suo bersaglio paga la penale, al bersaglio. */
+  regnoGuerra(att: number, dif: number, vinceAtt: boolean): void {
+    if (!this.state.options.regno) return;
+    for (const [i, nemico, perso] of [[att, dif, !vinceAtt], [dif, att, vinceAtt]] as const) {
+      const c = this.state.players[i]?.regno?.carta;
+      if (perso && c?.id === 'abbatti' && c.bersaglio === nemico) this.fallisceRegno(nemico, i);
+    }
+  }
+
+  /** Una guerra persa contro una città del cerchio, con la carta "il dominio del cerchio": la penale. */
+  private cerchioPerso(): void {
+    if (this.player.regno?.carta?.id === 'cerchio') this.fallisceRegno();
+  }
+
+  // ---------- la grande impresa (src/domain/gesta)
+
+  /** L'atto dell'impresa del signore di turno da giocare quest'anno: lo stato, l'atto e il nodo a cui si è. */
+  private gestaAperta(): { gesta: StatoGesta; atto: Atto; nodo: Nodo } | null {
+    const st = this.state, c = this.player.regno?.carta;
+    if (!st.options.regno || c?.id !== 'impresa' || !c.gesta || !contaOra(c, st.q) || !attoDaGiocare(c.gesta, st.q)) return null;
+    const atto = attoDi(c.gesta), nodo = nodoDi(c.gesta);
+    return atto && nodo ? { gesta: c.gesta, atto, nodo } : null;
+  }
+
+  /** La scena dell'impresa, prima della Delibera (null: nessuna quest'anno). */
+  scenaGesta(): { gesta: StatoGesta; atto: Atto; nodo: Nodo } | null {
+    return this.state.phase.kind === 'commercio' ? this.gestaAperta() : null;
+  }
+
+  /** Le battute del nodo della scena, con `ok` se ci si può permettere. */
+  battuteGesta(): ReturnType<typeof battute> {
+    const s = this.gestaAperta();
+    return s ? battute(s.gesta, s.nodo, this.player.grano) : [];
+  }
+
+  /** Le forze della battaglia dell'atto (il nodo a cui si è deve essere una battaglia). */
+  forzeDellaGesta(): ForzeGesta | null {
+    const s = this.gestaAperta();
+    return s?.nodo.tipo === 'battaglia' ? forzeGesta(s.gesta, s.nodo, this.state.q) : null;
+  }
+
+  /** La probabilità di vincere la battaglia dell'atto coi dadi. */
+  chanceDellaGesta(): number {
+    const f = this.forzeDellaGesta();
+    return f ? chanceGesta(f, this.attaccoSignore()) : 0;
+  }
+
+  /** Il signore dice la sua battuta nella scena dell'impresa. Se la scena arriva alla fine, l'atto si chiude. */
+  rispondiGesta(id: string): ActionResult & { risposta?: string; riuscita?: boolean; fine?: FineAtto } {
+    const s = this.gestaAperta();
+    if (!s || s.nodo.tipo !== 'dialogo') return { ok: false, reason: 'non è il momento' };
+    const b = battute(s.gesta, s.nodo, this.player.grano).find(x => x.id === id);
+    if (!b) return { ok: false, reason: 'battuta non prevista' };
+    if (!b.ok) return { ok: false, reason: 'la borsa dell\'impresa non basta' };
+    const e = dici(s.gesta, b, sorteGesta(this.state.q, this.state.current, this.state.rngState, s.gesta, s.nodo.id).next());
+    this.player.grano -= e.grano;
+    if (e.esito.nemici) s.gesta.nemici *= e.esito.nemici;
+    s.gesta.nodo = e.esito.va;
+    this.log(`grande impresa, ${s.atto.titolo}: ${id}${b.sorte !== undefined ? (e.riuscita ? ' (riuscita)' : ' (andata male)') : ''}`);
+    const fine = this.fineAtto(s.gesta, s.atto);
+    this.sync();
+    return { ok: true, risposta: e.esito.risposta, riuscita: e.riuscita, ...(fine ? { fine } : {}) };
+  }
+
+  /**
+   * La battaglia dell'atto. `campo`: combattuta sul campo animato (vinta, e i caduti del signore); senza, coi dadi: il signore e
+   * gli alleati contro la guarnigione dietro le mura.
+   */
+  assaltoGesta(campo?: { win: boolean; soldati: number; servi: number }): ActionResult & { win?: boolean; soldati?: number; servi?: number; fine?: FineAtto } {
+    const s = this.gestaAperta();
+    if (!s || s.nodo.tipo !== 'battaglia') return { ok: false, reason: 'non è il momento' };
+    const p = this.player, q = this.state.q, n = s.nodo;
+    let win: boolean, soldati: number, servi: number;
+    if (campo) ({ win, soldati, servi } = campo);
+    else {
+      const f = forzeGesta(s.gesta, n, q), leva = levaGuerra(p, this.levaSoldati());
+      win = sorteGesta(q, this.state.current, this.state.rngState, s.gesta, n.id).next() < chanceGesta(f, this.attaccoSignore());
+      const k = win ? GESTA.perdite.vinta : GESTA.perdite.persa;
+      soldati = Math.round(leva.soldati * k);
+      servi = Math.round(leva.servi * k);
+    }
+    soldati = Math.max(0, Math.min(this.levaSoldati(), Math.round(soldati)));
+    servi = Math.max(0, Math.min(Math.max(0, p.servi), Math.round(servi)));
+    if (soldati) this.rules?.perdeSoldati?.(this, soldati);
+    p.servi -= servi;
+    if (this.state.options.contado) cambiaFama(p, win ? 'vinta' : 'persa', q, n.titolo);
+    s.gesta.nodo = win ? n.vinta : n.persa;
+    this.log(`grande impresa, ${n.titolo}: ${win ? 'vittoria' : 'sconfitta'} (caduti ${soldati} soldati, ${servi} servi)`);
+    const fine = this.fineAtto(s.gesta, s.atto);
+    this.sync();
+    return { ok: true, win, soldati, servi, ...(fine ? { fine } : {}) };
+  }
+
+  /** Se la scena è arrivata a un nodo di fine, l'atto si chiude: avanti, compiuta, o fallito con la penale e la borsa ricostituita. */
+  private fineAtto(g: StatoGesta, atto: Atto): FineAtto | undefined {
+    const n = nodoDi(g);
+    if (n?.tipo !== 'fine') return undefined;
+    const numero = g.atto + 1, r = chiudiAtto(g, n.riuscito, this.state.q);
+    let scudi = 0;
+    if (r.esito === 'fallito') {
+      this.fallisceRegno();
+      scudi = ricostituisci(g, this.player.scudi);
+      this.player.scudi -= scudi;
+    }
+    this.record({ t: 'regno', k: 'atto', a: numero, ok: r.esito !== 'fallito' });
+    return { esito: r.esito, testo: r.testo ?? n.testo, chi: n.chi, atto: atto.titolo, ...(scudi ? { borsa: scudi } : {}) };
+  }
+
+  /** Il computer gioca l'atto dell'anno: la battuta che rende di più, la battaglia coi dadi. */
+  giocaGestaComputer(): void {
+    for (let passi = 0; passi < 40; passi++) {
+      const s = this.gestaAperta();
+      if (!s) return;
+      if (s.nodo.tipo === 'battaglia') {
+        this.assaltoGesta();
+        continue;
+      }
+      if (s.nodo.tipo === 'fine') {
+        this.fineAtto(s.gesta, s.atto);
+        continue;
+      }
+      const b = battutaDelComputer(s.gesta, s.atto, s.nodo, this.player.grano);
+      if (!b) {
+        // nessuna battuta alla sua portata: l'atto fallisce
+        this.fineAttoForzato(s.gesta, s.atto);
+        continue;
+      }
+      this.rispondiGesta(b.id);
+    }
+  }
+
+  /** L'atto chiuso a forza (nessuna battuta possibile): fallito. */
+  private fineAttoForzato(g: StatoGesta, atto: Atto): void {
+    const fine = atto.nodi.find(x => x.tipo === 'fine' && !x.riuscito);
+    if (fine) g.nodo = fine.id;
+    else g.giocato = this.state.q;
+    if (fine) this.fineAtto(g, atto);
+  }
+
   /** Il signore sceglie il suo personaggio: vale da subito. Fino alla scelta l'erede ha ancora quello del padre. */
   scegliPersonaggio(id: PersonaggioId): ActionResult {
     const p = this.player, sc = this.state.scalars;
@@ -1684,6 +1931,7 @@ export class Game {
     // i caduti dei borghi e delle città che vi hanno aiutato
     if (dd && difesa?.campo?.soccorso) perdeSoccorso(p, this.state.q, difesa.campo.soccorso);
     this.log(`${si ? 'accoglie' : 'respinge'} la richiesta di ${datiVicina(p, j).nome}${dd ? `, e si difende: ${dd.win ? 'vince' : 'perde'}` : ''}`);
+    if (dd && !dd.win) this.cerchioPerso();
     this.record({ t: 'vicine', risposta: r.esito });
     this.sync();
     return r;
@@ -1710,6 +1958,7 @@ export class Game {
     const p = this.player, r = muoviGuerra(p, j, this.state.q, { attacco: this.attaccoSignore(), soldati: this.levaSoldati(), ...(campo ? { campo } : {}) }, this.attoriPotere());
     if (!r.ok || !r.esito) return r;
     this.log(`muove guerra a ${datiVicina(p, j).nome}${r.esito.giusta ? '' : ' senza ragione'}: ${r.esito.win ? 'vince' : 'perde'}`);
+    if (!r.esito.win) this.cerchioPerso();
     this.record({ t: 'vicine', guerra: r.esito });
     this.sync();
     return r;
@@ -1933,6 +2182,7 @@ export class Game {
     }
     if (this.ritornoGabbati()) return;
     if (this.visitaChiamata()) return;
+    if (this.visitaRegno()) return;
     const colpo = colpoAtteso(this.state, this.state.current, 'evento');
     if (colpo) return this.apriColpo(colpo);
     if (this.cignoNero()) return;
@@ -2083,6 +2333,20 @@ export class Game {
     return true;
   }
 
+  /**
+   * La carta del regno "respingi le orde": la fazione viene ogni anno al posto dell'imprevisto, dall'anno dopo la pesca e
+   * finché non la si è vinta (non nell'anno di attesa dopo una sconfitta); dopo la prima vittoria torna più forte.
+   */
+  private visitaRegno(): boolean {
+    const st = this.state, c = this.player.regno?.carta;
+    if (!st.options.regno || c?.id !== 'orde' || !c.fazione || c.q >= st.q || !contaOra(c, st.q) || !this.player.patti) return false;
+    const f = c.fazione, nemici = Math.round(hordeSize(f, st.q, this.rng.next()) * ((c.vinte ?? 0) > 0 ? REGNO.orde.piuForte : 1));
+    this.sync();
+    this.log(`la carta del regno: vengono i ${f}`);
+    st.phase = { kind: 'evento', eventId: FACTION_EVENT[f], awaitingChoice: true, faction: f, nemici, regno: true };
+    return true;
+  }
+
   /** Condotte: la fazione chiamata da un signore che ne ha il favore arriva al posto dell'imprevisto. */
   private visitaChiamata(): boolean {
     const v = this.rules?.visitaChiamata?.(this);
@@ -2196,6 +2460,12 @@ export class Game {
       if (outcome.win !== undefined) cambiaFama(this.player, outcome.win ? 'vinta' : 'persa', q, nome);
       else if (SCELTE_PAGATE.includes(option)) pagaFazione(this.player, q, nome);
       else if (option === 'saccheggio') cambiaFama(this.player, 'saccoSubito', q, nome);
+    }
+    // la carta del regno: una vittoria sul campo contro la fazione della carta conta, una sconfitta costa la penale
+    const carta = this.player.regno?.carta;
+    if (this.state.options.regno && carta?.id === 'orde' && carta.fazione === ph.faction && outcome.win !== undefined && contaOra(carta, this.state.q)) {
+      if (outcome.win) carta.vinte = (carta.vinte ?? 0) + 1;
+      else this.fallisceRegno();
     }
     if (outcome.win !== undefined) {
       Object.assign(outcome, combattuta?.uomini ?? { nemici, difesa });
@@ -2562,6 +2832,8 @@ export class Game {
         candidaAlTrono(din, st.current);
       }
     }
+    // la carta del regno: alla soglia del trono si pesca; si sale al trono solo compiendola
+    if (st.options.regno && !din) this.regnoFineAnno(end, kin);
     // i borghi: il vassallaggio secondo il rango nuovo (si incassa con le rendite dell'anno prossimo, come quello dei signori), poi crescono o calano
     if (st.scalars.borghi) {
       const tributo = vassallaggioBorghi(p, st.q, rankOf(p), TRIBUTE_PER_RANK).reduce((a, x) => a + x.scudi, 0);
@@ -2698,10 +2970,11 @@ export class Game {
    * Un feudo cade in guerra: il suo signore esce dalla partita. Se resta un
    * solo signore, o non resta nessun giocatore umano, la partita finisce.
    */
-  fall(i: number): void {
+  fall(i: number, da?: number): void {
     const p = this.state.players[i];
     if (p.caduto !== undefined) return;
     p.caduto = this.state.q;
+    if (da !== undefined) p.cadutoPer = da;
     if (this.state.dinastia?.re === i) this.state.dinastia.re = null;
     this.note(i, { t: 'ext', kind: 'fallen', data: { q: this.state.q } });
   }

@@ -34,6 +34,8 @@ export interface TradeUi {
   qty: number;
   /** la replica del dialogo appena fatto, da leggere prima della Delibera (src/ui/dialoghi.ts) */
   replica?: Replica;
+  /** la grande impresa: la replica dopo una battuta o la battaglia (src/ui/gesta.ts) */
+  gesta?: import('./gesta').ReplicaGesta;
   /** la finestra per comprare l'eccedenza del borgo `i` (src/ui/borghi.ts) */
   compra?: { i: number; qty: number };
   /** la pagina dei felloni (src/ui/felloni.ts) */

@@ -5,6 +5,9 @@ import type { Parte } from '../battaglia/sim';
 
 export interface Signore { i: number; nome: string; feudo: number; bot: boolean; caduto: boolean; /** qualcuno ha preso il posto */ preso: boolean; /** è collegato adesso */ qui: boolean; /** ha chiuso l'anno */ finito: boolean }
 /** Lo stato della stanza, uguale per tutti: lo si manda a ogni cambiamento. */
+/** Una stanza nell'elenco della pagina d'ingresso: quando è stata creata e toccata l'ultima volta (ms), l'anno, i signori. */
+export interface VoceElenco { stanza: string; creata?: number; toccata: number; anno: number; finita: boolean; signori: { nome: string; feudo: number; bot: boolean; caduto: boolean }[] }
+
 export interface Info { stanza: string; versione: string; q: number; finita: boolean; signori: Signore[]; /** la chiusura dell'anno non è riuscita */ guasto?: string; /** le battaglie che fermano la chiusura */ scontri: Sfida[] }
 
 /** Si combatte: `attacker` assale `target` (con `alleato`), comandano le persone `att` e `dif` (se una manca, per lei c'è il computer). */

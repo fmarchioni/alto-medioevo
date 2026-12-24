@@ -392,3 +392,30 @@ export function ricordaAiuto(on: boolean): void {
     // senza memoria del browser vale per questa volta
   }
 }
+
+/**
+ * La battaglia della grande impresa (src/domain/gesta): chi gioca assale la torre coi suoi (soldati e leva dei servi) e con gli
+ * uomini degli alleati convinti, che marciano con lui. Ritorna i caduti del signore (quelli degli alleati non contano) per
+ * Game.assaltoGesta; null se non c'è una battaglia da combattere.
+ */
+export async function battagliaGesta(g: Game, titolo: string): Promise<{ win: boolean; soldati: number; servi: number } | null> {
+  const f = g.forzeDellaGesta();
+  if (!f) return null;
+  const p = g.player, i = g.state.current, leva = levaGuerra(p, g.levaSoldati());
+  const propri = leva.soldati + leva.servi, alleati = f.campoAlleati.reduce((s, a) => s + a.uomini, 0), n = Math.max(1, propri + alleati);
+  musicaGuerra('attacco', g.state.q);
+  const a = await apriBattaglia({
+    setup: {
+      soldati: n, catapulte: 0, difensori: f.campoNemici, servi: Math.round(f.campoNemici / 2), mura: f.mura, feudo: p.feudo,
+      seme: (g.state.q * 7919 + p.feudo * 104729 + 977) >>> 0,
+      scudi: 0, grano: 0, acri: 0,
+      rango: { att: rangoDi(g, i), dif: 1 },
+    },
+    ruolo: 'attacco',
+    tinte: { aoe: graficaAoe(), feudo: p.feudo },
+    titolo,
+  });
+  // i caduti: la parte dei propri sull'esercito, prima i servi della leva poi i soldati, in proporzione
+  const morti = Math.max(0, a.conti().caduti), suoi = Math.round((morti * propri) / n), servi = Math.round((suoi * leva.servi) / Math.max(1, propri));
+  return { win: !vinceDifesa(a.fine), soldati: suoi - servi, servi };
+}

@@ -31,7 +31,7 @@ import type { Game } from './turn';
 import { bloccoBargello, bloccoGendarmi, bloccoOrdine, bloccoVendita, bloccoVittima, cittaEsclusa, costoBargello, FELLONI_ID, felloneDi, sospetti, speseLegali, vociSu } from './felloni';
 import { SAZIETA } from './sazieta';
 import { botPeste, NOMI_PESTE } from './dialoghi';
-import { casusDi, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, costoPatto, datiVicina, donoMax, perchéNoGuerra, perchéNonSottomessa, perchéNoPatto, scudiPerPunto, VICINE } from './vicine';
+import { casusDi, chanceDifesa, POTERE, chanceGuerra, chiusaVicina, compraMaxCitta, costoPatto, datiVicina, donoMax, perchéNoGuerra, perchéNonSottomessa, perchéNoPatto, scudiPerPunto, VICINE } from './vicine';
 import { pesteCitta, compraMax, costoLazzaretto, puoLazzaretto, type SceltaBorgo } from './borghi';
 import type { BotLevel, EventOutcome, Phase, Player } from './types';
 import { costoDieta, dietaBlock } from './legittimita';
@@ -140,6 +140,13 @@ function botBorghi(c: Ctx, level: BotLevel, feed: number, buy: (q: number) => vo
     if (!v || d.vocazione === 'mercantile' || d.km > VICINE.aiuto.km || v.animo >= VICINE.soglie.fredda + 5) return;
     const scudi = Math.min(donoMax(p, j, m), Math.ceil((VICINE.soglie.fredda + 5 - v.animo) * scudiPerPunto(p, j)));
     if (scudi > 0 && scudi * 20 < p.scudi && g.donaCitta(j, scudi).ok) log.push(`dona ${n(scudi)} scudi a ${d.nome}`);
+  });
+  // la carta del regno "il dominio del cerchio": doni alle città senza patto, finché non sono amiche abbastanza per il patto
+  if (p.regno?.carta?.id === 'cerchio') (sc.vicine ?? []).forEach((m, j) => {
+    const v = p.vicine?.[j], d = datiVicina(p, j);
+    if (!v || v.patto !== undefined || v.sottomessa !== undefined || v.animo >= POTERE.patto.animo + 5) return;
+    const scudi = Math.min(donoMax(p, j, m), Math.ceil((POTERE.patto.animo + 5 - v.animo) * scudiPerPunto(p, j)));
+    if (scudi > 0 && scudi * 4 < p.scudi && g.donaCitta(j, scudi).ok) log.push(`dona ${n(scudi)} scudi a ${d.nome}, per il cerchio`);
   });
   // le città vicine (src/domain/vicine.ts, POTERE): si risponde a quello che chiedono, si sottomette chi si può, si fa il patto
   if (sc.vicine) cittaDelBot(g, level, log);
@@ -451,11 +458,18 @@ export function spintaFama(g: Game): number {
   return (f < FAMA.soglie[1] ? FAMA_BOT.scarsa : FAMA_BOT.scarsa / 2) + ancora;
 }
 
+/** la carta del regno "respingi le orde": la probabilità di vincere da cui il bot combatte la fazione della carta */
+const REGNO_LOTTA: Record<BotLevel, number> = { facile: 0.25, medio: 0.4, difficile: 0.5 };
+
 function factionChoice(c: Ctx, level: BotLevel, f: FactionId): FactionOption {
   const { g, rnd } = c;
   const p = g.player;
   const opts = g.factionOptions().filter(o => o.ok).map(o => o.id);
   const has = (o: FactionOption) => opts.includes(o);
+  // la carta del regno "respingi le orde": contro la fazione della carta si combatte (pagare non conta) se c'è una speranza
+  // ragionevole; se no si paga, e si aspetta l'anno dopo (una sconfitta costa la penale)
+  const carta = p.regno?.carta, lotta = opts.find(o => BATTLE_OPTIONS.includes(o));
+  if (carta?.id === 'orde' && carta.fazione === f && lotta && (carta.attesa === undefined || g.state.q > carta.attesa) && g.factionWinChance() >= REGNO_LOTTA[level]) return lotta;
   if (level === 'facile') return opts[Math.floor(rnd() * opts.length)];
   // Dinastia: un signore vecchio, o senza un erede adulto, combatte solo a vittoria quasi certa
   const careful = prudente(g.state, g.state.current);
@@ -543,6 +557,8 @@ function reformRates(c: Ctx, level: BotLevel): Rates {
   const { g, rnd } = c;
   const p = g.player, sc = g.state.scalars;
   const y = yieldPerPoint(p, sc);
+  // la carta del regno "il popolo in festa": niente gabelle, finché la festa dura (anche il facile)
+  if (p.regno?.carta?.id === 'popolo') return { bevere: 0, macina: 0, commerzio: 0 };
   if (level === 'facile') return { bevere: Math.floor(rnd() * 100), macina: Math.floor(rnd() * 100), commerzio: Math.floor(rnd() * 100) };
   // umore e fiducia sono nascosti anche ai bot: li stimano, il difficile con più precisione del medio
   // con il sensale la stima è la sua, se è più fine
@@ -943,6 +959,8 @@ function cittaDelBot(g: Game, level: BotLevel, log: string[]): void {
   const p = g.player, q = g.state.q, forza = g.forzaSignore();
   // la fama d'armi (src/domain/fama.ts): con fama bassa il bot si difende più volentieri e manda più volentieri l'aiuto
   const spinta = level === 'facile' ? 0 : spintaFama(g), fama = famaOf(p);
+  // la carta del regno "il dominio del cerchio": ogni guerra persa con una città costa la penale; il patto vale più degli scudi
+  const cerchio = p.regno?.carta?.id === 'cerchio';
   (p.vicine ?? []).forEach((v, j) => {
     const d = datiVicina(p, j), r = v.richiesta;
     if (r?.q === q) {
@@ -951,17 +969,18 @@ function cittaDelBot(g: Game, level: BotLevel, log: string[]): void {
         : level !== 'facile' && (r.tipo === 'uomini' || r.qty * (spinta > 0 ? 2 : 3) <= Math.max(0, p.grano - g.state.scalars.domanda));
       // nella guerra fra le città sta con la mercantile assalita, che gli tiene aperti i mercati
       if (r.controCitta !== undefined && p.guerraVicine?.q === q && j !== p.guerraVicine.dif) si = false;
+      if (cerchio && r.tipo === 'tributo' && r.qty <= p.scudi) si = true;
       // rifiutato il tributo si difende, se se la sente (il facile lascia saccheggiare)
-      const lotta = !si && r.tipo === 'tributo' && level !== 'facile' && chanceDifesa(p, j, forza) >= 0.4 - (spinta > 0 ? FAMA_BOT.difesa : 0);
+      const lotta = !si && r.tipo === 'tributo' && level !== 'facile' && chanceDifesa(p, j, forza) >= (cerchio ? 0.8 : 0.4 - (spinta > 0 ? FAMA_BOT.difesa : 0));
       const e = g.rispondiCitta(j, si, lotta ? {} : undefined);
       if (e.ok) log.push(`${si ? 'accoglie' : 'respinge'} la richiesta di ${d.nome}${lotta ? ' e si difende' : ''}`);
     }
     // la guerra giusta (src/domain/vicine.ts, GUERRA), quando è probabile vincerla
     const attacco = g.attaccoSignore();
-    if (level !== 'facile' && casusDi(v, q) && !perchéNoGuerra(p, j, q, attacco) && chanceGuerra(p, j, attacco) >= 0.65 && g.guerraCitta(j).ok) log.push(`muove guerra a ${d.nome}`);
+    if (level !== 'facile' && casusDi(v, q) && !perchéNoGuerra(p, j, q, attacco) && chanceGuerra(p, j, attacco) >= (cerchio ? 0.85 : 0.65) && g.guerraCitta(j).ok) log.push(`muove guerra a ${d.nome}`);
     if (level !== 'facile' && !perchéNonSottomessa(p, j, forza) && g.sottomettiCitta(j).ok) log.push(`sottomette ${d.nome}`);
     // il difficile fa il patto con la mercantile solo se lo paga lei: quando ha fama da protettore
     const protettore = g.state.options.contado && fama >= FAMA.mercantile.protettore;
-    if (!perchéNoPatto(p, j) && costoPatto(p, j) * 5 <= p.scudi && (level !== 'difficile' || d.vocazione !== 'mercantile' || protettore) && g.pattoCitta(j).ok) log.push(`stringe un patto con ${d.nome}`);
+    if (!perchéNoPatto(p, j) && (cerchio || (costoPatto(p, j) * 5 <= p.scudi && (level !== 'difficile' || d.vocazione !== 'mercantile' || protettore))) && g.pattoCitta(j).ok) log.push(`stringe un patto con ${d.nome}`);
   });
 }

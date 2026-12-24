@@ -6,7 +6,7 @@ import { ANNATA_LABEL } from '../domain/annate';
 import type { RateKind } from '../domain/economy';
 import { fiduciaOf, livelloOf, sereno, umoreOf, type Livello } from '../domain/gabelle';
 import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni';
-import { aiutoScelto, battagliaBriganti, battagliaControCitta, battagliaCovo, battagliaDifesaCitta, battagliaFazione, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
+import { aiutoScelto, battagliaBriganti, battagliaControCitta, battagliaCovo, battagliaDifesaCitta, battagliaFazione, battagliaGesta, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
 import { CAVALLETTE_SCIAMI, CAVALLETTE_SECONDI, fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionNo, optionText, pactsStrip, renderFactionOutcome, sceltaFrase, scopertiHead, scopertiText, tornatiHead } from './fazioni';
@@ -75,10 +75,13 @@ import { datiVicina, perchéNoGuerra } from '../domain/vicine';
 import { anteprimaCompra, borghiQuestion, chiediAnselmo, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, dispacciCitta, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { annotaAzione, annotaPasso, avviaDiagnostica } from './diagnostica';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
+import { NOME_CARTA } from '../domain/regno';
 import type { TipoSemina } from '../domain/semina';
 import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, dispacciFellone, felloneOzioso, missioneDaLeggere, felloniCard, gendarmiNotice, paginaAperta, renderArrivo, rispostaTesto, vistoDa, VOCE_SABOTTO } from './felloni';
 import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
+import { deveScegliereRegno, regnoAside, renderSceltaRegno } from './regno';
+import { renderGesta, replicaAssalto, replicaBattuta } from './gesta';
 import { seminaQuestion, seminaReaction } from './semina';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import type { StileContado } from '../domain/contado';
@@ -329,7 +332,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   }
 
   /** Un dialogo a scelta è aperto: la Delibera, con i suoi dispacci, viene dopo. */
-  const inDialogo = (g: Game) => g.state.phase.kind === 'commercio' && (!!ui.trade.replica || !!g.dialogo());
+  const inDialogo = (g: Game) => g.state.phase.kind === 'commercio' && (!!ui.trade.replica || !!g.dialogo() || !!ui.trade.gesta || !!g.scenaGesta());
 
   /**
    * La fazione alle porte, con le battaglie animate: il campo già schierato e, a destra, la vignetta con le scelte vere
@@ -915,7 +918,8 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const rules = opts.personaggi === false ? { ...GAME_OPTIONS, personaggi: false } : GAME_OPTIONS;
         const chosen = { ...(opts.fatti === false ? rules : { ...rules, fatti: ui.setup.sorte }), ...(ui.setup.battaglie ? { battaglieAnimate: true } : {}) };
         // il contado del messere (src/domain/contado.ts) vale solo nella vista moderna: con un'espansione o la Dinastia
-        const moderne = exp || ui.setup.obiettivo === 'dinastia' ? { ...chosen, contado: true } : chosen;
+        // la carta del regno (src/domain/regno.ts): nella vista moderna, fuori dalla Dinastia
+        const moderne = exp || ui.setup.obiettivo === 'dinastia' ? { ...chosen, contado: true, ...(ui.setup.obiettivo === 'dinastia' ? {} : { regno: true }) } : chosen;
         const conDinastia = ui.setup.obiettivo === 'dinastia' ? { ...moderne, dinastia: true } : moderne;
         // i trucchi per provare valgono solo in locale
         const options = ui.setup.trucchi && !rete ? { ...conDinastia, trucchi: true } : conDinastia;
@@ -1146,6 +1150,34 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'dialogoFine':
         delete ui.trade.replica;
         return render();
+      case 'gesta': {
+        const s = g!.scenaGesta(), b = g!.battuteGesta().find(x => x.id === btn.dataset.opt);
+        if (!s || !b) return render();
+        const r = g!.rispondiGesta(b.id);
+        if (r.ok) ui.trade.gesta = replicaBattuta(b.testo, s.nodo.chi, r, b.sorte !== undefined, s.atto);
+        else ui.message = r.reason ?? '';
+        return render();
+      }
+      case 'gestaAvanti':
+        delete ui.trade.gesta;
+        return render();
+      case 'gestaAssalto': {
+        const s = g!.scenaGesta();
+        if (!s || s.nodo.tipo !== 'battaglia' || ui.inBattaglia) return render();
+        const nodo = s.nodo, atto = s.atto;
+        const fatto = (campo?: { win: boolean; soldati: number; servi: number } | null) => {
+          ui.inBattaglia = false;
+          const r = g!.assaltoGesta(campo ?? undefined);
+          if (r.ok) ui.trade.gesta = replicaAssalto(r, r.fine?.chi ?? nodo.chi, atto);
+          render();
+        };
+        if (g!.state.options.battaglieAnimate && !g!.player.bot) {
+          ui.inBattaglia = true;
+          void battagliaGesta(g!, nodo.titolo).then(fatto);
+          return;
+        }
+        return fatto();
+      }
       case 'tradeMode': {
         if (btn.dataset.mode === 'borghi') {
           ui.trade = { ...ui.trade, mode: 'borghi', advisor: borghiQuestion(g!) };
@@ -1168,6 +1200,14 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         const tipo = btn.dataset.tipo as TipoSemina, r = g!.semina(tipo), p = g!.player;
         if (!r.ok) ui.trade.advisor = refusal(r.reason, p);
         else ui.trade = { ...ui.trade, mode: 'menu', advisor: seminaReaction(g!, tipo) };
+        return render();
+      }
+      case 'regno': {
+        const r = g!.scegliRegno(Number(btn.dataset.k));
+        if (!r.ok) return act(() => r);
+        const c = g!.player.regno?.carta;
+        ui.trade = { ...ui.trade, mode: 'menu', advisor: `La carta del regno è nelle vostre mani${c ? `: ${NOME_CARTA[c.id].toLowerCase()}` : ''}. Che cosa deliberate?` };
+        ui.message = '';
         return render();
       }
       case 'personaggio': {
@@ -1898,6 +1938,8 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   const casataOpen = !!casata?.open && !!st.dinastia?.persone && (ph.kind === 'commercio' || ph.kind === 'investimenti');
   if (end || over) body = '';
   else if (deveScegliere(g)) body = renderScelta(g);
+  else if (deveScegliereRegno(g)) body = renderSceltaRegno(g);
+  else if (ph.kind === 'commercio' && (trade.gesta || g.scenaGesta())) body = renderGesta(g, trade.gesta, !!st.options.battaglieAnimate);
   else if (deveAccogliere(g)) body = renderArrivo(g, trade.porta === turnKey(g));
   else if (casataOpen) body = renderCasata(g, casata!);
   else switch (ph.kind) {
@@ -2101,7 +2143,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
   if (moderna) return renderModerna(g, exp, tools, body, message, end, over, others,
     // le schermate larghe (rendite, pannelli con tabelle) si aprono come finestre sopra la città; le altre stanno nella colonna.
     // Gli imprevisti e i fatti del reame no: la città li recita (src/ui/citta/scene.ts), e la loro vignetta sta nella colonna accanto
-    casataOpen || deveScegliere(g) || deveAccogliere(g) || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
+    casataOpen || deveScegliere(g) || deveScegliereRegno(g) || deveAccogliere(g) || ph.kind === 'rendite' || ph.kind === 'impresa' || ph.kind === 'successione'
       || (!!exp && !!ext.panel) || (ph.kind === 'commercio' && (isPagina(trade.mode) || !!trade.replica || !!g.dialogo())) || (ph.kind === 'investimenti' && (ext.signori === 'investimenti' || trade.mode === 'felloni' || !!cantiere.opera)),
     casataOpen);
   // la classica: solo il gioco base, senza espansioni né Dinastia (haClassica)
@@ -2145,7 +2187,7 @@ function renderModerna(g: Game, exp: Expansion | null, tools: string, body: stri
     : '';
   const win = end || (over ? over.window ?? '' : wide ? phase : '');
   const col = over ? (over.column ? `<section class="card phase m-phase">${over.column}</section>` : '') : wide ? '' : phase;
-  const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
+  const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${regnoAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
   const log = end ? '' : `<details class="card log"><summary>Cronache</summary><ol>${st.log.slice(-30).reverse().map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;
   return `<div class="moderna">
   <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(over?.player ?? g.player)}</span></header>

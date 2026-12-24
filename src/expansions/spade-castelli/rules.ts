@@ -1155,6 +1155,8 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   const w: WarResult = { q: g.state.q, anni: travelYears(g, attacker, target), attacker, defender: target, goal, sent: n, win, attackerLost, defenderLost, serviLost, scudi, grano, acri: 0, cat, catLost, rings, round, ...(bombard ? { bombard } : {}),
     ...(merc ? { merc } : {}), ...(mercDef ? { mercDef } : {}), ...(tr.played ? { traditore: tr.help ? ('aperte' as const) : ('chiuse' as const) } : {}), ...(tr.betrayed ? { tradito: true } : {}),
     ...(aidN ? { aiuto: { n: aidN, lost: aidLost } } : {}), ...(resa ? { resa } : {}) };
+  // la carta del regno "abbatti il rivale": chi perde contro il suo bersaglio paga la penale (src/domain/regno.ts)
+  g.regnoGuerra(attacker, target, win);
   return ally ? splitAlly(g, w, n1, cat1, ally) : w;
 }
 
@@ -1284,7 +1286,7 @@ function conquer(g: Game, attacker: number, target: number, w: WarResult, socio?
   st.assedi = (st.assedi ?? []).filter(s => s.target !== target && s.owner !== target);
   if (st.brigands === target) st.brigands = null;
   if (st.pendingMove === target) st.pendingMove = null;
-  g.fall(target);
+  g.fall(target, attacker);
 }
 
 /**
@@ -2861,7 +2863,9 @@ function botWar(c: BotCtx): void {
   const net = (x: T) => x.loot * (scontentoVisto(g.state, me, x.i) ? PREDA_SCONTENTA : 1) - x.buy * CATAPULT_COST;
   // un rivale da abbattere: il capofila, o chi ci ha assalito, quando è ben più ricco di noi
   const mine = wealthIndex(p);
-  const rival = (x: T) => (x.leader || x.foe) && wealthIndex(ps[x.i]) > mine * RIVAL_LEAD;
+  // la carta del regno "abbatti il rivale": il bersaglio della carta è sempre il rivale da abbattere
+  const bersaglio = p.regno?.carta?.id === 'abbatti' ? p.regno.carta.bersaglio : undefined;
+  const rival = (x: T) => x.i === bersaglio || ((x.leader || x.foe) && wealthIndex(ps[x.i]) > mine * RIVAL_LEAD);
   let t: T | undefined;
   let wanted: number;
   let goal: WarGoal = 'bottino';

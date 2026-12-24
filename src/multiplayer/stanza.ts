@@ -9,7 +9,7 @@
 import type { EsitoScontro, GameState } from '../domain/types';
 import type { Parte } from '../battaglia/sim';
 import { VERSION } from '../version';
-import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Campo, type DallaStanza, type Info, type Lettera } from './filo';
+import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Campo, type DallaStanza, type Info, type Lettera, type VoceElenco } from './filo';
 import { chiCombatte, Partita, type Nuova, type Salvata } from './partita';
 
 type Spina = WebSocket & { serializeAttachment(x: unknown): void; deserializeAttachment(): unknown };
@@ -42,10 +42,13 @@ export default {
       return new Response(null, { status: 303, headers: { location: url.pathname + url.search, 'set-cookie': `insieme=${giusta}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${url.protocol === 'https:' ? '; Secure' : ''}` } });
     }
     if (!dentro) return porta(false, 401);
-    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|info|siedi|turno|computer|riprova|lettere|battaglia|esito|dadi|filo)$/.exec(url.pathname);
+    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|stanze|info|siedi|turno|computer|riprova|lettere|battaglia|esito|dadi|filo)$/.exec(url.pathname);
     if (op) {
       if ((r.method !== 'GET' || op[2] === 'filo') && r.headers.get('origin') !== url.origin) return errore(403, 'non da qui');
-      if ((op[2] === 'crea') === !!op[1]) return errore(404, 'non trovato');
+      // senza nome di stanza solo due cose: crearne una, e l'elenco di quelle aperte (lo tiene la stanza speciale ELENCO)
+      const senzaNome = op[2] === 'crea' || op[2] === 'stanze';
+      if (senzaNome === !!op[1]) return errore(404, 'non trovato');
+      if (op[2] === 'stanze') return elenco(env).fetch(new Request(`https://stanza/${ELENCO}/stanze`, r));
       const nome = op[1] ?? codice();
       return env.PARTITA.get(env.PARTITA.idFromName(nome)).fetch(new Request(`https://stanza/${nome}/${op[2]}${url.search}`, r));
     }
@@ -57,9 +60,16 @@ export default {
 };
 
 const GIORNI = 60;
+/**
+ * L'elenco delle stanze, perché chi apre la pagina le veda tutte (con la data) senza farsi mandare il collegamento: lo tiene una
+ * stanza speciale della stessa classe, con un nome che nessuna partita può avere (le partite ne hanno cinque lettere). Ogni stanza
+ * vi si scrive quando si sveglia e quando salva, e se ne cancella quando, dopo due mesi senza nessuno, si cancella anche lei.
+ */
+const ELENCO = 'elenco';
+const elenco = (env: Env) => env.PARTITA.get(env.PARTITA.idFromName(ELENCO));
 /** messaggi l'anno per signore, e quanti se ne tengono in tutto */
 const LETTERE_ANNO = 20, LETTERE_TENUTE = 200;
-interface Tavolo { stanza: string; posti: Record<number, string>; consegnati: number[]; guasto?: string }
+interface Tavolo { stanza: string; posti: Record<number, string>; consegnati: number[]; guasto?: string; /** quando è stata creata (ms; assente nelle stanze di prima dell'elenco) */ creata?: number }
 /** Una battaglia in corso: i blocchi d'ordini avuti da ciascuno, gli ordini, la pagina che combatte, chi vuole lasciar fare ai dadi. */
 interface Duello { fino: Record<Parte, number>; ordini: [number, Parte, string[]][]; mani: Partial<Record<Parte, string>>; dadi: number[] }
 
@@ -71,7 +81,9 @@ export class Stanza {
   private duelli: Record<string, Duello> = {};
   /** una richiesta alla volta: leggere e scrivere la memoria durevole lascerebbe passare le altre a metà */
   private fila: Promise<unknown> = Promise.resolve();
-  constructor(private readonly ctx: Contesto) {}
+  /** la stanza si è già scritta nell'elenco da quando si è svegliata */
+  private iscritta = false;
+  constructor(private readonly ctx: Contesto, private readonly env?: Env) {}
 
   fetch(r: Request): Promise<Response> {
     const x = this.fila.then(() => this.servi(r)).catch(e => errore(500, e instanceof Error ? e.message : String(e)));
@@ -91,14 +103,16 @@ export class Stanza {
 
   private async servi(r: Request): Promise<Response> {
     const url = new URL(r.url), [, nome, op] = url.pathname.split('/');
+    if (nome === ELENCO) return this.servElenco(r, op);
     await this.leggi();
+    if (this.tavolo && !this.iscritta) await this.iscrivi();
     // una pagina lasciata aperta da prima di un aggiornamento gioca con regole vecchie
     if (op !== 'filo' && r.headers.get('x-versione') !== VERSION) return errore(426, 'Il gioco è stato aggiornato: ricaricate la pagina.');
     if (op === 'crea') {
       if (this.tavolo) return errore(409, 'Riprovate.');
       const n = await r.json() as Nuova;
       this.partita = Partita.crea(n, crypto.getRandomValues(new Uint32Array(1))[0]);
-      this.tavolo = { stanza: nome, posti: {}, consegnati: [] };
+      this.tavolo = { stanza: nome, posti: {}, consegnati: [], creata: Date.now() };
       await this.salva();
       return Response.json(this.info());
     }
@@ -236,13 +250,49 @@ export class Stanza {
   private async salva(): Promise<void> {
     await this.ctx.storage.put({ partita: await comprimi(this.partita!.s), tavolo: this.tavolo, lettere: this.lettere, duelli: this.duelli });
     await this.ctx.storage.setAlarm(Date.now() + GIORNI * 86_400_000);
+    await this.iscrivi();
   }
-  /** Una partita che nessuno tocca da due mesi si cancella. */
+  /** Una partita che nessuno tocca da due mesi si cancella (e dall'elenco). */
   async alarm(): Promise<void> {
+    const via = (await this.ctx.storage.get<Tavolo>('tavolo'))?.stanza;
+    if (via) await this.versoElenco('togli', { stanza: via });
     await this.ctx.storage.deleteAll();
     this.tavolo = this.partita = undefined;
     this.duelli = {};
     this.lettere = [];
+  }
+
+  /** La stanza si scrive (o si riscrive) nell'elenco: anno, signori, date. Se l'elenco non risponde, pazienza: riprova al prossimo salvataggio. */
+  private async iscrivi(): Promise<void> {
+    const t = this.tavolo, p = this.partita;
+    if (!t || !p) return;
+    this.iscritta = true;
+    const v: VoceElenco = { stanza: t.stanza, ...(t.creata ? { creata: t.creata } : {}), toccata: Date.now(), anno: 900 + p.stato.q, finita: p.finita,
+      signori: p.stato.players.map(x => ({ nome: x.name, feudo: x.feudo, bot: !!x.bot, caduto: x.caduto !== undefined })) };
+    await this.versoElenco('registra', v);
+  }
+  private async versoElenco(op: 'registra' | 'togli', x: unknown): Promise<void> {
+    if (!this.env) return;
+    try {
+      await elenco(this.env).fetch(new Request(`https://stanza/${ELENCO}/${op}`, { method: 'POST', body: JSON.stringify(x) }));
+    } catch (e) { console.warn('elenco delle stanze', e); }
+  }
+
+  /** La stanza ELENCO: tiene le voci delle stanze; quelle che nessuno tocca da più di due mesi non si mostrano (e si tolgono). */
+  private async servElenco(r: Request, op: string): Promise<Response> {
+    const voci = (await this.ctx.storage.get<Record<string, VoceElenco>>('voci')) ?? {};
+    const vecchia = (v: VoceElenco) => Date.now() - v.toccata > GIORNI * 86_400_000;
+    if (op === 'registra' || op === 'togli') {
+      const v = await r.json() as VoceElenco;
+      if (!/^[a-z]{5}$/.test(v.stanza ?? '')) return errore(400, 'nome non valido');
+      if (op === 'registra') voci[v.stanza] = { ...v, creata: v.creata ?? voci[v.stanza]?.creata ?? v.toccata };
+      else delete voci[v.stanza];
+      for (const [k, x] of Object.entries(voci)) if (vecchia(x)) delete voci[k];
+      await this.ctx.storage.put({ voci });
+      return Response.json({ ok: true });
+    }
+    if (op === 'stanze' && r.method === 'GET') return Response.json(Object.values(voci).filter(v => !vecchia(v)).sort((a, b) => b.toccata - a.toccata));
+    return errore(404, 'non trovato');
   }
 
   private collegati(): Set<number> {

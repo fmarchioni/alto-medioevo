@@ -1543,3 +1543,12 @@ details.regole .hint p { margin: 0 0 6px; }
 .dlg-attacco { max-width: 560px; width: 92vw; border: 3px solid #6b4a2c; border-radius: 6px; background: var(--paper, #f3e6c4); color: inherit; padding: 14px 18px; }
 .dlg-attacco::backdrop { background: rgba(20, 12, 4, .55); }
 .dlg-attacco .ext-form { margin: 8px 0; }
+
+/* la grande impresa (src/ui/gesta.ts) */
+.gesta-testa { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }
+.gesta-testa .gesta-arte { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 2px solid var(--gold); border-radius: 8px; box-shadow: 0 3px 8px rgba(0, 0, 0, .4); }
+.gesta-testa b { display: block; font-size: 1.1rem; }
+.gesta-testa span { display: block; opacity: .8; margin-bottom: 6px; }
+.gesta-stato { margin: 4px 0; font-size: .9rem; line-height: 1.4; }
+.gesta-volto { overflow: hidden; border-radius: 10px; border: 2px solid var(--gold); }
+.gesta-volto img.portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }

@@ -85,7 +85,8 @@ export class Partita {
     applica(n.taratura);
     // nessuno è davanti allo schermo della stanza: per le battaglie animate la chiusura si ferma da sé, vedi `prosegui`
     // nel multiplayer si gioca solo nella vista moderna: c'è sempre il contado del messere (src/domain/contado.ts)
-    const g = Game.create(n.players, new Mulberry32(seme), { ...n.options, contado: true }, regole, 'stanza');
+    // e la carta del regno (src/domain/regno.ts), fuori dalla Dinastia
+    const g = Game.create(n.players, new Mulberry32(seme), { ...n.options, contado: true, ...(n.options.dinastia ? {} : { regno: true }) }, regole, 'stanza');
     if (Object.keys(n.taratura).length) g.state.taratura = { ...n.taratura };
     const p = new Partita({ stato: g.state, turni: [], seme });
     p.apri(g);

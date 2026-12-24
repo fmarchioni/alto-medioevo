@@ -23,6 +23,7 @@ import { dinastiaSentences } from './dinastia';
 import { attacco, chiuse, luoghi, type Tono } from './cronista';
 import type { FattoOutcome } from '../domain/fatti';
 import { felloneNotizia } from './felloni';
+import { regnoNotizia } from './regno';
 
 const n = (v: number) => Math.abs(Math.floor(v)).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -248,6 +249,11 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
     for (const f of py.of('personaggio')) {
       const fuori = f.k === 'liberato' || f.k === 'evaso', evasione = fuori || f.k === 'evasioneFallita';
       add(2, personaggioTitolo(f), personaggioSentence(f, i => (players[i] ? FEUDI[players[i].feudo] ?? esc(players[i].name) : 'un signore')), f.k === 'scelto' || fuori ? 'fortuna' : evasione ? 'sciagura' : 'mistero', evasione ? { art: fuori ? 'gennarone-fuga' : 'gennarone-arrestato' } : undefined);
+    }
+    // la carta del regno: chi la pesca, i passi falsi, chi la compie (quale carta, solo a cosa fatta)
+    for (const f of py.of('regno')) {
+      const x = regnoNotizia(f, feudo);
+      if (x) add(x.prio, x.titolo, x.testo, x.tono, x.tono === 'corona' ? { art: 'titolo-re' } : {});
     }
     for (const f of py.of('furto')) {
       const testo = furtoSentence(f, i => (players[i] ? esc(players[i].name) : 'un signore'));

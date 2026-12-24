@@ -15,7 +15,7 @@ import { mountApp, paintedSkin, type Rete } from '../ui/app';
 import { battagliaGuerra } from '../ui/battaglie';
 import { c64ify } from '../ui/theme';
 import { VERSION } from '../version';
-import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Campo, type DallaStanza, type Info, type Lettera, type Sfida, type Signore } from './filo';
+import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Campo, type DallaStanza, type Info, type Lettera, type Sfida, type Signore, type VoceElenco } from './filo';
 
 const root = document.getElementById('app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -50,13 +50,35 @@ const detto = (e: unknown) => (e instanceof Rifiuto ? e.message : 'La stanza non
 const cornice = (html: string) => { root.innerHTML = c64ify(`<div class="moderna avvio"><section class="card setup-card"><h1>Alto Medioevo</h1>${html}</section></div>`); };
 const vestito = () => { document.documentElement.dataset.theme = 'pergamena'; document.documentElement.dataset.vista = 'moderna'; paintedSkin(); };
 
+/** "24 dicembre 2026, 14:05" */
+const quando = (t: number) => new Date(t).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** Le stanze aperte, dall'elenco della stanza (stanza.ts, ELENCO): le più toccate di recente in cima, con la data. */
+function elencoStanze(voci: VoceElenco[] | null): string {
+  if (voci === null) return `<p class="sub">L'elenco delle stanze non risponde: entrate col nome, o riprovate fra poco.</p>${vostre()}`;
+  if (!voci.length) return `<p class="sub">Non c'è ancora nessuna stanza nell'elenco.</p>${vostre()}`;
+  const mie = posti();
+  return `<h3>Le stanze</h3><ul class="stanza-posti">${voci.map(v => {
+    const persone = v.signori.filter(s => !s.bot).map(s => `${s.nome}${s.caduto ? ' (caduto)' : ''}`), mio = mie[v.stanza];
+    return `<li><span>${esc(persone.join(', ') || 'solo il computer')}<small>stanza ${esc(v.stanza)}, ${v.finita ? 'finita' : `anno ${v.anno}`}${v.creata ? `, creata il ${quando(v.creata)}` : ''}</small><small>ultima mossa il ${quando(v.toccata)}</small></span>
+      <a href="/?stanza=${esc(v.stanza)}"><button data-x="torna" data-stanza="${esc(v.stanza)}"${mio ? ' class="primary"' : ''}>${mio ? `Riprendi (${esc(mio.nome)})` : 'Entra'}</button></a></li>`;
+  }).join('')}</ul>${vostre(new Set(voci.map(v => v.stanza)))}`;
+}
+
+/** Le stanze di questo browser che l'elenco non ha ancora (create prima dell'elenco, e da allora non riaperte). */
+function vostre(note = new Set<string>()): string {
+  const mie = Object.entries(posti()).filter(([s]) => !note.has(s)).sort((a, b) => b[1].quando - a[1].quando).slice(0, 6);
+  return mie.length ? `<h3>Le vostre partite</h3><ul class="stanza-posti">${mie.map(([s, p]) => `<li><span>${esc(p.nome)}<small>stanza ${esc(s)}, giocata qui il ${quando(p.quando)}</small></span><a href="/?stanza=${esc(s)}"><button data-x="torna" data-stanza="${esc(s)}">Riprendi</button></a></li>`).join('')}</ul>` : '';
+}
+
 function ingresso(messaggio = ''): void {
   vestito();
-  const mie = Object.entries(posti()).sort((a, b) => b[1].quando - a[1].quando).slice(0, 6);
-  cornice(`<p class="sub">Tutti insieme, ognuno dal suo computer.</p>${messaggio ? `<p class="msg">${esc(messaggio)}</p>` : ''}
+  const pagina = (voci: VoceElenco[] | null | undefined) => cornice(`<p class="sub">Tutti insieme, ognuno dal suo computer.</p>${messaggio ? `<p class="msg">${esc(messaggio)}</p>` : ''}
     <div class="btns"><button data-x="crea" class="primary">Crea una partita</button></div>
-    <form class="setup"><label>Oppure entrate in una stanza <input name="stanza" maxlength="5" size="7" autocomplete="off" placeholder="nome"></label> <button data-x="entra">Entra</button></form>
-    ${mie.length ? `<h3>Le vostre partite</h3><ul class="stanza-posti">${mie.map(([s, p]) => `<li><span>${esc(p.nome)}<small>stanza ${esc(s)}</small></span><a href="/?stanza=${esc(s)}"><button data-x="torna" data-stanza="${esc(s)}">Riprendi</button></a></li>`).join('')}</ul>` : ''}`);
+    ${voci === undefined ? '<p class="sub">Cerco le stanze aperte…</p>' : elencoStanze(voci)}
+    <form class="setup"><label>Oppure entrate in una stanza col suo nome <input name="stanza" maxlength="5" size="7" autocomplete="off" placeholder="nome"></label> <button data-x="entra">Entra</button></form>`);
+  pagina(undefined);
+  chiedi('stanze').then(r => r.json() as Promise<VoceElenco[]>).then(v => { if (!giocando) pagina(v); }, () => { if (!giocando) pagina(null); });
 }
 
 function scegliPosto(messaggio = ''): void {
