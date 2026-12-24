@@ -14,6 +14,7 @@ import { FEUDI } from '../rank';
 import { Mulberry32 } from '../rng';
 import type { Atto, Copione, Nodo, StatoCopione } from './copione';
 import { BARI } from './bari';
+import { BENEVENTO } from './benevento';
 import { NAPOLI } from './napoli';
 import { ROMA } from './roma';
 import { TORINO } from './torino';
@@ -30,8 +31,8 @@ export const GESTA = {
 } as const;
 
 /** Le imprese scritte, per città (FEUDI). */
-export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI, torino: TORINO, roma: ROMA };
-const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari', Taurinum: 'torino', Roma: 'roma' };
+export const COPIONI: Record<string, Copione> = { napoli: NAPOLI, bari: BARI, torino: TORINO, roma: ROMA, benevento: BENEVENTO };
+const DI_FEUDO: Partial<Record<(typeof FEUDI)[number], string>> = { Neapolis: 'napoli', Barium: 'bari', Taurinum: 'torino', Roma: 'roma', Beneventum: 'benevento' };
 
 /** L'impresa della città `feudo` (indice in FEUDI), se è già scritta. */
 export const copioneDi = (feudo: number): Copione | undefined => {
@@ -155,6 +156,7 @@ export const NOME_ALLEATO: Record<string, string> = {
   tagmata: "i tagmata dell'imperatore", puglia: 'le milizie di Puglia',
   montanari: 'i montanari di Orso', vescovo: 'le milizie del vescovo',
   rioni: 'i rioni di Roma', guardie: 'le guardie comprate', nobili: 'gli uomini di Crescenzio',
+  imperiali: "i cavalieri dell'imperatore",
 };
 
 /** La sorte di un passo dell'impresa: un seme proprio dallo stato (anno, signore, atto, nodo), che non tocca la sequenza RND del C64. */
