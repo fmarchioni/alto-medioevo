@@ -90,6 +90,8 @@ export interface Casata {
   lustro?: number;
   /** prestigio perduto per la parola mancata (Spade e Castelli: il protettore che abbandona il mercante); negativo */
   onore?: number;
+  /** prestigio delle grandi imprese compiute (PRESTIGIO_IMPRESA ciascuna: la grande impresa della città, offerta alla soglia del surplus) */
+  imprese?: number;
   /** alla morte del re la casata vota per questa casata (la casata del re: il suo erede legittimo), se può essere eletta (assente: sceglie da sé) */
   appoggio?: number;
   /** la corona da annunciare al giocatore all'inizio del suo prossimo turno */
@@ -275,6 +277,8 @@ export const ACRI_BASE = 500;
 /** prestigio: titoli di ogni generazione (rango 1..5), corona, ricchezza finale */
 export const PRESTIGIO_RANGO = [0, 50, 120, 200, 300] as const;
 export const PRESTIGIO_RE = 400;
+/** prestigio di una grande impresa compiuta (Dinastia: offerta quando il tesoro basta a costruire tutto quello che resta) */
+export const PRESTIGIO_IMPRESA = 200;
 /** con la legittimità: prestigio della corona per anno di regno */
 export const PRESTIGIO_RE_ANNO = 12;
 /** legittimità all'incoronazione: primo re o eletto di un'altra casata, erede eletto, usurpatore; massimo */
@@ -834,6 +838,8 @@ export interface Prestigio {
   nozze: number;
   /** la parola mancata (negativo) */
   onore: number;
+  /** le grandi imprese compiute */
+  imprese: number;
   ricchezza: number;
   totale: number;
 }
@@ -845,15 +851,15 @@ export function prestigioOf(d: DinastiaState, i: number, p: Player): Prestigio {
   // con la legittimità la corona vale per anno di regno; senza (partite di prima), a generazione
   const corone = gens.filter(g => g.re).reduce((a, g) => a + (g.anniRe !== undefined ? g.anniRe * PRESTIGIO_RE_ANNO : PRESTIGIO_RE), 0);
   const ricchezza = p.caduto === undefined ? Math.round(Math.sqrt(Math.max(0, wealthIndex(p))) / PRESTIGIO_RICCHEZZA) : 0;
-  const nozze = d.casate[i].lustro ?? 0, onore = d.casate[i].onore ?? 0;
-  return { titoli, corone, nozze, onore, ricchezza, totale: titoli + corone + nozze + onore + ricchezza };
+  const nozze = d.casate[i].lustro ?? 0, onore = d.casate[i].onore ?? 0, imprese = d.casate[i].imprese ?? 0;
+  return { titoli, corone, nozze, onore, imprese, ricchezza, totale: titoli + corone + nozze + onore + imprese + ricchezza };
 }
 
 /** Prestigio della casata con quello dei suoi rami cadetti legati dal vincolo. */
 export function prestigioCasata(state: GameState, d: DinastiaState, i: number): Prestigio {
   const all = [i, ...ramiDi(d, i)].map(j => prestigioOf(d, j, state.players[j]));
   const sum = (k: keyof Prestigio) => all.reduce((a, x) => a + x[k], 0);
-  return { titoli: sum('titoli'), corone: sum('corone'), nozze: sum('nozze'), onore: sum('onore'), ricchezza: sum('ricchezza'), totale: sum('totale') };
+  return { titoli: sum('titoli'), corone: sum('corone'), nozze: sum('nozze'), onore: sum('onore'), imprese: sum('imprese'), ricchezza: sum('ricchezza'), totale: sum('totale') };
 }
 
 /** Casate che concorrono alla vittoria: i rami legati dal vincolo corrono con la casata madre. */

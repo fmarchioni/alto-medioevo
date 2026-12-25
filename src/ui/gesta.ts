@@ -3,7 +3,8 @@
  * signore con quel che costano, la replica, la battaglia e la fine dell'atto.
  */
 import { NOME_POTENZA, scudiDi, type Battuta, type Potenza } from '../domain/gesta/copione';
-import { copione, NOME_ALLEATO, type FineAtto, type StatoGesta } from '../domain/gesta/gesta';
+import { aLuogo, copione, costoMercenari, GESTA, NOME_ALLEATO, type FineAtto, type StatoGesta } from '../domain/gesta/gesta';
+import { PRESTIGIO_IMPRESA } from '../domain/dinastia';
 import type { Game } from '../domain/turn';
 import { ANSELMO } from './advisor';
 import { illustrationUrl } from './citta/assets';
@@ -87,13 +88,17 @@ export function renderIstruzioniGesta(g: Game): string {
     <p><i>${esc(c.sottotitolo)}</i></p>
     <h3>Come funziona</h3>
     <ul>
-      <li>È la vostra <b>carta del regno</b>: compiuta, a fine anno salite al trono. Vince chi compie per primo la sua carta, e gli altri signori non sanno quale avete.</li>
+      ${g.state.dinastia ? `<li>Compiuta, la grande impresa porta <b>${PRESTIGIO_IMPRESA} di prestigio</b> alla casata. Gli altri signori non sanno che cosa state tramando.</li>`
+        : '<li>È la vostra <b>carta del regno</b>: compiuta, a fine anno salite al trono. Vince chi compie per primo la sua carta, e gli altri signori non sanno quale avete.</li>'}
       <li><b>${NUMERO[c.atti.length] ?? c.atti.length} atti, uno all'anno.</b> La scena dell'atto si apre prima della Delibera${gs.atto === 0 ? `, a cominciare da quest'anno (${anno})` : ''}. Se la lasciate a metà, a fine anno la finisce il computer per voi.</li>
-      <li><b>La borsa:</b> ${n(gs.borsa0)} scudi presi dal tesoro quando avete scelto la carta. Le battute che costano scudi li prendono dalla borsa; se la borsa non basta, la battuta resta chiusa. Alcune battute costano grano, dai vostri granai.</li>
+      <li><b>La borsa:</b> ${n(gs.borsa0)} scudi presi dal tesoro, un quarto di quello che c'era quando avete scelto la carta. Le battute che costano scudi li prendono dalla borsa; se la borsa non basta, la battuta resta chiusa. Alcune battute costano grano, dai vostri granai. Alla fine di ogni atto il tesoro riempie di nuovo la borsa, e se nel frattempo il tesoro è cresciuto la borsa cresce con lui.</li>
+      <li><b>I mercenari:</b> prima di una battaglia potete assoldarne, fino a ${GESTA.mercenari.volte} volte, con gli scudi della borsa. Combattono con voi in quella battaglia, poi se ne vanno.</li>
+      <li><b>Il fellone evaso:</b> a volte, prima di una battaglia, si viene a sapere che un fellone è scappato dalle prigioni del re e guida i nemici. Il Bargello dice due posti dove si nasconde: mandatelo nel posto giusto e l'atto è compiuto senza combattere. Se sbagliate, il fellone scappa e avverte i nemici.</li>
       <li><b>Gli alleati</b> si convincono parlando: combattono con voi nelle battaglie e aprono certe battute.</li>
       ${potenze ? `<li><b>Il favore delle potenze</b>, ${esc(potenze)}, sale e scende con le vostre risposte, e apre o chiude certe battute.</li>` : ''}
       <li><b>Le promesse contano:</b> quel che promettete in un atto può tornare negli atti seguenti, nel bene e nel male.</li>
       <li><b>La sorte:</b> alcune battute dicono quante volte su dieci riescono. Sotto ogni battuta c'è scritto che cosa comporta.</li>
+      <li><b>Il tranello:</b> in molti atti una delle risposte nasconde una mina. Non si vede, e a ogni tentativo è in un posto diverso: chi la dice sente la risposta di sempre, poi qualcosa va storto e l'atto fallisce. Le risposte che si aprono con le promesse, il favore o gli alleati non hanno mai il tranello.</li>
       <li><b>Le battaglie</b> si combattono coi dadi (la probabilità è scritta prima) o sul campo, con le battaglie animate. Combattono i vostri soldati e i servi, con gli alleati.</li>
       <li><b>Se un atto fallisce</b> si paga la penale della carta (un decimo del tesoro, umore in calo, un anno d'attesa) e l'atto si rifà fra due anni. Il tesoro rimette scudi nella borsa. Se fallisce il primo atto, gli alleati sono da cercare di nuovo.</li>
     </ul>
@@ -112,10 +117,11 @@ export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string 
     const risposta = r.risposta ? speechBox(chi(gs, r.chi), r.risposta) : '';
     if (!r.fine) return `${testa(gs, r.atto, r.luogo, r.arte)}${detto}${risposta}<p class="preview">${esc(r.nota)}</p><div class="btns"><button data-act="gestaAvanti" class="primary">Avanti</button></div>`;
     const f = r.fine;
-    const nota = f.esito === 'compiuta' ? 'La grande impresa è compiuta: a fine anno salite al trono.'
+    const nota = f.esito === 'compiuta' ? (g.state.dinastia ? `La grande impresa è compiuta: la casata ne ha ${PRESTIGIO_IMPRESA} di prestigio.` : 'La grande impresa è compiuta: a fine anno salite al trono.')
       : f.esito === 'avanti' ? "L'atto è riuscito. Il prossimo, l'anno che viene."
-      : `L'atto è fallito: la penale della carta, e l'atto si rifà fra due anni${f.borsa ? `. Il tesoro ha rimesso nella borsa ${n(f.borsa)} scudi` : ''}.`;
-    return `${testa(gs, r.atto, r.luogo, r.arte)}${detto}${risposta}${speechBox(chi(gs, f.chi), f.testo)}<p class="preview">${esc(r.nota ? `${r.nota} ${nota}` : nota)}</p><div class="btns"><button data-act="gestaAvanti" class="primary">Alla Delibera</button></div>`;
+      : `L'atto è fallito: la penale della carta, e l'atto si rifà fra due anni.`;
+    const borsa = f.borsa ? ` Il tesoro ha rimesso nella borsa ${n(f.borsa)} scudi.` : '';
+    return `${testa(gs, r.atto, r.luogo, r.arte)}${detto}${risposta}${speechBox(chi(gs, f.chi), f.testo)}<p class="preview">${esc(r.nota ? `${r.nota} ${nota}` : nota)}${borsa}</p><div class="btns"><button data-act="gestaAvanti" class="primary">Alla Delibera</button></div>`;
   }
   if (!s) return '';
   const { atto, nodo } = s;
@@ -130,17 +136,38 @@ export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string 
     const con = alleati.length ? ` Con voi: ${alleati.join(', ')}.` : ' Siete soli.';
     const dado = animate ? '' : ` Probabilità di ${nodo.difesa ? 'respingerli' : nodo.mura > 0 ? 'prenderla' : 'passare'}: ${Math.round(g.chanceDellaGesta() * 100)}%.`;
     const dove = nodo.difesa ? 'I nemici sotto le mura' : nodo.mura > 0 ? 'I nemici dietro le mura' : 'I nemici che sbarrano la strada';
-    return `${head}${speechBox(chi(gs, nodo.chi), `${nodo.testo}${con}`)}
-      <p class="preview">${dove}: circa ${n(f?.campoNemici ?? 0)} uomini.${dado}</p>
-      <div class="btns"><button data-act="gestaAssalto" class="primary">${nodo.difesa ? 'Alle mura' : "All'assalto"}: ${esc(nodo.titolo)}</button></div>`;
+    const c = g.cacciaDellaGesta(), bc = g.bloccoCaccia(), bm = g.bloccoMercenariGesta();
+    // il fellone evaso (GESTA.caccia): due posti, uno è quello giusto; al posto della battaglia
+    const caccia = !c ? '' : c.esito === 'scappato'
+      ? `<p class="preview">${esc(c.nome)} è scappato, e i nemici sono avvertiti: vi aspettano più numerosi.</p>`
+      : `${speechBox(chi(gs, nodo.chi), `Signore, una notizia dalle prigioni del re: ${c.nome} è evaso, e ora guida i nostri nemici. Se lo prendiamo prima della battaglia, senza di lui ${nodo.difesa ? 'non oseranno assalirci' : 'non ci sbarreranno la strada'}. Il Bargello dice che si nasconde in uno di due posti: ${c.luoghi[0]} o ${c.luoghi[1]}.`)}
+        <div class="dialogo">${c.luoghi.map((l, k) => `<button class="battuta" data-act="gestaCaccia" data-k="${k}" ${bc ? 'disabled' : ''}>Mandate il Bargello ${esc(aLuogo(l))}<small>${bc ?? `una volta su due è quello giusto: preso lui, l'atto è compiuto; se no scappa e avverte i nemici (${n(c.costo)} scudi)`}</small></button>`).join('')}</div>`;
+    const mercenari = `<button data-act="gestaMercenari" ${bm ? `disabled title="${esc(bm)}"` : ''}>Assoldate mercenari (${n(costoMercenari(gs))} scudi)</button>`;
+    return `${head}${speechBox(chi(gs, nodo.chi), `${nodo.testo}${con}`)}${caccia}
+      <p class="preview">${dove}: circa ${n(f?.campoNemici ?? 0)} uomini.${dado} Nella borsa: ${n(gs.borsa)} scudi.</p>
+      <div class="btns">${mercenari}<button data-act="gestaAssalto" class="primary">${nodo.difesa ? 'Alle mura' : "All'assalto"}: ${esc(nodo.titolo)}</button></div>`;
   }
   return '';
 }
 
-/** La replica di una battuta, per la scena. */
-export function replicaBattuta(detto: string, nodoChi: string, r: { risposta?: string; riuscita?: boolean; fine?: FineAtto }, sorte: boolean, atto: { titolo: string; luogo: string; arte: string }): ReplicaGesta {
+const maiuscola = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** Com'è andata la caccia al fellone evaso, per la scena. */
+export function replicaCaccia(r: { preso?: boolean; luogo?: string; fine?: FineAtto }, nome: string, nodoChi: string, atto: { titolo: string; luogo: string; arte: string }): ReplicaGesta {
   return {
-    chi: nodoChi, detto, risposta: r.risposta ?? '', nota: sorte ? (r.riuscita ? 'È andata bene.' : 'È andata male.') : '',
+    chi: nodoChi, detto: `Andate ${aLuogo(r.luogo ?? '')}, e portatemi ${nome} in catene.`,
+    risposta: r.preso ? '' : `${maiuscola(aLuogo(r.luogo ?? ''))} non c'era. Qualcuno lo ha avvertito: ${nome} è scappato, ed è corso dai nemici a dire che arriviamo.`,
+    nota: r.preso ? `${nome} è preso!` : 'Il Bargello lo ha mancato: la battaglia sarà più dura.',
+    atto: atto.titolo, luogo: atto.luogo, arte: atto.arte, ...(r.fine ? { fine: r.fine } : {}),
+  };
+}
+
+/** La replica di una battuta, per la scena. */
+export function replicaBattuta(detto: string, nodoChi: string, r: { risposta?: string; riuscita?: boolean; tranello?: boolean; fine?: FineAtto }, sorte: boolean, atto: { titolo: string; luogo: string; arte: string }): ReplicaGesta {
+  // la mina scoppiata (GESTA.mina): la risposta è quella di sempre, poi il tranello
+  const nota = r.tranello ? 'Era la risposta col tranello.' : sorte ? (r.riuscita ? 'È andata bene.' : 'È andata male.') : '';
+  return {
+    chi: nodoChi, detto, risposta: r.risposta ?? '', nota,
     atto: atto.titolo, luogo: atto.luogo, arte: atto.arte, ...(r.fine ? { fine: r.fine } : {}),
   };
 }

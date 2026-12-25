@@ -33,6 +33,7 @@ export const MILANO: Copione = {
       luogo: 'Milano',
       arte: 'console',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, a Milano le promesse si fanno in Sant'Ambrogio, e in Sant'Ambrogio c'è l'eco. Quel che avete detto l'hanno sentito tutti i grandi, e ognuno ha capito che agli altri davate di più. I voti si sono sciolti come neve a marzo." },
       alleati: [2, "All'assemblea, signore, voterebbe per noi soltanto la nostra ombra. I grandi si cercano di nuovo l'anno prossimo, con argomenti migliori."],
       nodi: [
         {
@@ -78,6 +79,7 @@ export const MILANO: Copione = {
       luogo: 'Milano',
       arte: 'rivolta',
       inizio: 'consiglio',
+      tranello: { chi: 'ardengo', testo: "Signore, il vostro ordine è arrivato ai Borgognoni prima che ai nostri: un sagrestano l'ha venduto per un fiasco. Ci hanno presi alle spalle sul sagrato, e nella rissa i grandi del regno sono scappati, l'arcivescovo per primo." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'arderico',
@@ -99,6 +101,7 @@ export const MILANO: Copione = {
       luogo: "Sant'Ambrogio",
       arte: 'incoronazione',
       inizio: 'ugo',
+      tranello: { chi: 'anselmo', testo: "Signore, davanti all'altare quella frase è suonata come un'offesa al santo e ai grandi insieme. Un mormorio, poi un altro, poi Berengario che ride. L'arcivescovo ha sciolto l'assemblea prima del voto." },
       nodi: [
         {
           id: 'ugo', tipo: 'dialogo', chi: 'ugo',

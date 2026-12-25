@@ -3239,6 +3239,12 @@ export const rules: ExpansionRules = {
   cerchieOpera: (g, i) => muraTotaliOf(ss(g), i),
   guarnigione: (g, i) => ({ soldati: ss(g).soldati[i], mura: ss(g).mura[i] }),
 
+  restaMilitare(g, i) {
+    const st = ss(g), p = g.state.players[i];
+    let s = Math.max(0, MURA_MAX - muraTotaliOf(st, i)) * costoMura(p);
+    for (let l = torriOf(st, i); l < TORRE_COST.length; l++) s += TORRE_COST[l];
+    return s + Math.max(0, CATAPULT_MAX - catapultsOf(st, i)) * CATAPULT_COST;
+  },
   factionDefense(g) {
     const st = ss(g), me = g.state.current;
     return { soldati: (st.soldati[me] * forzaInBattaglia(rangoOf(st, me)) + mercsOf(g, st, me)) * SOLDIER_VS_HORDE, mura: 1 + WALL_VS_HORDE * st.mura[me] };

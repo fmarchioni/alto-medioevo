@@ -80,6 +80,8 @@
 .campo-battaglia .b-vignetta figure { position: relative; margin: 10px 0; }
 .campo-battaglia .b-vignetta figure img { display: block; width: 100%; max-height: 240px; object-fit: cover; border: 2px solid #a8801f; }
 .campo-battaglia .b-vignetta figcaption { position: absolute; left: 8px; top: 8px; max-width: 70%; padding: 6px 10px; background: #f3ead6; color: #2b2118; border: 2px solid #2b2118; font-size: 13px; }
+/* lo stemma del borgo nella didascalia (briganti di un covo, volontari amici): piccolo, a sinistra del testo */
+.campo-battaglia .b-vignetta .stemma { width: 30px; height: 36px; float: left; margin: 0 8px 2px 0; }
 .campo-battaglia .b-vignetta .battuta { position: absolute; right: 12px; bottom: 12px; padding: 6px 12px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 14px; }
 .campo-battaglia .b-vignetta .forze { margin: 0 0 10px; }
 .campo-battaglia .b-vignetta .forze b { color: #f5d04e; font-weight: normal; }

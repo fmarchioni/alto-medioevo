@@ -1498,6 +1498,8 @@ img.deed-seal { width: 54px; height: 54px; transform: rotate(-8deg); filter: dro
 /* il fellone in tana senza ordini, alla chiusura dell'anno */
 .fellone-ozioso { display: flex; flex-direction: column; align-items: center; gap: .4rem; text-align: center; }
 .fellone-ozioso .personaggio-battuta { font-size: 1.05rem; }
+/* il busto del fellone che bussa: alto come nella pagina dei felloni, non largo quanto il riquadro */
+.fellone-ozioso .busto { width: auto; height: 132px; flex: none; }
 
 /* la carta del menu Guerra e dei trattati: quella del regno, coi volti e gli anelli */
 .carta-guerra .realm-map { width: 100%; max-width: 680px; height: auto; display: block; margin: 0 auto; border: 2px solid #8a6b3e; border-radius: 4px; }

@@ -32,6 +32,7 @@ import { REGISTA } from '../battaglia/regista';
 import { TABELLA } from '../battaglia/tabella';
 import { RESA_GUERRA } from '../domain/resa';
 import { REGOLABILI as SPADE } from '../expansions/spade-castelli/rules';
+import { GESTA } from '../domain/gesta/gesta';
 
 export type Valore = number | boolean;
 /** chiave del parametro → valore */
@@ -304,6 +305,21 @@ scalari(gruppo('fatti', 'I fatti del reame', 'Effetti e durate (in anni) dei fat
   tabella(g, 'PACT_YEARS', PACT_YEARS, {}, ['parentela']);
 }
 
+// ================================================================ LA CARTA DEL REGNO
+
+apriSezione('regno', 'La carta del regno');
+tabella(gruppo('impresa', 'La grande impresa', 'La borsa, le battaglie degli atti, il computer che la gioca, il tranello fra le risposte, il fellone evaso e i mercenari. 0.1 = 10%.'), 'GESTA', GESTA, {
+  borsa: 'la borsa: parte del tesoro alla scelta della carta (a ogni atto chiuso torna piena, e cresce col tesoro)', borsaMin: 'la borsa: almeno tanti scudi (se ci sono)',
+  guarnigione: "il nemico della battaglia: parte di un'orda dell'anno", mura: 'quanto valgono le mura del nemico',
+  'perdite.vinta': 'dadi: caduti di chi assale vincendo, parte del suo esercito', 'perdite.persa': 'dadi: caduti di chi assale perdendo',
+  'bot.forza': 'il computer: parte della sua forza che conta in battaglia', 'bot.errore': 'il computer: quante volte sbaglia battuta', 'bot.sicura': 'il computer: assolda mercenari finché la sua probabilità di vincere è sotto questa',
+  'scala.forzaRif': 'nemici tarati su un signore di questa forza…', 'scala.annoRif': '…a questo anno', 'scala.esponente': 'quanto crescono i nemici con la forza del signore (1 = in proporzione)',
+  'mina.presente': 'il tranello: quante volte un atto nasconde una mina fra le risposte (0 = mai)', 'mina.scoppio': 'il tranello: quante volte la mina, calpestata, fa fallire l\'atto',
+  'caccia.presente': 'il fellone evaso: quante volte, prima di una battaglia, c\'è da prenderlo', 'caccia.costo': 'il fellone evaso: il Bargello costa questa parte della borsa iniziale',
+  'caccia.nemici': 'il fellone evaso e mancato: i nemici avvertiti crescono di tanto',
+  'mercenari.costo': 'i mercenari: ogni leva costa questa parte della borsa iniziale', 'mercenari.uomini': "i mercenari: ogni leva porta questa parte dell'esercito nemico", 'mercenari.volte': 'i mercenari: quante leve per battaglia',
+});
+
 // ================================================================ i valori
 
 /** Il valore valido per il parametro (stesso tipo del codice), o undefined. */
@@ -351,7 +367,7 @@ export function applica(cambi: Valori = {}): void {
 }
 
 /**
- * I PIÙ IMPORTANTI: i cinque numeri che cambiano di più la partita, mostrati in cima alla finestra per provarli in fretta.
+ * I PIÙ IMPORTANTI: i numeri che cambiano di più la partita, mostrati in cima alla finestra per provarli in fretta.
  * Sono gli stessi parametri delle loro sezioni (stessa chiave): cambiarli qui o là è la stessa cosa.
  */
 export const IN_EVIDENZA: { parametro: Parametro; perche: string }[] = ([
@@ -359,6 +375,7 @@ export const IN_EVIDENZA: { parametro: Parametro; perche: string }[] = ([
   ['grano/GRANO.perAcro', 'i granai: quanto grano si conserva per acro, e quindi quanti anni di magra capitano'],
   ['attacchi/BASE_ATTACK_SLOTS', 'quanto spesso le fazioni vengono ad assalire, fin dai primi anni'],
   ['mazzo/PESO_CHANCE', 'quanto spesso arrivano gli imprevisti del mazzo'],
+  ['impresa/GESTA.mina.presente', "la grande impresa: quante volte un atto nasconde il tranello fra le risposte (0.6: col fellone evaso e i mercenari l'impresa riesce al primo colpo circa una volta su due)"],
   ['motore-vantaggioDifesa/COMBAT.vantaggioDifesa', 'Spade e Castelli: quante volte i soldati di chi difende servono a chi assale per vincere una volta su due (1.25 = il 25% in più), nelle battaglie animate e nei dadi'],
 ] as const).map(([k, perche]) => {
   const parametro = PER_CHIAVE.get(k);

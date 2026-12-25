@@ -33,6 +33,7 @@ export const PALERMO: Copione = {
       luogo: 'Palermo',
       arte: 'rivolta',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, nei mercati di Palermo una parola costa meno di un'arancia. La vostra è arrivata a Mazara in due giorni, e il governatore del Mahdi ha comprato chi doveva stare con voi. La piazza si è svuotata, e la rivolta aspetta un altro anno." },
       alleati: [2, "Signore, una rivolta con un solo amico si chiama congiura, e le congiure il Mahdi le impicca. Si riprova l'anno prossimo, con più spade."],
       nodi: [
         {
@@ -85,6 +86,7 @@ export const PALERMO: Copione = {
       luogo: "Lamta, costa d'Africa",
       arte: 'saraceni',
       inizio: 'consiglio',
+      tranello: { chi: 'ardengo', testo: "Signore, il nostro piano l'ha portato a Lamta una barca di tonnaroti, che pescano dove pagano meglio. La flotta del Mahdi ha levato l'ancora e ci aspettava dietro il capo. Siamo tornati con meno navi di quante ne avevamo." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'rais',
@@ -105,6 +107,7 @@ export const PALERMO: Copione = {
       luogo: 'Palermo',
       arte: 'traditore',
       inizio: 'inviato',
+      tranello: { chi: 'anselmo', testo: "Signore, quella parola è arrivata al generale del Mahdi prima del tramonto: a Palermo anche i muri hanno orecchie. Il jund ha creduto che lo voleste consegnare, e la notte stessa qualcuno ha aperto la Cala." },
       nodi: [
         {
           id: 'inviato', tipo: 'dialogo', chi: 'inviato',

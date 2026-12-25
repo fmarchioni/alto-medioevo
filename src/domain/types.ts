@@ -355,7 +355,8 @@ export interface Options {
   rendita?: boolean;
   /**
    * la carta del regno (src/domain/regno.ts): alla soglia del trono si sceglie una di due carte, e sale al trono chi la compie
-   * per primo; ogni fallimento costa una penale. Solo nella vista moderna, non nella Dinastia
+   * per primo; ogni fallimento costa una penale. Solo nella vista moderna, non nella Dinastia (lì la grande impresa della città arriva
+   * da sola alla soglia del surplus, e compiuta porta prestigio: Game.impresaDinastia)
    */
   regno?: boolean;
   /** i trucchi, per provare in fretta: in basso a destra +10.000 scudi e +500 abitanti. Solo in locale, scelti all'avvio (provvisori) */
@@ -608,7 +609,7 @@ export type ChronicleFact =
    * la carta del regno: `offerte` (alla soglia del trono, le due carte da scegliere), `scelta`, `fallimento` (con la penale:
    * gli scudi persi, e chi li ha presi), `nuova` (la carta non si può più compiere: se ne pesca un'altra), `compiuta`
    */
-  | { t: 'regno'; k: 'offerte' | 'scelta' | 'fallimento' | 'nuova' | 'compiuta' | 'atto'; id?: import('./regno').CartaRegnoId; scudi?: number; a?: number; /** atto: riuscito */ ok?: boolean }
+  | { t: 'regno'; k: 'offerte' | 'scelta' | 'fallimento' | 'nuova' | 'compiuta' | 'atto'; id?: import('./regno').CartaRegnoId; scudi?: number; a?: number; /** atto: riuscito */ ok?: boolean; /** Dinastia: la grande impresa alla soglia del surplus, senza trono */ din?: true }
   | { t: 'sell'; qty: number; price: number; coloni?: number }
   | { t: 'feed'; qty: number; demand: number; delta: number }
   /** grano dato a un borgo vicino, o comprato dalla sua eccedenza */

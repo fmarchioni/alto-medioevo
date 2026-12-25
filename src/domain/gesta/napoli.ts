@@ -27,6 +27,7 @@ export const NAPOLI: Copione = {
       luogo: 'Roma',
       arte: 'legato',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, c'è un guaio. Quel che avete detto è arrivato, parola per parola, alle orecchie degli altri alleati, e ognuno ha capito che agli altri promettevate di più. Il legato, lo stratego e Landolfo hanno fatto i bagagli lo stesso giorno. La lega è sciolta prima di nascere." },
       alleati: [2, "Un alleato solo non basta contro il Garigliano, signore: la lega non si fa. Si riprova fra un anno, con argomenti migliori."],
       nodi: [
         {
@@ -71,6 +72,7 @@ export const NAPOLI: Copione = {
       luogo: 'Garigliano',
       arte: 'saraceni',
       inizio: 'consiglio',
+      tranello: { chi: 'ardengo', testo: "Signore, quel piano l'abbiamo deciso in tenda, ma le tende hanno le orecchie. Un mercante di Gaeta l'ha venduto ai Saraceni per un sacco di sale, e alla torre ci aspettavano già. Gli alleati sono tornati sulle loro rive senza combattere." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'ardengo',
@@ -93,6 +95,7 @@ export const NAPOLI: Copione = {
       luogo: 'Garigliano',
       arte: 'esito-vittoria',
       inizio: 'bottino',
+      tranello: { chi: 'anselmo', testo: "Signore, quella parola è stata un sasso nello stagno. Ognuno degli alleati l'ha presa come un torto fatto a lui: Capua ha ritirato i suoi, Gaeta ha richiamato le navi, il legato è partito per Roma senza salutare. Il bottino è rimasto nel cortile, e la lega con lui." },
       nodi: [
         {
           id: 'bottino', tipo: 'dialogo', chi: 'anselmo',

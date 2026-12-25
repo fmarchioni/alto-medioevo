@@ -77,6 +77,11 @@ export interface Atto {
   /** il dipinto dell'atto (public/sprites/fatti) */
   arte: string;
   inizio: string;
+  /**
+   * Il tranello dell'atto: una delle battute, scelta a caso a ogni tentativo (gesta.ts piazzaMina), nasconde una mina; chi la
+   * dice sente la risposta di sempre, poi `chi` racconta questo, e l'atto fallisce. Il testo sta bene dopo qualunque battuta.
+   */
+  tranello: { chi: string; testo: string };
   nodi: Nodo[];
   /** l'atto riesce solo con almeno tanti alleati alla fine, e altrimenti si chiude con questo testo */
   alleati?: [number, string];
@@ -105,6 +110,30 @@ export function nodo(a: Atto, id: string): Nodo {
   const n = a.nodi.find(x => x.id === id);
   if (!n) throw new Error(`nodo ${id} mancante`);
   return n;
+}
+
+/**
+ * Dove si può nascondere la mina dell'atto (`nodo/battuta`): le battute senza condizioni dei dialoghi con almeno due battute
+ * che si incontrano andando avanti (dall'inizio, per le risposte riuscite e le battaglie vinte: non i rami di ripiego), e che
+ * non chiudono già l'atto male. Le battute con un segno o col favore sono il premio di chi ha giocato bene: non scoppiano.
+ */
+export function campoMinato(a: Atto): string[] {
+  const visti = new Set<string>(), coda = [a.inizio], out: string[] = [];
+  while (coda.length) {
+    const id = coda.shift()!;
+    if (visti.has(id)) continue;
+    visti.add(id);
+    const n = a.nodi.find(x => x.id === id);
+    if (n?.tipo === 'battaglia') coda.push(n.vinta);
+    if (n?.tipo !== 'dialogo') continue;
+    for (const b of n.battute) coda.push(b.si.va);
+    if (n.battute.length < 2) continue;
+    for (const b of n.battute) {
+      const dopo = a.nodi.find(x => x.id === b.si.va);
+      if (!b.se && !(dopo?.tipo === 'fine' && !dopo.riuscito)) out.push(`${n.id}/${b.id}`);
+    }
+  }
+  return out;
 }
 
 /** Gli scudi di una parte della borsa iniziale. */

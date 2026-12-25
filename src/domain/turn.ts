@@ -22,7 +22,7 @@ import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
 import { presagioDi, resaSemina, SEMINA, semeNecessario, semePresagio, terraDi, TIPI_SEMINA, type TipoSemina } from './semina';
 import { bottinoLadri, favore, ha, misureDiFavore, prigioniero, NOME_PERSONAGGIO, offertaDi, PERSONAGGI, PERSONAGGIO_DEL_FEUDO, serve, SORTEGGIATI, type PersonaggioId } from './personaggi';
-import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, spiaFiera, traslocato, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
+import { accusa, annoFelloni, colpisci, colpoAtteso, DISGRAZIA, felloneDi, FELLONI, FELLONI_ID, indaga, disgraziaSua, NOME_FELLONE, nuovoSignore, ordina, siScopre, spiaFiera, traslocato, ultimaVittima, vendi, type EsitoAccusa, type FelloneId, type Luogo, type Risposta } from './felloni';
 import type { ExpansionRules, MacinaRule } from './expansion';
 import { ABILITA, ABILITA_BOT, abilitaDi, ALLUVIONE, dannoAbilita, type Abilita, applyFixedEvent, ATTACK, BRIGANTI, CIAMBELLANO, CIAMBELLANO_BOT, CLOACA, CLOACA_LISTATO, PESTE, capLuck, EVENTS, drawEvent, eventKey, fattoKey, haRicorrenza, inPausa, luckCap, type PugnaCombattuta, resolveChoice, rollEvent, segnaRicorrenza, sorteMite, imprevistoAvverso, type RandomEvent } from './events';
 import {
@@ -42,7 +42,7 @@ import { cittaLibere, cittaRamo, fondaRamo, fondatoreRamo, rischioCongiura, tras
 import { nozzeFerme, sposabili } from './famiglia';
 import { chiediPrestito, quantoBene, rispondiPrestito, scadenzePrestiti, type BeneCasata, type EsitoRichiesta } from './prestiti';
 import { APPANNAGGIO, congiuraSuccessione, congiurati, fratelliErede, eleggibili, eleggiSuccessore, ETA_MALUMORI, etaOf, nasceRamo, primoRe, type AnnuncioCorona } from './dinastia';
-import { addPericolo, annotaRango, candidaAlTrono, casataVincitrice, initDinastia, inReggenza, prestigioOf, rinominaErede, RISCHIO_BATTAGLIA, RISCHIO_RIVOLTA, rollMorte, signoreOf, succedi, type Pericolo, type Successione } from './dinastia';
+import { addPericolo, annotaRango, candidaAlTrono, casataVincitrice, initDinastia, inReggenza, PRESTIGIO_IMPRESA, prestigioOf, rinominaErede, RISCHIO_BATTAGLIA, RISCHIO_RIVOLTA, rollMorte, signoreOf, succedi, type Pericolo, type Successione } from './dinastia';
 import { RIOT_EVENT } from './gabelle';
 import { annoDelRe, convocaDieta, LEGIT_VOCI, muoviLegit } from './legittimita';
 import { consigliereDi, pagaConsigliere } from './consigliere';
@@ -51,7 +51,8 @@ import type { ActionResult, AnnataKind, CadutiSoccorso, BotLevel, ChronicleFact,
 import { GAME_OPTIONS } from './types';
 import { cambiaFama, fineAnnoFama, pagaFazione, SCELTE_PAGATE } from './fama';
 import { annoDelPopolo, avanzamento, compiuta, contaOra, NOME_CARTA, offerteRegno, penale, possibile, REGNO, type CartaRegno, type ContestoRegno } from './regno';
-import { attoDaGiocare, attoDi, chanceGesta, chiudiAtto, copioneDi, forzeGesta, GESTA, nodoDi, nuovaGesta, ricostituisci, sorteGesta, type FineAtto, type ForzeGesta, type StatoGesta } from './gesta/gesta';
+import { restaDaCostruire } from './surplus';
+import { aLuogo, attoDaGiocare, attoDi, bloccoMercenari, chanceGesta, chiudiAtto, congedaMercenari, copioneDi, costoCaccia, costoMercenari, forzeGesta, GESTA, nodoDi, nuovaGesta, piazzaCaccia, piazzaMina, ricostituisci, sorteGesta, type Caccia, type FineAtto, type ForzeGesta, type StatoGesta } from './gesta/gesta';
 import { battutaDelComputer, battute, dici, type Atto, type Nodo } from './gesta/copione';
 
 export interface NewPlayer {
@@ -1182,6 +1183,43 @@ export class Game {
     this.offriRegno(offerte);
   }
 
+  /** La Dinastia gioca la grande impresa della città (Game.impresaDinastia): senza la carta del regno, senza trono. */
+  private get conImpresa(): boolean {
+    return !!this.state.options.regno || !!this.state.dinastia;
+  }
+
+  /** Gli scudi che servono al signore `i` per costruire tutto quello che gli resta (src/domain/surplus.ts). */
+  restaDaCostruire(i = this.state.current): number {
+    return restaDaCostruire(this.state, i, this.rules?.restaMilitare?.(this, i) ?? 0);
+  }
+
+  /**
+   * Dinastia, a fine anno: chi arriva alla soglia del surplus (il tesoro basta a costruire tutto quello che resta, e da lì gli scudi
+   * si accumulano senza scopo) riceve la grande impresa della sua città, se è scritta: una carta sola, che chi gioca accetta
+   * all'inizio del turno seguente. Compiuta, la casata ne ha PRESTIGIO_IMPRESA. Una sola impresa per signore.
+   */
+  private impresaDinastia(): void {
+    const st = this.state, i = st.current, p = this.player, d = st.dinastia!;
+    if (p.regno?.offerte?.length) this.scegliRegno(0);
+    const c = p.regno?.carta;
+    if (c?.id === 'impresa' && c.gesta) {
+      if (p.regno!.compiuta !== undefined) return;
+      if (this.gestaAperta()) this.giocaGestaComputer();
+      if (!compiuta(st, i, c)) return;
+      p.regno!.compiuta = st.q;
+      d.casate[i].imprese = (d.casate[i].imprese ?? 0) + PRESTIGIO_IMPRESA;
+      this.log(`compie la grande impresa: ${PRESTIGIO_IMPRESA} di prestigio alla casata`);
+      this.record({ t: 'regno', k: 'compiuta', id: 'impresa', din: true });
+      return;
+    }
+    if (c || p.caduto !== undefined || p.regno?.avute?.includes('impresa') || !copioneDi(p.feudo)) return;
+    if (p.scudi < this.restaDaCostruire(i)) return;
+    (p.regno ??= {}).offerte = [{ id: 'impresa', q: st.q }];
+    this.log('alla soglia del surplus: la grande impresa della città');
+    this.record({ t: 'regno', k: 'offerte', id: 'impresa', din: true });
+    if (p.bot) this.scegliRegno(0);
+  }
+
   /** Le due carte offerte: chi gioca sceglie all'inizio del turno seguente; il computer subito. */
   private offriRegno(offerte: CartaRegno[]): void {
     const p = this.player;
@@ -1231,10 +1269,10 @@ export class Game {
   /** Un tentativo fallito della carta del regno del signore `i`: la penale, e la notizia. `vincitore`: chi prende gli scudi. */
   fallisceRegno(vincitore?: number, i = this.state.current): void {
     const st = this.state, c = st.players[i].regno?.carta;
-    if (!st.options.regno || !c || !contaOra(c, st.q)) return;
+    if (!this.conImpresa || !c || !contaOra(c, st.q)) return;
     const scudi = penale(st, i, vincitore);
     st.log.push(`${this.year} · ${st.players[i].name}: fallisce un tentativo della carta del regno (${NOME_CARTA[c.id]}): ${scudi} scudi di penale`);
-    this.note(i, { t: 'regno', k: 'fallimento', id: c.id, scudi, ...(vincitore !== undefined ? { a: vincitore } : {}) });
+    this.note(i, { t: 'regno', k: 'fallimento', id: c.id, scudi, ...(vincitore !== undefined ? { a: vincitore } : {}), ...(st.dinastia ? { din: true as const } : {}) });
   }
 
   /** Una guerra fra signori (Spade e Castelli): chi ha la carta "abbatti il rivale" e perde contro il suo bersaglio paga la penale, al bersaglio. */
@@ -1256,7 +1294,7 @@ export class Game {
   /** L'atto dell'impresa del signore di turno da giocare quest'anno: lo stato, l'atto e il nodo a cui si è. */
   private gestaAperta(): { gesta: StatoGesta; atto: Atto; nodo: Nodo } | null {
     const st = this.state, c = this.player.regno?.carta;
-    if (!st.options.regno || c?.id !== 'impresa' || !c.gesta || !contaOra(c, st.q) || !attoDaGiocare(c.gesta, st.q)) return null;
+    if (!this.conImpresa || c?.id !== 'impresa' || !c.gesta || !contaOra(c, st.q) || !attoDaGiocare(c.gesta, st.q) || this.player.regno?.compiuta !== undefined) return null;
     const atto = attoDi(c.gesta), nodo = nodoDi(c.gesta);
     return atto && nodo ? { gesta: c.gesta, atto, nodo } : null;
   }
@@ -1292,20 +1330,25 @@ export class Game {
   }
 
   /** Il signore dice la sua battuta nella scena dell'impresa. Se la scena arriva alla fine, l'atto si chiude. */
-  rispondiGesta(id: string): ActionResult & { risposta?: string; riuscita?: boolean; fine?: FineAtto } {
+  rispondiGesta(id: string): ActionResult & { risposta?: string; riuscita?: boolean; tranello?: boolean; fine?: FineAtto } {
     const s = this.gestaAperta();
     if (!s || s.nodo.tipo !== 'dialogo') return { ok: false, reason: 'non è il momento' };
-    const b = battute(s.gesta, s.nodo, this.player.grano).find(x => x.id === id);
+    const tutte = battute(s.gesta, s.nodo, this.player.grano), b = tutte.find(x => x.id === id);
     if (!b) return { ok: false, reason: 'battuta non prevista' };
     if (!b.ok) return { ok: false, reason: 'la borsa dell\'impresa non basta' };
-    const e = dici(s.gesta, b, sorteGesta(this.state.q, this.state.current, this.state.rngState, s.gesta, s.nodo.id).next());
+    const { q, current, rngState } = this.state, nodo = s.nodo.id;
+    // il tranello (GESTA.mina): la mina si piazza alla prima battuta dell'atto; scoppia solo se c'era un'altra battuta da dire
+    const mina = piazzaMina(s.gesta, sorteGesta(q, current, rngState, s.gesta, 'mina').next());
+    const scoppia = mina === `${nodo}/${id}` && tutte.some(x => x.ok && x.id !== id) && sorteGesta(q, current, rngState, s.gesta, `mina/${nodo}`).next() < GESTA.mina.scoppio;
+    const e = dici(s.gesta, b, sorteGesta(q, current, rngState, s.gesta, nodo).next());
     this.player.grano -= e.grano;
     if (e.esito.nemici) s.gesta.nemici *= e.esito.nemici;
     s.gesta.nodo = e.esito.va;
-    this.log(`grande impresa, ${s.atto.titolo}: ${id}${b.sorte !== undefined ? (e.riuscita ? ' (riuscita)' : ' (andata male)') : ''}`);
-    const fine = this.fineAtto(s.gesta, s.atto);
+    this.decidiCaccia(s.gesta);
+    this.log(`grande impresa, ${s.atto.titolo}: ${id}${b.sorte !== undefined ? (e.riuscita ? ' (riuscita)' : ' (andata male)') : ''}${scoppia ? ': era il tranello, l\'atto fallisce' : ''}`);
+    const fine = this.fineAtto(s.gesta, s.atto, scoppia ? s.atto.tranello : undefined);
     this.sync();
-    return { ok: true, risposta: e.esito.risposta, riuscita: e.riuscita, ...(fine ? { fine } : {}) };
+    return { ok: true, risposta: e.esito.risposta, riuscita: e.riuscita, ...(scoppia ? { tranello: true } : {}), ...(fine ? { fine } : {}) };
   }
 
   /**
@@ -1331,20 +1374,97 @@ export class Game {
     p.servi -= servi;
     if (this.state.options.contado) cambiaFama(p, win ? 'vinta' : 'persa', q, n.titolo);
     s.gesta.nodo = win ? n.vinta : n.persa;
+    congedaMercenari(s.gesta);
     this.log(`grande impresa, ${n.titolo}: ${win ? 'vittoria' : 'sconfitta'} (caduti ${soldati} soldati, ${servi} servi)`);
     const fine = this.fineAtto(s.gesta, s.atto);
     this.sync();
     return { ok: true, win, soldati, servi, ...(fine ? { fine } : {}) };
   }
 
-  /** Se la scena è arrivata a un nodo di fine, l'atto si chiude: avanti, compiuta, o fallito con la penale e la borsa ricostituita. */
-  private fineAtto(g: StatoGesta, atto: Atto): FineAtto | undefined {
+  /** Arrivata la scena a una battaglia, si decide se c'è un fellone evaso da prendere (GESTA.caccia). */
+  private decidiCaccia(g: StatoGesta): void {
     const n = nodoDi(g);
-    if (n?.tipo !== 'fine') return undefined;
+    if (n?.tipo !== 'battaglia' || g.caccia !== undefined) return;
+    const r = sorteGesta(this.state.q, this.state.current, this.state.rngState, g, `caccia/${n.id}`), sorte = () => r.next();
+    piazzaCaccia(g, n, sorte, this.felloneEvaso(sorte));
+  }
+
+  /** Il fellone che evade per l'impresa: uno condannato a vita, se c'è; se no uno in prigione, uno senza padrone, uno qualunque. */
+  private felloneEvaso(r: () => number): FelloneId {
+    const f = this.state.felloni?.felloni;
+    const gruppi = f ? [FELLONI_ID.filter(id => f[id].vita), FELLONI_ID.filter(id => f[id].evade !== undefined), FELLONI_ID.filter(id => f[id].padrone === undefined)] : [];
+    const tra = gruppi.find(x => x.length) ?? FELLONI_ID;
+    return tra[Math.min(tra.length - 1, Math.floor(r() * tra.length))];
+  }
+
+  /** La caccia al fellone della battaglia a cui si è (undefined: niente caccia). */
+  cacciaDellaGesta(): (Caccia & { nome: string; costo: number }) | undefined {
+    const s = this.gestaAperta(), c = s?.nodo.tipo === 'battaglia' ? s.gesta.caccia : undefined;
+    return c ? { ...c, nome: NOME_FELLONE[c.fellone as FelloneId] ?? c.fellone, costo: costoCaccia(s!.gesta) } : undefined;
+  }
+
+  /** Perché non si può mandare il Bargello a prendere il fellone (null: si può). */
+  bloccoCaccia(): string | null {
+    const s = this.gestaAperta(), c = this.cacciaDellaGesta();
+    if (!s || !c) return 'non è il momento';
+    if (c.esito) return 'è già scappato';
+    return s.gesta.borsa < c.costo ? "la borsa dell'impresa non basta" : null;
+  }
+
+  /** Il Bargello va a prendere il fellone in uno dei due posti (`k`): preso, l'atto è compiuto; mancato, i nemici sono avvertiti. */
+  cacciaGesta(k: 0 | 1): ActionResult & { preso?: boolean; luogo?: string; fine?: FineAtto } {
+    const b = this.bloccoCaccia();
+    if (b) return { ok: false, reason: b };
+    const s = this.gestaAperta()!, g = s.gesta, c = g.caccia!, n = s.nodo as Extract<Nodo, { tipo: 'battaglia' }>, nome = NOME_FELLONE[c.fellone as FelloneId] ?? c.fellone;
+    g.borsa -= costoCaccia(g);
+    const preso = k === c.tana, luogo = c.luoghi[k];
+    c.esito = preso ? 'preso' : 'scappato';
+    this.log(`grande impresa, ${n.titolo}: il Bargello ${aLuogo(luogo)}, ${nome} ${preso ? 'preso' : 'scappato'}`);
+    if (!preso) {
+      g.nemici *= GESTA.caccia.nemici;
+      this.sync();
+      return { ok: true, preso, luogo };
+    }
+    g.nodo = n.vinta;
+    const testo = `Era proprio ${aLuogo(luogo)}: ${nome} è in catene, e torna nelle prigioni del re. Senza di lui ${n.difesa ? 'i nemici hanno levato il campo prima ancora di assalirci' : 'i nemici si sono sbandati, e la strada è libera'}. L'atto è compiuto senza versare una goccia di sangue.`;
+    const fine = this.fineAtto(g, s.atto, undefined, testo);
+    this.sync();
+    return { ok: true, preso, luogo, ...(fine ? { fine } : {}) };
+  }
+
+  /** Perché non si possono assoldare mercenari (null: si può). */
+  bloccoMercenariGesta(): string | null {
+    const s = this.gestaAperta();
+    return s?.nodo.tipo === 'battaglia' ? bloccoMercenari(s.gesta) : 'non è il momento';
+  }
+
+  /** Assolda mercenari per la battaglia che viene, con la borsa (GESTA.mercenari): combattono con gli alleati, e poi se ne vanno. */
+  mercenariGesta(): ActionResult {
+    const b = this.bloccoMercenariGesta();
+    if (b) return { ok: false, reason: b };
+    const g = this.gestaAperta()!.gesta;
+    g.borsa -= costoMercenari(g);
+    g.mercenari = (g.mercenari ?? 0) + 1;
+    g.alleati.mercenari = (g.alleati.mercenari ?? 0) + GESTA.mercenari.uomini;
+    this.log(`grande impresa: mercenari assoldati (${g.mercenari})`);
+    this.sync();
+    return { ok: true };
+  }
+
+  /**
+   * Se la scena è arrivata a un nodo di fine, l'atto si chiude: avanti, compiuta, o fallito con la penale e la borsa ricostituita.
+   * Col `tranello` (la mina scoppiata) l'atto fallisce dovunque sia arrivata la scena, e lo racconta il tranello.
+   */
+  private fineAtto(g: StatoGesta, atto: Atto, tranello?: { chi: string; testo: string }, testo?: string): FineAtto | undefined {
+    const n0 = tranello ? { tipo: 'fine' as const, riuscito: false, ...tranello } : nodoDi(g);
+    if (n0?.tipo !== 'fine') return undefined;
+    // `testo`: la fine dell'atto raccontata in un altro modo (la caccia al fellone al posto della battaglia)
+    const n = testo ? { ...n0, testo } : n0;
     const numero = g.atto + 1, r = chiudiAtto(g, n.riuscito, this.state.q);
     let scudi = 0;
-    if (r.esito === 'fallito') {
-      this.fallisceRegno();
+    if (r.esito === 'fallito') this.fallisceRegno();
+    // a ogni atto chiuso il tesoro riempie la borsa, e la fa crescere se è cresciuto lui (GESTA.borsa)
+    if (r.esito !== 'compiuta') {
       scudi = ricostituisci(g, this.player.scudi);
       this.player.scudi -= scudi;
     }
@@ -1358,6 +1478,14 @@ export class Game {
       const s = this.gestaAperta();
       if (!s) return;
       if (s.nodo.tipo === 'battaglia') {
+        this.decidiCaccia(s.gesta);
+        // prima il Bargello (un posto a caso), poi i mercenari finché la battaglia è incerta
+        const r = sorteGesta(this.state.q, this.state.current, this.state.rngState, s.gesta, `bot/caccia/${passi}`);
+        if (!this.bloccoCaccia() && (!this.player.bot || r.next() < GESTA.bot.caccia)) {
+          if (this.cacciaGesta(r.next() < 0.5 ? 0 : 1).fine) continue;
+        }
+        const sicura = this.player.bot ? GESTA.bot.sicura : 0.8;
+        while (this.chanceDellaGesta() < sicura && !this.bloccoMercenariGesta()) this.mercenariGesta();
         this.assaltoGesta();
         continue;
       }
@@ -1699,7 +1827,7 @@ export class Game {
     const { taglia } = this.state.felloni!.felloni[id], r = accusa(this.state, this.state.current, id, l), e = r.esito;
     if (!r.ok || !e) return r;
     this.log(`i suoi gendarmi ${e.preso ? 'prendono' : 'mancano'} ${NOME_FELLONE[id]}`);
-    this.record({ t: 'fellone', id, k: e.preso ? 'preso' : 'mancato', scudi: e.scudi, taglia, ...(e.preso ? { padrone: e.padrone, tana: { ...l } } : {}) });
+    this.record({ t: 'fellone', id, k: e.preso ? 'preso' : 'mancato', scudi: e.scudi, taglia, ...(e.preso ? { padrone: e.padrone, tana: { ...l } } : {}), ...(e.vita ? { vita: e.vita } : {}) });
     return r;
   }
 
@@ -2844,6 +2972,7 @@ export class Game {
     }
     // la carta del regno: alla soglia del trono si pesca; si sale al trono solo compiendola
     if (st.options.regno && !din) this.regnoFineAnno(end, kin);
+    else if (din) this.impresaDinastia();
     // i borghi: il vassallaggio secondo il rango nuovo (si incassa con le rendite dell'anno prossimo, come quello dei signori), poi crescono o calano
     if (st.scalars.borghi) {
       const tributo = vassallaggioBorghi(p, st.q, rankOf(p), TRIBUTE_PER_RANK).reduce((a, x) => a + x.scudi, 0);

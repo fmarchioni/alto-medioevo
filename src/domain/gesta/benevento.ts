@@ -31,6 +31,7 @@ export const BENEVENTO: Copione = {
       luogo: 'Pavia',
       arte: 'visita-re',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, a Pavia le parole viaggiano più veloci dei cavalli. Quel che avete detto è arrivato all'imperatore storpiato da tre cortigiani, e l'ultimo l'ha raccontato come una burla sul suo naso. L'udienza è annullata: si torna a Benevento coi complimenti e senza cavalieri." },
       alleati: [1, "Senza i cavalieri dell'imperatore la Puglia non si prende, signore: i Greci sono troppi. Si torna a Pavia fra un anno, con argomenti migliori."],
       nodi: [
         {
@@ -76,6 +77,7 @@ export const BENEVENTO: Copione = {
       luogo: 'Puglia',
       arte: 'campagna',
       inizio: 'consiglio',
+      tranello: { chi: 'ardengo', testo: "Signore, lo stratego dei Greci aveva un uomo nel nostro campo: un mulattiere che parlava greco meglio di me. Sapeva già come avremmo attaccato, e ci ha aspettati con gli arcieri dove meno conveniva. I cavalieri dell'imperatore tornano a nord." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'ardengo',
@@ -97,6 +99,7 @@ export const BENEVENTO: Copione = {
       luogo: 'Bovino',
       arte: 'esito-mura',
       inizio: 'consiglio',
+      tranello: { chi: 'ardengo', testo: "Signore, la vostra decisione è salita a Bovino prima di noi, chiusa in una pagnotta portata da un fornaio. Lo stratego ha rinforzato le mura proprio dove contavamo di passare, e il campo si è sciolto sotto la pioggia." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'ardengo',

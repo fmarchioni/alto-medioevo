@@ -3,7 +3,7 @@
  * delle cronache. Solo presentazione. La pagina si apre solo a mano: fuori di lì non si vede niente di segreto.
  */
 import {
-  avvistato, bloccoBargello, bloccoGendarmi, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi, senzaFino,
+  ancoraFelloni, avvistato, bloccoBargello, bloccoGendarmi, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi, senzaFino,
   luoghiDi, NOME_FELLONE, nomeLuogo, posti, speseLegali, type Avviso, type EsitoAccusa, type EsitoColpo, type Esclusione, type FelloneId, type Luogo, type Nota, type NotiziaFellone, type Ostacolo, type Risposta, type Tipo, vociSu,
 } from '../domain/felloni';
 import { contractLine } from '../expansions/vie-mercanti/fiera-view';
@@ -75,6 +75,8 @@ export const VOCE_SABOTTO = { sound: 'CRAC!', text: 'La ruota del mulino si spez
 
 // ---------------------------------------------------------------- le cronache
 
+const VITA = 'Era la seconda volta che finiva in catene: il re lo ha condannato a vita.';
+
 /** `regno`: la notizia non è di nessun signore, e il giornale non ne deve nominare uno (sarebbe quello sbagliato). */
 export function felloneNotizia(f: NotiziaFellone, citta: string, padrone: string): { titolo: string; testo: string; tono: Tono; art?: string; regno?: true } {
   const chi = NOME_FELLONE[f.id];
@@ -84,10 +86,10 @@ export function felloneNotizia(f: NotiziaFellone, citta: string, padrone: string
       testo: `${{ tizzone: 'Un incendio divampò nella notte', baldaccio: 'Al mercato girarono monete false, e quelle buone presero il volo', chiusa: "Il fiume ruppe l'argine", sgraffigna: 'Il ciambellano tradì il suo signore', sabotto: 'La ruota del mulino si spezzò', arringo: 'Il popolo corse ai granai' }[f.id]}, con un danno di ${n(f.scudi)} scudi; e ci fu chi giurò di aver visto ${chi}. La taglia salì a ${n(f.taglia)} scudi.`,
       art: ARTE_COLPO[f.id],
     };
-    case 'preso': return { titolo: `${chi} in catene`, tono: 'cattura', art: ARTE_PRESO[f.id], testo: `I suoi gendarmi presero ${chi} ${f.tana ? `a ${nomeLuogo(f.tana)}` : 'nella tana'}, e la taglia di ${n(f.scudi)} scudi fu sua. Si seppe così chi lo mandava: ${padrone}.` };
+    case 'preso': return { titolo: f.vita ? `${chi} in prigione a vita` : `${chi} in catene`, tono: f.vita ? 'ergastolo' : 'cattura', art: ARTE_PRESO[f.id], testo: `I suoi gendarmi presero ${chi} ${f.tana ? `a ${nomeLuogo(f.tana)}` : 'nella tana'}, e la taglia di ${n(f.scudi)} scudi fu sua. Si seppe così chi lo mandava: ${padrone}.${f.vita ? ' Era la seconda volta che finiva in catene, e il re lo condannò a vita.' : ''}` };
     case 'mancato': return { titolo: `${chi} la fa franca`, tono: 'ricerca', testo: `I suoi gendarmi cercarono ${chi} nel posto sbagliato, e dovette pagare ${n(f.scudi)} scudi per il disturbo.` };
     case 'trattativa': return { titolo: 'Voci alla corte del re', tono: 'trattativa', regno: true, testo: `Si mormorò che qualcuno trattasse col re per la testa di ${chi}.` };
-    case 'venduto': return { titolo: `Il re ha ${chi}`, tono: 'cattura', regno: true, art: ARTE_PRESO[f.id], testo: `Gli uomini del re presero ${chi}, venduto dal suo stesso padrone per ${n(f.scudi)} scudi. Il nome del venditore non si seppe mai.` };
+    case 'venduto': return { titolo: f.vita ? `${chi} in prigione a vita` : `Il re ha ${chi}`, tono: f.vita ? 'ergastolo' : 'cattura', regno: true, art: ARTE_PRESO[f.id], testo: `Gli uomini del re presero ${chi}, venduto dal suo stesso padrone per ${n(f.scudi)} scudi. Il nome del venditore non si seppe mai.${f.vita ? ' Era la seconda volta che finiva in catene, e il re lo condannò a vita.' : ''}` };
     case 'evaso': return { titolo: `${chi} è evaso`, tono: 'evasione', regno: true, testo: `${chi} scappò dalle prigioni del re, e qualcuno gli diede di nuovo un tetto.` };
   }
 }
@@ -220,9 +222,9 @@ function voci(g: Game): string {
   const righe = (g.state.chronicle ?? []).filter(e => e.fact.t === 'fellone' && e.year >= g.year - 1).map(e => {
     const f = e.fact as NotiziaFellone, p = g.state.players[e.player], citta = FEUDI[p.feudo], chi = NOME_FELLONE[f.id];
     return ({
-      colpo: `<b>${chi}</b> ha colpito ${citta}.`, preso: `I gendarmi di ${esc(p.name)} hanno preso <b>${chi}</b>${f.tana ? ` a ${nomeLuogo(f.tana)}` : ''}: lo mandava ${esc(g.state.players[f.padrone ?? -1]?.name ?? 'qualcuno')}.`,
+      colpo: `<b>${chi}</b> ha colpito ${citta}.`, preso: `I gendarmi di ${esc(p.name)} hanno preso <b>${chi}</b>${f.tana ? ` a ${nomeLuogo(f.tana)}` : ''}: lo mandava ${esc(g.state.players[f.padrone ?? -1]?.name ?? 'qualcuno')}.${f.vita ? ' È condannato a vita.' : ''}`,
       mancato: `I gendarmi di ${esc(p.name)} hanno mancato <b>${chi}</b>.`, trattativa: `Qualcuno tratta col re per la testa di <b>${chi}</b>.`,
-      venduto: `Il re ha preso <b>${chi}</b>: lo ha venduto il suo padrone.`, evaso: `<b>${chi}</b> è evaso, e ha un nuovo padrone.`,
+      venduto: `Il re ha preso <b>${chi}</b>: lo ha venduto il suo padrone.${f.vita ? ' È condannato a vita.' : ''}`, evaso: `<b>${chi}</b> è evaso, e ha un nuovo padrone.`,
     } satisfies Record<NotiziaFellone['k'], string>)[f.k];
   });
   return righe.length ? `<div class="felloni-voci"><b>Si dice in giro</b><ul>${righe.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '';
@@ -240,7 +242,10 @@ const ordineDi = (id: FelloneId, citta: string, rimandato?: boolean) => (rimanda
 function ilMio(g: Game): string {
   const st = g.state, i = st.current, id = felloneDi(st, i);
   const senza = senzaFino(st, i);
-  if (!id) return senza === undefined ? '' : `<p class="hint">Il vostro fellone è in prigione: prima del ${anno(senza)} nessun altro si metterà al vostro servizio.</p>`;
+  if (!id) {
+    if (st.felloni && !ancoraFelloni(st, i)) return `<p class="hint">Avete già avuto i vostri ${FELLONI.perSignore} felloni: nessun altro si metterà al vostro servizio. Ora pensate al vostro feudo.</p>`;
+    return senza === undefined ? '' : `<p class="hint">Il vostro fellone è in prigione: prima del ${anno(senza)} nessun altro si metterà al vostro servizio.</p>`;
+  }
   const x = st.felloni!.felloni[id], vendita = bloccoVendita(st, i);
   const chi = NOME_FELLONE[id];
   const patto = (j: number) => { const a = g.accordo(i, j), k = a && rischioAccordo(st, i, j, a.dal); return a ? `<small class="patto">${a.alleanza ? 'alleato' : 'in pace'}: ${k === 1 ? 'si romperà' : `${Math.round(k! * 100)}% di rottura`}</small>` : ''; };
@@ -256,7 +261,7 @@ function ilMio(g: Game): string {
     <p>${maiusc(TESTI[id].mestiere)}. Tana: <b>${nomeLuogo(x.tana!)}</b>${x.tana!.posto ? ` (${FEUDI[x.tana!.citta]})` : ''}. Taglia: <b>${n(x.taglia)} scudi</b>.</p>
     ${x.vendita !== undefined ? `<p>Lo avete venduto: il re lo manda a prendere alla fine del ${anno(x.vendita + 1)}. Se prima lo trova qualcun altro, non avrete niente.</p>`
       : `<p>${stato}</p><div class="fellone-bersagli">${bersagli}</div>
-        <div class="fellone-altro"><button data-act="felloneVendi" ${spento(vendita)}>Vendetelo al re (${n(x.taglia * FELLONI.vendita.quota)} scudi)</button><small>Poi resterete ${FELLONI.pena} anni senza un altro fellone.</small></div>`}
+        <div class="fellone-altro"><button data-act="felloneVendi" ${spento(vendita)}>Vendetelo al re (${n(x.taglia * FELLONI.vendita.quota)} scudi)</button><small>${ancoraFelloni(st, i) ? `Poi resterete ${FELLONI.pena} anni senza un altro fellone.` : 'È l\'ultimo fellone che avrete.'}</small></div>`}
   </div></section>`;
 }
 
@@ -328,8 +333,8 @@ export function arrestiNuovi(g: Game): { player: number; fact: NotiziaFellone }[
 /** Un fellone preso da un altro signore, o dal re: l'avviso d'inizio turno. Del venditore non si dice niente, nemmeno a lui (sta nel taccuino). */
 export function arrestoNotice(g: Game, { player, fact: f }: { player: number; fact: NotiziaFellone }): Notice {
   const st = g.state, chi = `<b>${NOME_FELLONE[f.id]}</b>`, nome = (i?: number) => `<b>${esc(st.players[i ?? -1]?.name ?? 'qualcuno')}</b>`, mio = f.k === 'preso' && f.padrone === st.current;
-  const testo = f.k === 'venduto' ? `Gli uomini del re hanno preso ${chi}: lo ha venduto il suo stesso padrone, e nessuno sa chi sia.`
-    : `I gendarmi di ${nome(player)} hanno preso ${chi}${f.tana ? ` a <b>${nomeLuogo(f.tana)}</b>` : ''}, e la taglia di <b>${n(f.scudi)} scudi</b> è loro. ${mio ? 'Ha parlato: ora tutti sanno che lo mandavate voi.' : `Ha parlato: lo mandava ${nome(f.padrone)}.`}`;
+  const testo = (f.k === 'venduto' ? `Gli uomini del re hanno preso ${chi}: lo ha venduto il suo stesso padrone, e nessuno sa chi sia.`
+    : `I gendarmi di ${nome(player)} hanno preso ${chi}${f.tana ? ` a <b>${nomeLuogo(f.tana)}</b>` : ''}, e la taglia di <b>${n(f.scudi)} scudi</b> è loro. ${mio ? 'Ha parlato: ora tutti sanno che lo mandavate voi.' : `Ha parlato: lo mandava ${nome(f.padrone)}.`}`) + (f.vita ? ` ${VITA}` : '');
   return { title: mio ? 'Il vostro fellone è in catene' : `${NOME_FELLONE[f.id]} è in catene!`, html: true, musica: 'intrigo', ...(mio ? { voce: 'voceInnocente' as const } : {}), body: vignettaPreso(f.id, testo) };
 }
 
@@ -337,7 +342,7 @@ export function arrestoNotice(g: Game, { player, fact: f }: { player: number; fa
 export function gendarmiNotice(g: Game, id: FelloneId, l: Luogo, e: EsitoAccusa): Notice {
   const chi = NOME_FELLONE[id], dove = nomeLuogo(l);
   if (e.preso) {
-    return { title: `${chi} è in catene!`, html: true, musica: 'festa', body: vignettaPreso(id, `Era proprio lì, a ${dove}. La taglia di <b>${n(e.scudi)} scudi</b> è vostra. E ha parlato: lo mandava <b>${esc(g.state.players[e.padrone ?? -1]?.name ?? 'qualcuno')}</b>.`) };
+    return { title: `${chi} è in catene!`, html: true, musica: 'festa', body: vignettaPreso(id, `Era proprio lì, a ${dove}. La taglia di <b>${n(e.scudi)} scudi</b> è vostra. E ha parlato: lo mandava <b>${esc(g.state.players[e.padrone ?? -1]?.name ?? 'qualcuno')}</b>.${e.vita ? ` ${VITA}` : ''}`) };
   }
   return { title: 'Porta sbagliata', html: true, musica: 'scongiuro', body: `<p>A ${dove} di ${chi} non c'è traccia. Avete pagato <b>${n(e.scudi)} scudi</b> ${e.a !== undefined ? `a ${esc(g.state.players[e.a].name)}` : 'al re'} per il disturbo. Tutti sapranno che lo avete mancato, e anche il suo padrone.</p>` };
 }

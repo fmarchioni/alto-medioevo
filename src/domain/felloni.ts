@@ -66,6 +66,10 @@ export const FELLONI = {
   notizie: { quota: 0.6, vera: 0.7 },
   /** anni di prigione, e anni in cui chi lo ha venduto resta senza un altro fellone */
   pena: 5,
+  /** i felloni che un signore riceve in tutta la partita: finiti questi resta senza, e pensa al suo ducato */
+  perSignore: 2,
+  /** alla cattura numero tanti (presi dai gendarmi o venduti al re) il fellone è condannato a vita: non evade più */
+  catture: 2,
   /** chi se lo è visto catturare ne riceve un altro dopo un numero di anni a sorte, da `min` a `max` */
   attesa: { min: 1, max: 3 },
 };
@@ -90,6 +94,10 @@ export interface Fellone {
   vendita?: number;
   /** anno in cui evade di prigione */
   evade?: number;
+  /** quante volte è finito in prigione, in tutta la partita */
+  catture?: number;
+  /** condannato a vita: resta in prigione per sempre (ne esce solo nella grande impresa, dove va ripreso) */
+  vita?: true;
 }
 
 export interface Risposta { q: number; citta: number; /** due luoghi della città (di due città, nelle partite cominciate prima): in uno c'è; assente: «non è qui» */ coppia?: [Luogo, Luogo] }
@@ -155,6 +163,8 @@ export interface FelloniState {
   sgarri?: Record<string, number>;
   /** per signore: il suo fellone è stato preso o venduto, e fino a quest'anno (escluso) non ne riceve un altro */
   digiuni?: Record<number, number>;
+  /** per signore: quanti felloni ha ricevuto in tutta la partita (al massimo FELLONI.perSignore) */
+  avuti?: Record<number, number>;
   /** per signore: le voci sui felloni sentite in giro, anche quelle taciute: tornando nella stessa città non si tirano di nuovo */
   voci?: Record<number, Voce[]>;
   /** per signore: quello che il suo fellone ha visto per ultimo coi suoi occhi, nell'anno `q`, nella città di `signore`: i soldati, o se il popolo è contento */
@@ -169,6 +179,8 @@ export interface NotiziaFellone {
   id: FelloneId;
   k: 'colpo' | 'preso' | 'mancato' | 'trattativa' | 'venduto' | 'evaso';
   scudi: number;
+  /** preso o venduto: era la seconda volta, e il re lo ha condannato a vita */
+  vita?: true;
   taglia: number;
   /** preso: chi era il padrone, e dov'era la tana */
   padrone?: number;
@@ -229,7 +241,11 @@ export function traslocato(st: GameState, i: number, da: number): void {
 // ---------------------------------------------------------------- domande
 
 /** La sua disgrazia non capita più per caso: il fellone ha un padrone, o è in prigione. */
-export const disgraziaSua = (st: GameState, id: FelloneId) => { const x = st.felloni?.felloni[id]; return x?.padrone !== undefined || x?.evade !== undefined; };
+export const disgraziaSua = (st: GameState, id: FelloneId) => { const x = st.felloni?.felloni[id]; return x?.padrone !== undefined || x?.evade !== undefined || !!x?.vita; };
+/** Senza padrone e fuori di prigione: può mettersi al servizio di qualcuno. */
+const libero = (x: Fellone) => x.padrone === undefined && x.evade === undefined && !x.vita;
+/** I felloni che il signore `i` può ancora ricevere in questa partita. */
+export const ancoraFelloni = (st: GameState, i: number) => Math.max(0, FELLONI.perSignore - (st.felloni?.avuti?.[i] ?? 0));
 /** Avvistato: ha già colpito, e se ne può cercare la tana. */
 export const avvistato = (f: FelloniState, id: FelloneId) => f.felloni[id].padrone !== undefined && f.felloni[id].colpi.length > 0;
 export const felloneDi = (st: GameState, i: number): FelloneId | undefined => FELLONI_ID.find(id => st.felloni?.felloni[id].padrone === i);
@@ -449,7 +465,7 @@ export function bloccoGendarmi(st: GameState, i: number, id: FelloneId): string 
   return st.players[i].scudi < spese ? `per le spese, se vi sbagliate, servono ${spese} scudi` : null;
 }
 
-export interface EsitoAccusa { preso: boolean; scudi: number; padrone?: number; /** il signore disturbato per niente, che incassa le spese (assente: il re) */ a?: number }
+export interface EsitoAccusa { preso: boolean; scudi: number; padrone?: number; /** era la seconda volta: condannato a vita */ vita?: true; /** il signore disturbato per niente, che incassa le spese (assente: il re) */ a?: number }
 
 /** I gendarmi perquisiscono un luogo: la taglia, o le spese. */
 export function accusa(st: GameState, i: number, id: FelloneId, l: Luogo): ActionResult & { esito?: EsitoAccusa } {
@@ -462,8 +478,8 @@ export function accusa(st: GameState, i: number, id: FelloneId, l: Luogo): Actio
     const padrone = x.padrone!, scudi = x.taglia;
     st.players[i].scudi += scudi;
     avvisa(f, padrone, { k: 'preso', id, da: i });
-    inPrigione(st, id, FELLONI.attesa.min + Math.floor(sorte(f) * (FELLONI.attesa.max - FELLONI.attesa.min + 1)));
-    return { ok: true, esito: { preso: true, scudi, padrone } };
+    const vita = inPrigione(st, id, FELLONI.attesa.min + Math.floor(sorte(f) * (FELLONI.attesa.max - FELLONI.attesa.min + 1)));
+    return { ok: true, esito: { preso: true, scudi, padrone, ...(vita ? { vita } : {}) } };
   }
   const scudi = speseLegali(x), a = st.players.findIndex((p, j) => j !== i && p.feudo === l.citta && p.caduto === undefined);
   st.players[i].scudi -= scudi;
@@ -533,14 +549,15 @@ function zittisci(f: FelloniState, id: FelloneId): void {
 }
 const bianche = (f: FelloniState, id: FelloneId) => { for (const t of Object.values(f.taccuini)) delete t.pagine[id]; };
 
-/** In prigione; chi era il padrone resta senza per `senza` anni. */
-function inPrigione(st: GameState, id: FelloneId, senza: number): void {
-  const f = st.felloni!, padrone = f.felloni[id].padrone;
+/** In prigione; chi era il padrone resta senza per `senza` anni. Ritorna true se è la cattura che lo condanna a vita. */
+function inPrigione(st: GameState, id: FelloneId, senza: number): true | undefined {
+  const f = st.felloni!, padrone = f.felloni[id].padrone, catture = (f.felloni[id].catture ?? 0) + 1, vita = catture >= FELLONI.catture || undefined;
   if (padrone !== undefined) (f.digiuni ??= {})[padrone] = st.q + senza;
-  f.felloni[id] = { colpi: [], taglia: 0, evade: st.q + FELLONI.pena };
+  f.felloni[id] = vita ? { colpi: [], taglia: 0, catture, vita } : { colpi: [], taglia: 0, evade: st.q + FELLONI.pena, catture };
   f.attesi = f.attesi.filter(a => a.id !== id);
   bianche(f, id);
   zittisci(f, id);
+  return vita;
 }
 
 /** Il fellone si mette al servizio di un signore: tana nuova, taglia da capo, pagina bianca in tutti i taccuini. */
@@ -548,9 +565,11 @@ function arriva(st: GameState, id: FelloneId, i: number, q: number): void {
   const f = st.felloni!, vuote = f.luoghi.filter(c => !st.players.some(p => p.caduto === undefined && p.feudo === c));
   // ogni città ha la stessa probabilità di ospitare la tana, anche quelle senza signore
   const citta = vuote.length && sorte(f) < vuote.length / f.luoghi.length ? aCaso(f, vuote) : st.players[i].feudo;
-  f.felloni[id] = { padrone: i, tana: { citta, posto: aCaso(f, posti(st)) }, colpi: [], taglia: FELLONI.taglia };
+  const catture = f.felloni[id].catture;
+  f.felloni[id] = { padrone: i, tana: { citta, posto: aCaso(f, posti(st)) }, colpi: [], taglia: FELLONI.taglia, ...(catture ? { catture } : {}) };
   bianche(f, id);
   delete f.digiuni?.[i];
+  (f.avuti ??= {})[i] = (f.avuti[i] ?? 0) + 1;
   f.arrivo = q;
   avvisa(f, i, { k: 'arrivo', id });
 }
@@ -580,7 +599,7 @@ export function annoFelloni(st: GameState, occhi: Occhi = {}): { player: number;
     const x = f.felloni[id];
     if (x.padrone !== undefined && st.players[x.padrone].caduto !== undefined) {
       // il padrone è uscito dalla partita: il fellone resta senza casa
-      f.felloni[id] = { colpi: [], taglia: 0 };
+      f.felloni[id] = { colpi: [], taglia: 0, ...(x.catture ? { catture: x.catture } : {}) };
       f.attesi = f.attesi.filter(a => a.id !== id);
       bianche(f, id);
       zittisci(f, id);
@@ -588,8 +607,8 @@ export function annoFelloni(st: GameState, occhi: Occhi = {}): { player: number;
       const scudi = Math.floor(x.taglia * FELLONI.vendita.quota);
       st.players[x.padrone!].scudi += scudi;
       avvisa(f, x.padrone!, { k: 'venduto', id, scudi });
-      notizie.push({ player: ultimaVittima(st, id), fact: { t: 'fellone', id, k: 'venduto', scudi, taglia: x.taglia } });
-      inPrigione(st, id, FELLONI.pena);
+      const p = ultimaVittima(st, id), vita = inPrigione(st, id, FELLONI.pena);
+      notizie.push({ player: p, fact: { t: 'fellone', id, k: 'venduto', scudi, taglia: x.taglia, ...(vita ? { vita } : {}) } });
     }
   }
   f.attesi = f.attesi.filter(a => st.players[a.vittima].caduto === undefined);
@@ -617,7 +636,7 @@ export function annoFelloni(st: GameState, occhi: Occhi = {}): { player: number;
     f.protetti[x.ordine] = q + FELLONI.protezione;
     senzaOrdine(x);
   }
-  const senza = () => inVita.filter(i => felloneDi(st, i) === undefined && q >= (f.digiuni?.[i] ?? 0));
+  const senza = () => inVita.filter(i => felloneDi(st, i) === undefined && q >= (f.digiuni?.[i] ?? 0) && ancoraFelloni(st, i) > 0);
   for (const id of FELLONI_ID) {
     const x = f.felloni[id];
     if (x.evade === undefined || x.evade > q || !senza().length) continue;
@@ -627,12 +646,12 @@ export function annoFelloni(st: GameState, occhi: Occhi = {}): { player: number;
   // chi ha finito di aspettare (arresto o vendita) ne riceve subito un altro, se ce n'è uno libero
   const attesi = senza().filter(i => f.digiuni?.[i] !== undefined);
   for (const i of attesi) {
-    const liberi = FELLONI_ID.filter(id => f.felloni[id].padrone === undefined && f.felloni[id].evade === undefined);
+    const liberi = FELLONI_ID.filter(id => libero(f.felloni[id]));
     if (liberi.length) arriva(st, aCaso(f, liberi), i, q);
   }
   // nell'anno d'arrivo uno a testa, tutti insieme. Poi uno l'anno, a sorte, a chi è rimasto senza
   for (let k = q < FELLONI.dal ? 0 : q === FELLONI.dal ? st.players.length : attesi.length ? 0 : 1; k > 0; k--) {
-    const liberi = FELLONI_ID.filter(id => f.felloni[id].padrone === undefined && f.felloni[id].evade === undefined), chi = senza();
+    const liberi = FELLONI_ID.filter(id => libero(f.felloni[id])), chi = senza();
     if (!liberi.length || !chi.length) break;
     arriva(st, aCaso(f, liberi), aCaso(f, chi), q);
   }

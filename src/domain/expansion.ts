@@ -81,6 +81,8 @@ export interface ExpansionRules {
   combatteSoldati?(g: Game, caduti: number, vinta: boolean): void;
   /** fazioni: forza dei soldati e moltiplicatore delle mura del signore di turno (assente: nessuno) */
   factionDefense?(g: Game): { soldati: number; mura: number };
+  /** gli scudi che servono al signore i per finire le sue difese (mura, torri, trabucchi): per la soglia del surplus (src/domain/surplus.ts) */
+  restaMilitare?(g: Game, i: number): number;
   /** tutti i soldati del signore di turno, nel fortino e lontani (assente: partita senza soldati): per la fama d'armi */
   esercito?(g: Game): number;
   /** soldati nel fortino e cerchie di mura finite del signore i, come li vede chi è in città (assente: partita senza soldati) */

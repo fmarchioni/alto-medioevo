@@ -12,7 +12,7 @@
 import { hordeSize, uominiInCampo, winChance, type FactionId } from '../fazioni';
 import { FEUDI } from '../rank';
 import { Mulberry32 } from '../rng';
-import type { Atto, Copione, Nodo, StatoCopione } from './copione';
+import { campoMinato, type Atto, type Copione, type Nodo, type StatoCopione } from './copione';
 import { BARI } from './bari';
 import { BENEVENTO } from './benevento';
 import { MILANO } from './milano';
@@ -24,8 +24,11 @@ import { ROMA } from './roma';
 import { TORINO } from './torino';
 
 export const GESTA = {
-  /** la borsa: questa parte del tesoro alla scelta della carta, almeno `borsaMin` scudi (se ci sono) */
-  borsa: 0.1,
+  /**
+   * la borsa: questa parte del tesoro alla scelta della carta, almeno `borsaMin` scudi (se ci sono). A ogni atto chiuso il tesoro la
+   * riporta piena, e se il tesoro è cresciuto la borsa cresce con lui (rinnova): l'impresa è dove finiscono gli scudi di troppo
+   */
+  borsa: 0.25,
   borsaMin: 2000,
   /** la guarnigione del nemico: questa parte di un'orda dell'anno, dietro mura che valgono `mura` volte (come il vantaggio di chi difende) */
   guarnigione: 0.6,
@@ -34,9 +37,24 @@ export const GESTA = {
   perdite: { vinta: 0.15, persa: 0.4 },
   /**
    * Il computer, quando gioca l'impresa (un signore guidato dal computer): nelle battaglie conta questa parte della sua forza
-   * (alleati compresi), e in ogni dialogo sbaglia battuta (una a caso fra quelle alla sua portata) con questa probabilità.
+   * (alleati compresi), e in ogni dialogo sbaglia battuta (una a caso fra quelle alla sua portata) con questa probabilità. Prima
+   * della battaglia assolda mercenari finché la sua probabilità di vincere è sotto `sicura`, e manda il Bargello dietro al fellone
+   * evaso con probabilità `caccia`.
    */
-  bot: { forza: 0.75, errore: 0.3 },
+  bot: { forza: 0.5, errore: 0.3, sicura: 0, caccia: 1 },
+  /**
+   * Il tranello (Atto.tranello): a ogni tentativo di un atto c'è una mina con probabilità `presente`, sotto una battuta presa a
+   * caso (campoMinato). Detta, scoppia con probabilità `scoppio` e l'atto fallisce; mai se era l'unica battuta che si poteva dire.
+   */
+  mina: { presente: 0.6, scoppio: 1 },
+  /**
+   * La caccia al fellone evaso (Caccia): a ogni tentativo di un atto con una battaglia, con probabilità `presente`, un fellone è
+   * evaso e guida i nemici. Prenderlo al posto della battaglia costa `costo` della borsa iniziale; il Bargello dice due posti, e
+   * uno è quello giusto. Se lo si manca, scappa e avverte i nemici: la battaglia si fa lo stesso, coi nemici per `nemici`.
+   */
+  caccia: { presente: 0.5, costo: 0.25, nemici: 1.25 },
+  /** I mercenari prima di una battaglia: ogni volta costano `costo` della borsa iniziale e portano `uomini` (parte dell'esercito nemico), fino a `volte` volte */
+  mercenari: { costo: 0.2, uomini: 0.15, volte: 2 },
   /**
    * I nemici crescono con la forza del signore: le battaglie sono tarate su un signore di forza `forzaRif` all'anno `annoRif`
    * (negli anni dopo, la stessa forza cresce come le orde). Un signore più forte trova nemici e alleati più numerosi, nella
@@ -69,6 +87,68 @@ export interface StatoGesta extends StatoCopione {
   nemici: number;
   /** gli atti falliti */
   falliti?: number;
+  /** la caccia al fellone dell'atto in corso (null: quest'atto non ce l'ha; si decide quando la scena arriva alla battaglia) */
+  caccia?: Caccia | null;
+  /** quante volte si sono assoldati i mercenari per la battaglia che viene (alleati.mercenari) */
+  mercenari?: number;
+  /** la mina dell'atto in corso (`nodo/battuta`, '' se quest'atto non ce l'ha: piazzaMina): si piazza alla prima battuta, e si toglie quando l'atto si chiude */
+  mina?: string;
+}
+
+/** Il fellone evaso che guida i nemici dell'atto: dove può essere (due posti), in quale dei due è, e com'è finita la caccia. */
+export interface Caccia {
+  fellone: string;
+  luoghi: [string, string];
+  tana: 0 | 1;
+  esito?: 'preso' | 'scappato';
+}
+
+/** I posti dove il Bargello dice che si nasconde il fellone evaso. */
+export const LUOGHI_CACCIA = [
+  'la locanda del ponte', 'il mulino vecchio', 'la grangia dei monaci', 'la torre diroccata', 'il bosco dei carbonai', 'la cava di pietra',
+  'la palude delle anguille', 'il porto dei pescatori', "l'ospizio dei pellegrini", 'la fornace dei mattoni',
+] as const;
+
+/** «alla locanda del ponte», «al mulino vecchio», «all'ospizio dei pellegrini»: a + il posto. */
+export const aLuogo = (l: string) => l.replace(/^la /, 'alla ').replace(/^il /, 'al ').replace(/^l'/, "all'");
+
+/** La battaglia dell'atto ammette la caccia: vinta, l'atto è compiuto (la caccia ne prende il posto). */
+export function cacciaPossibile(a: Atto, n: Nodo): boolean {
+  if (n.tipo !== 'battaglia') return false;
+  const v = a.nodi.find(x => x.id === n.vinta);
+  return v?.tipo === 'fine' && v.riuscito;
+}
+
+/**
+ * Decide la caccia dell'atto, se non è ancora decisa, quando la scena arriva alla battaglia `n`: con `presente` delle volte c'è.
+ * `r`: la sorte; `fellone`: chi è evaso (Game lo sceglie fra quelli in prigione).
+ */
+export function piazzaCaccia(g: StatoGesta, n: Nodo, r: () => number, fellone: string): Caccia | undefined {
+  const a = attoDi(g);
+  if (g.caccia === undefined && a && n.tipo === 'battaglia') {
+    if (!cacciaPossibile(a, n) || r() >= GESTA.caccia.presente) g.caccia = null;
+    else {
+      const i = Math.floor(r() * LUOGHI_CACCIA.length), j = (i + 1 + Math.floor(r() * (LUOGHI_CACCIA.length - 1))) % LUOGHI_CACCIA.length;
+      g.caccia = { fellone, luoghi: [LUOGHI_CACCIA[i], LUOGHI_CACCIA[j]], tana: r() < 0.5 ? 0 : 1 };
+    }
+  }
+  return g.caccia ?? undefined;
+}
+
+/** Quanto costa una caccia e una leva di mercenari, in scudi della borsa. */
+export const costoCaccia = (g: StatoGesta) => Math.ceil(g.borsa0 * GESTA.caccia.costo);
+export const costoMercenari = (g: StatoGesta) => Math.ceil(g.borsa0 * GESTA.mercenari.costo);
+
+/** Si possono ancora assoldare mercenari (null) o perché no. */
+export function bloccoMercenari(g: StatoGesta): string | null {
+  if ((g.mercenari ?? 0) >= GESTA.mercenari.volte) return 'non se ne trovano altri';
+  return g.borsa < costoMercenari(g) ? "la borsa dell'impresa non basta" : null;
+}
+
+/** I mercenari se ne vanno dopo la battaglia. */
+export function congedaMercenari(g: StatoGesta): void {
+  delete g.alleati.mercenari;
+  delete g.mercenari;
 }
 
 export const copione = (g: StatoGesta): Copione => COPIONI[g.id];
@@ -102,6 +182,9 @@ export function nodoDi(g: StatoGesta): Nodo | undefined {
 export function chiudiAtto(g: StatoGesta, riuscito: boolean, q: number): { esito: 'avanti' | 'compiuta' | 'fallito'; testo?: string } {
   const c = copione(g), a = c.atti[g.atto];
   g.giocato = q;
+  delete g.mina;
+  delete g.caccia;
+  congedaMercenari(g);
   if (riuscito && a.alleati && Object.keys(g.alleati).length < a.alleati[0]) return fallito(g, a.alleati[1]);
   if (!riuscito) return fallito(g);
   g.atto++;
@@ -124,8 +207,22 @@ function fallito(g: StatoGesta, testo?: string): { esito: 'fallito'; testo?: str
   return { esito: 'fallito', ...(testo ? { testo } : {}) };
 }
 
-/** Ricostituisce la borsa dopo un atto fallito, col tesoro: ritorna gli scudi presi. */
+/** Piazza la mina dell'atto, se non è ancora deciso: con la sorte `r` in [0,1), nessuna o una delle battute del campo minato. */
+export function piazzaMina(g: StatoGesta, r: number): string | undefined {
+  const a = attoDi(g);
+  if (g.mina === undefined && a) {
+    const campo = campoMinato(a), p = GESTA.mina.presente;
+    g.mina = campo.length && r < p ? campo[Math.min(campo.length - 1, Math.floor((r / p) * campo.length))] : '';
+  }
+  return g.mina || undefined;
+}
+
+/**
+ * Riempie la borsa a ogni atto chiuso, riuscito o fallito, col tesoro (`scudi`): fino alla borsa iniziale, che cresce se il tesoro è
+ * cresciuto (borsaPer). Ritorna gli scudi presi.
+ */
 export function ricostituisci(g: StatoGesta, scudi: number): number {
+  g.borsa0 = Math.max(g.borsa0, borsaPer(scudi + g.borsa));
   const presi = Math.max(0, Math.min(Math.floor(scudi), g.borsa0 - g.borsa));
   g.borsa += presi;
   return presi;
@@ -179,7 +276,7 @@ export const NOME_ALLEATO: Record<string, string> = {
   tagmata: "i tagmata dell'imperatore", puglia: 'le milizie di Puglia',
   montanari: 'i montanari di Orso', vescovo: 'le milizie del vescovo',
   rioni: 'i rioni di Roma', guardie: 'le guardie comprate', nobili: 'gli uomini di Crescenzio',
-  imperiali: "i cavalieri dell'imperatore",
+  imperiali: "i cavalieri dell'imperatore", mercenari: 'i mercenari assoldati',
   milizie: 'le milizie di Ravenna', classe: "i vassalli dell'abbazia di Classe", veneziani: 'i Veneziani di Pietro',
   capitanei: "i capitanei dell'arcivescovo", bergamo: 'gli uomini del conte di Bergamo', berengario: 'i cavalieri di Berengario',
   jund: 'il jund di Palermo', girgenti: 'i Berberi di Girgenti', flotta: 'i rais della flotta', clero: 'il clero di Raterio', milone: 'i vassalli del conte Milone', bavaresi: 'i cavalieri di Arnolfo',

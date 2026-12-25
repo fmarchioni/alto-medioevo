@@ -34,6 +34,7 @@ export const RAVENNA: Copione = {
       luogo: 'Ravenna',
       arte: 'visita-re',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, il ciambellano dell'imperatore annota tutto, e quel che avete detto è finito nel suo registro col segno sbagliato. Il registro l'ha letto l'arcivescovo, che ha subito scritto all'imperatore: la corte si fermerà a Pavia, non a Ravenna." },
       alleati: [2, "L'imperatore arriva, signore, e al concilio nessuno parlerà per noi. Così non ci si presenta: la corte si rifà l'anno prossimo, con più amici."],
       nodi: [
         {
@@ -87,6 +88,7 @@ export const RAVENNA: Copione = {
       luogo: 'Ravenna',
       arte: 'cattedrale',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, nel concilio quella parola è risuonata sotto la cupola come un tuono. L'arcivescovo l'ha ripetuta tre volte, sempre più forte, e i vescovi si sono fatti il segno della croce. L'imperatore si è alzato e ha rinviato tutto." },
       nodi: [
         {
           id: 'apertura', tipo: 'dialogo', chi: 'anselmo',
@@ -134,6 +136,7 @@ export const RAVENNA: Copione = {
       luogo: 'Gli argini del Po',
       arte: 'ungari',
       inizio: 'consiglio',
+      tranello: { chi: 'anselmo', testo: "Signore, quel che avete detto l'ha sentito un barcaiolo del Po, che vende notizie a chi paga meglio. Stavolta pagavano meglio i vostri nemici a corte. L'imperatore è arrivato a Pavia, ma il giudizio è rinviato e voi siete guardato storto." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'ardengo',

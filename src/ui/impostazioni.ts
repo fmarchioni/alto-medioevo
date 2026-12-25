@@ -40,7 +40,7 @@ export function apriImpostazioni(o: ApriImpostazioni): void {
       <details class="imp-sezione imp-evidenza" open>
         <summary>I più importanti <small>(${IN_EVIDENZA.length})</small></summary>
         <details class="imp-gruppo" open>
-          <summary>I cinque numeri che cambiano di più la partita</summary>
+          <summary>I numeri che cambiano di più la partita</summary>
           <p class="imp-nota">Gli stessi parametri delle loro sezioni, qui sotto: cambiarli qui o là è la stessa cosa.</p>
           <table class="imp-tabella"><tbody>${IN_EVIDENZA.map(e => riga(e.parametro, e.perche)).join('')}</tbody></table>
         </details>

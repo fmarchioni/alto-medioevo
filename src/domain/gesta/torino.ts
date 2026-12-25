@@ -28,6 +28,7 @@ export const TORINO: Copione = {
       luogo: 'Novalesa',
       arte: 'reliquia',
       inizio: 'apertura',
+      tranello: { chi: 'anselmo', testo: "Signore, una cattiva notizia dalla Novalesa. L'abate ci ha ripensato nella notte: ha preso quella vostra parola per un'offesa al santo, e ha chiuso le reliquie in cripta: dice che sant'Eldrado gli è apparso in sogno e non vuole scendere a valle con chi parla così. I monaci restano lassù." },
       alleati: [1, "Senza una scorta le reliquie non passano il valico, signore. I monaci restano lassù ad aspettare, e i Saraceni anche. Si riprova fra un anno."],
       nodi: [
         {
@@ -72,6 +73,7 @@ export const TORINO: Copione = {
       luogo: 'Valle di Susa',
       arte: 'saraceni',
       inizio: 'consiglio',
+      tranello: { chi: 'ardengo', testo: "Signore, il piano era buono, ma qualcuno l'ha raccontato all'osteria di Susa, e all'osteria beveva anche un Saraceno vestito da pellegrino. Alla stretta ci aspettavano da tutte e due le parti. Le casse sono salve in una grotta, il passo no." },
       nodi: [
         {
           id: 'consiglio', tipo: 'dialogo', chi: 'ardengo',
@@ -94,6 +96,7 @@ export const TORINO: Copione = {
       luogo: 'Torino',
       arte: 'cattedrale',
       inizio: 'arrivo',
+      tranello: { chi: 'anselmo', testo: "Signore, quella frase ha fatto il giro della città in un pomeriggio, e ognuno l'ha capita a modo suo: il vescovo come un'offesa alla cattedrale, l'abate come un tradimento, il marchese come un invito a chiudere il valico. Le reliquie tornano nelle casse finché non si calmano." },
       nodi: [
         {
           id: 'arrivo', tipo: 'dialogo', chi: 'anselmo',

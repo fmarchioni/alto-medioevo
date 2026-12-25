@@ -8,7 +8,7 @@ export type Tono =
   | 'sciagura' | 'fortuna' | 'ventura' | 'stranieri' | 'mistero' | 'guerra' | 'pace' | 'alleanza'
   | 'morte' | 'nozze' | 'nascita' | 'lutto' | 'casata' | 'corona' | 'sale' | 'scende' | 'rovina'
   // i felloni: l'attacco non nomina il luogo, perché la tana e il fatto sono spesso altrove
-  | 'cattura' | 'ricerca' | 'trattativa' | 'evasione';
+  | 'cattura' | 'ergastolo' | 'ricerca' | 'trattativa' | 'evasione';
 
 /** `luogo`: le città, "Ravenna" o "Ravenna e Verona". */
 const ATTACCHI: Record<Tono, ((luogo: string) => string)[]> = {
@@ -80,6 +80,10 @@ const ATTACCHI: Record<Tono, ((luogo: string) => string)[]> = {
   cattura: [
     () => 'Un fellone di meno per le strade del regno! Lo si vide passare in ceppi, e la gente accorse a guardarlo.',
     () => 'La caccia è finita: dopo tante malefatte, la giustizia bussò alla porta giusta.',
+  ],
+  ergastolo: [
+    () => 'Questa volta il re non ebbe pietà: il fellone, preso per la seconda volta, fu condannato a vita.',
+    () => 'Due volte in catene sono troppe anche per il più furbo: il re ordinò che non uscisse mai più.',
   ],
   ricerca: [
     () => 'I gendarmi sfondarono una porta nella notte, e dietro non c\'era chi cercavano.',
@@ -176,6 +180,11 @@ const CHIUSE: Record<Tono, string[]> = {
     'Lo chiusero nelle prigioni del re, dietro tre porte e tre chiavi.',
     'Le sue vittime vennero a guardarlo in faccia, e qualcuno portò uova marce.',
     'Ma il cronista ricorda che nessuna prigione ha mai tenuto un fellone per sempre.',
+  ],
+  ergastolo: [
+    'Lo murarono nella cella più profonda delle prigioni del re, e la chiave la tenne il re in persona.',
+    'Le sue vittime vennero a guardarlo in faccia un\'ultima volta, e poi se ne dimenticarono.',
+    'Il cronista scrive il suo nome qui per l\'ultima volta, e spera di non doverlo scrivere più.',
   ],
   ricerca: [
     'Intanto il fellone, avvertito, dormì con un occhio aperto.',

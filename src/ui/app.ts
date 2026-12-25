@@ -81,7 +81,7 @@ import { ARTE_COLPO, arrestiNuovi, arrestoNotice, colpoCaption, deveAccogliere, 
 import { dannoPieno, type FelloneId } from '../domain/felloni';
 import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderScelta } from './personaggi';
 import { deveScegliereRegno, regnoAside, renderSceltaRegno } from './regno';
-import { istruzioniLette, renderGesta, renderIstruzioniGesta, replicaAssalto, replicaBattuta } from './gesta';
+import { istruzioniLette, renderGesta, renderIstruzioniGesta, replicaAssalto, replicaBattuta, replicaCaccia } from './gesta';
 import { seminaQuestion, seminaReaction } from './semina';
 import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import type { StileContado } from '../domain/contado';
@@ -1161,6 +1161,19 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'gestaAvanti':
         delete ui.trade.gesta;
         return render();
+      case 'gestaCaccia': {
+        const s = g!.scenaGesta(), c = g!.cacciaDellaGesta();
+        if (!s || !c) return render();
+        const r = g!.cacciaGesta(btn.dataset.k === '1' ? 1 : 0);
+        if (r.ok) ui.trade.gesta = replicaCaccia(r, c.nome, r.fine?.chi ?? s.nodo.chi, s.atto);
+        else ui.message = r.reason ?? '';
+        return render();
+      }
+      case 'gestaMercenari': {
+        const r = g!.mercenariGesta();
+        if (!r.ok) ui.message = r.reason ?? '';
+        return render();
+      }
       case 'gestaIstruzioni':
         ui.trade.istruzioniGesta = true;
         return render();
