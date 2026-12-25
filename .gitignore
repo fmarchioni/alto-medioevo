@@ -10,3 +10,7 @@
 !/vite.config.ts
 !/src/
 !/public/
+# i disegnatori della grafica originale (redesign-grafica.md): senza di loro i PNG non si rifanno
+!/tools/
+/tools/*
+!/tools/originali/

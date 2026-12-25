@@ -1,0 +1,110 @@
+{
+ "servo": {
+  "base": 9,
+  "alto": 56
+ },
+ "contadino": {
+  "base": 9,
+  "alto": 56
+ },
+ "contadina": {
+  "base": 8,
+  "alto": 58
+ },
+ "boscaiolo-ascia": {
+  "base": 9,
+  "alto": 60
+ },
+ "boscaiolo-vuoto": {
+  "base": 9,
+  "alto": 58
+ },
+ "boscaiolo": {
+  "base": 9,
+  "alto": 59
+ },
+ "contadino-campo": {
+  "base": 19,
+  "alto": 58
+ },
+ "contadina-campo": {
+  "base": 14,
+  "alto": 45
+ },
+ "portatrice": {
+  "base": 8,
+  "alto": 58
+ },
+ "mercante-asino": {
+  "base": 18,
+  "alto": 70
+ },
+ "soldato": {
+  "base": 9,
+  "alto": 59
+ },
+ "brigante": {
+  "base": 9,
+  "alto": 58
+ },
+ "monaco": {
+  "base": 11,
+  "alto": 61
+ },
+ "carretto": {
+  "base": 29,
+  "alto": 96
+ },
+ "signore": {
+  "base": 8,
+  "alto": 60
+ },
+ "dama": {
+  "base": 7,
+  "alto": 60
+ },
+ "carretto-vuoto": {
+  "base": 29,
+  "alto": 96
+ },
+ "cavaliere": {
+  "base": 17,
+  "alto": 82
+ },
+ "cavaliere-pesante": {
+  "base": 17,
+  "alto": 82
+ },
+ "longobardo": {
+  "base": 9,
+  "alto": 58
+ },
+ "franco": {
+  "base": 9,
+  "alto": 56
+ },
+ "bizantino": {
+  "base": 9,
+  "alto": 63
+ },
+ "arciere": {
+  "base": 9,
+  "alto": 56
+ },
+ "saraceno": {
+  "base": 9,
+  "alto": 57
+ },
+ "ungaro": {
+  "base": 17,
+  "alto": 84
+ },
+ "fante": {
+  "base": 9,
+  "alto": 59
+ },
+ "trabucco-carro": {
+  "base": 25,
+  "alto": 92
+ }
+}
