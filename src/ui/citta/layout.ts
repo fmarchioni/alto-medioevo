@@ -91,6 +91,8 @@ export interface CityModel {
   core: number;
   /** impronta del modello: cambia solo se cambia ciò che si disegna */
   key: string;
+  /** di chi è la città (l'ordine di FEUDI): il colore delle fasce e delle bandiere sulle torri */
+  feudo?: number;
   /** livello delle mura (0..5): con la grafica di AoE, più sono basse più il livello è basso */
   mura?: number;
   /** la guerra alle porte (CityExtra.guerra): senza, le grate delle porte stanno alzate e la gente passa */
@@ -476,7 +478,7 @@ export function cityModel(p: Player, x: CityExtra = {}): CityModel {
   for (let i = 0; i < nCampi; i++) extent = Math.max(extent, dist(plan.fields[i][0], plan.fields[i][1]), dist(plan.fields[i][0] + 1, plan.fields[i][1] + 1));
 
   const key = objects.map(o => `${o.id}:${o.sprite}`).join(',') + '|' + [...ground].map(([t, g]) => `${t}:${g.sprite}`).join(',');
-  return { seed, ground, objects, roads, extent, core, key, mura, ...(x.guerra ? { guerra: true } : {}), ...(smontate.length ? { smontate } : {}) };
+  return { seed, ground, objects, roads, extent, core, key, mura, feudo: p.feudo, ...(x.guerra ? { guerra: true } : {}), ...(smontate.length ? { smontate } : {}) };
 }
 
 /** Ciò che c'è in `next` e non c'era (o era diverso) in `prev`: i "momenti" da mostrare. */

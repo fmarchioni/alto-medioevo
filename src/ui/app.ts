@@ -87,6 +87,7 @@ import { pesteOra, type SceltaBorgo } from '../domain/borghi';
 import type { StileContado } from '../domain/contado';
 import { bottegheBar } from './botteghe-bar';
 import { preparaSchedaTip } from './scheda-tip';
+import { scegliSoldati, soldatiOriginali } from '../battaglia/soldati-originali';
 
 /** Pagina "Fra signori": le carte dell'espansione per gli affari con gli altri signori. */
 /** Dinastia: dopo le gabelle, nei dispendimenti, la scheda che apre il menu della casata (albero, nozze, ripudio). */
@@ -754,6 +755,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (t.name === 'battaglie') ricordaBattaglie(ui.setup.battaglie = t.checked);
     if (t.name === 'aiuto') ricordaAiuto(t.checked);
     if (t.name === 'trucchi') ui.setup.trucchi = t.checked;
+    if (t.name === 'grafica') scegliSoldati(t.value === 'originali');
     if (t.name === 'count') {
       ui.setup.count = Number(t.value);
       render();
@@ -1795,6 +1797,10 @@ function renderSetup(ui: UiState, insieme = false): string {
       <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
       <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto battaglie <small>(sul campo il consigliere di guerra grida l'ordine, e nella pulsantiera lampeggiano il reparto e l'ordine da dare)</small></label>
       ${insieme ? '' : `<label class="check"><input type="checkbox" name="trucchi" ${ui.setup.trucchi ? 'checked' : ''}> Cheats abilitati <small>(per provare: in basso a destra +10.000 scudi e +500 abitanti)</small></label>`}
+      <label>Grafica <select name="grafica">
+        <option value="originali" ${soldatiOriginali() ? 'selected' : ''}>originale (disegnata da Claude)</option>
+        <option value="aoe" ${soldatiOriginali() ? '' : 'selected'}>Age of Empires II</option>
+      </select></label>
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}

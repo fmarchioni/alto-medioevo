@@ -6,6 +6,8 @@
 import { BATTAGLIA } from './percorsi';
 import { rigaAtlante } from '../ui/citta/atlanti';
 import MANIFESTO from './aoe.json';
+import NOSTRO from './originali.json';
+import { soldatiOriginali } from './soldati-originali';
 import type { Unita } from './sim';
 
 export type Rgb = [number, number, number];
@@ -26,7 +28,7 @@ export let AOE = false;
  * Il colore del feudo assediato sui suoi soldati, sulle fasce delle mura e sugli stendardi (edifici-aoe.ts), dagli stemmi
  * (src/ui/stemmi.ts), uno diverso per città dove gli smalti si ripetono; ?colore=r,g,b per provarne un altro.
  */
-const COLORI_FEUDO: Rgb[] = [
+export const COLORI_FEUDO: Rgb[] = [
   [45, 90, 220], // Taurinum: azzurro
   [190, 35, 30], // Mediolanum: la croce rossa
   [205, 155, 35], // Verona: la croce d'oro
@@ -82,7 +84,17 @@ export async function tingi(base: string, colore: Rgb, da: Rgb = [0, 0, 0]): Pro
 
 type Azione = 'va' | 'colpisce' | 'fermo' | 'muore';
 interface Cella { cols: number; cw: number; ch: number; ax: number; ay: number }
-const M = MANIFESTO as unknown as Record<string, { scala: number; azioni: Record<string, Cella> }>;
+type Manifesto = Record<string, { scala: number; passo?: number; azioni: Record<string, Cella> }>;
+const M = MANIFESTO as unknown as Manifesto;
+/**
+ * La serie di atlanti: quella di AoE, o i soldati originali (tools/originali, in public/battaglia/originali), che si accendono con
+ * l'opzione di soldati-originali.ts. I nomi degli originali nei `fogli` cominciano con "o/", così le due serie stanno insieme.
+ */
+interface Serie { m: Manifesto; dove: string; prima: string }
+const DI_AOE: Serie = { m: M, dove: 'aoe/', prima: '' }, ORIGINALI: Serie = { m: NOSTRO as unknown as Manifesto, dove: 'originali/', prima: 'o/' };
+let serie = DI_AOE;
+/** le serie già caricate coi colori di `tinti` */
+const caricate = new Set<Serie>();
 
 /** Tipo della simulazione -> unità degli atlanti. */
 const NOME: Record<Unita['tipo'], string> = { fante: 'fante', arciere: 'arciere', milizia: 'milizia', catapulta: 'trabucco' };
@@ -137,11 +149,17 @@ export function preparaGrafica(t: Tinte): void {
     prato = undefined;
   }
   if (!AOE) return;
+  serie = soldatiOriginali() ? ORIGINALI : DI_AOE;
   const chiave = `${COLORE_FEUDO}/${COLORE_ASSALTO}/${!!t.fazione}`;
-  if (chiave === tinti) return;
-  tinti = chiave;
-  fogli.clear();
-  giro++;
+  if (chiave !== tinti) {
+    tinti = chiave;
+    fogli.clear();
+    caricate.clear();
+    giro++;
+  }
+  if (caricate.has(serie)) return;
+  caricate.add(serie);
+  if (serie === ORIGINALI) return caricaOriginali(!!t.fazione);
   for (const [nome, u] of Object.entries(M)) for (const az of Object.keys(u.azioni)) {
     if (nome === 'masso') metti('masso', carica(`${SPRITE}masso.png`));
     else if (nome === CAVALLERIA) {
@@ -159,11 +177,26 @@ export function preparaGrafica(t: Tinte): void {
   }
 }
 
+/** I soldati originali: un atlante solo per le due parti, con la squadra nera, da tingere del colore di ciascuna. */
+function caricaOriginali(fazione: boolean): void {
+  const { m, dove, prima } = ORIGINALI;
+  for (const [nome, u] of Object.entries(m)) for (const az of Object.keys(u.azioni)) {
+    const base = `${BATTAGLIA}${dove}${nome}`;
+    if (nome === 'masso') metti(`${prima}masso`, carica(`${base}.png`));
+    else if (nome !== CAVALLERIA && (nome === RE || DI_FAZIONE.test(nome)) && !fazione) continue;
+    else {
+      if (nome !== RE) metti(`${prima}${nome}-${az}-att`, tingi(`${base}-${az}`, COLORE_ASSALTO));
+      if (nome === CAVALLERIA || (nome !== 'trabucco' && !DI_FAZIONE.test(nome))) metti(`${prima}${nome}-${az}-dif`, tingi(`${base}-${az}`, COLORE_FEUDO));
+    }
+  }
+}
+
 /** Disegna l'unità col punto a terra in (x, y), all'istante `t` della battaglia; false se il suo atlante non è ancora pronto. */
 export function unitaAoe(ctx: CanvasRenderingContext2D, u: Unita, x: number, y: number, t: number): boolean {
   // l'aspetto della fazione (Setup.aspetto); l'ariete batte ogni ARIETE.ogni secondi, i cavalli fanno passi più lunghi
-  const nome = u.aspetto && M[u.aspetto] ? u.aspetto : NOME[u.tipo], m = M[nome], { dura, parte, ogni } = u.ariete ? { dura: 1.6, parte: 0.5, ogni: 3 } : TEMPI[u.tipo];
-  const passo = u.ariete ? 1 : u.cavallo ? 1.5 : PASSO[u.tipo];
+  // finché gli originali non sono pronti resta l'atlante di AoE, se c'è
+  const nome = u.aspetto && M[u.aspetto] ? u.aspetto : NOME[u.tipo], nostri = serie === ORIGINALI && foglio(`o/${nome}-va-${u.parte}`), { m: atlanti, prima } = nostri ? ORIGINALI : DI_AOE, m = atlanti[nome], { dura, parte, ogni } = u.ariete ? { dura: 1.6, parte: 0.5, ogni: 3 } : TEMPI[u.tipo];
+  const passo = m.passo ?? (u.ariete ? 1 : u.cavallo ? 1.5 : PASSO[u.tipo]);
   let az: Azione, k: number;
   if (u.morto !== undefined) [az, k] = ['muore', Math.min(0.999, (t - u.morto) / CADUTA[u.tipo])];
   else if (u.va) [az, k] = ['va', (((u.passo / passo + u.id * 0.37) % 1) + 1) % 1];
@@ -171,7 +204,7 @@ export function unitaAoe(ctx: CanvasRenderingContext2D, u: Unita, x: number, y: 
   // la rincorsa del colpo dopo: solo per chi sta combattendo (ha colpito da poco)
   else if (u.colpo < 2.5 * ogni && u.cd > 0 && u.cd < parte * dura) [az, k] = ['colpisce', parte - u.cd / dura];
   else [az, k] = ['fermo', (t * 0.25 + u.id * 0.131) % 1];
-  const c = m.azioni[az], img = foglio(`${nome}-${az}-${u.parte}`);
+  const c = m.azioni[az], img = foglio(`${prima}${nome}-${az}-${u.parte}`);
   if (!img) return false;
   const col = Math.min(c.cols - 1, Math.floor(k * c.cols)), riga = rigaAtlante(u.fx, u.fy), s = m.scala;
   ctx.drawImage(img, col * c.cw, riga * c.ch, c.cw, c.ch, x - c.ax * s, y - c.ay * s, c.cw * s, c.ch * s);
@@ -184,9 +217,9 @@ const ritratti = new Map<string, string>();
  * (in alto a destra), ritagliato e scalato in un quadrato di `lato` pixel. Un indirizzo data:, o '' se l'atlante non è pronto.
  */
 export function ritrattoAoe(nome: 'fante' | 'arciere' | 'trabucco' | 'cav-cavaliere', lato = 40): string {
-  const fatto = ritratti.get(`${nome}/${tinti}`);
+  const { m: atlanti, prima } = serie, fatto = ritratti.get(`${prima}${nome}/${tinti}`);
   if (fatto) return fatto;
-  const m = M[nome], c = m?.azioni.fermo, img = foglio(`${nome}-fermo-att`);
+  const m = atlanti[nome], c = m?.azioni.fermo, img = foglio(`${prima}${nome}-fermo-att`);
   if (!AOE || !c || !img) return '';
   const riga = rigaAtlante(1, -1), tela = document.createElement('canvas');
   // il fotogramma intero, poi si ritaglia la parte non trasparente
@@ -204,13 +237,13 @@ export function ritrattoAoe(nome: 'fante' | 'arciere' | 'trabucco' | 'cav-cavali
   g.imageSmoothingEnabled = k < 1;
   g.drawImage(t, x0, y0, w, h, (lato - w * k) / 2, lato - 2 - h * k, w * k, h * k);
   const url = tela.toDataURL();
-  ritratti.set(`${nome}/${tinti}`, url);
+  ritratti.set(`${prima}${nome}/${tinti}`, url);
   return url;
 }
 
 /** Il masso del trabucco in volo, che gira su sé stesso; false se non è pronto. */
 export function massoAoe(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): boolean {
-  const c = M.masso.azioni.vola, img = foglio('masso'), s = 0.6;
+  const c = serie.m.masso.azioni.vola, img = foglio(`${serie.prima}masso`), s = 0.6;
   if (!img) return false;
   const col = Math.floor(t * 15) % c.cols;
   ctx.drawImage(img, col * c.cw, 0, c.cw, c.ch, x - c.ax * s, y - c.ay * s, c.cw * s, c.ch * s);

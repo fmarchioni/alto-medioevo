@@ -4,18 +4,28 @@
  * 100 fotogrammi di AoE (qui CROLLO secondi) e restano macerie; i tratti, che in AoE non hanno crollo, sprofondano nella polvere.
  * I due tratti ai lati della porta diventano le sue torri, come in AoE, dove la porta è un arco fra due torri a tre tessere l'una
  * dall'altra: qui le torri sono a due, e si spostano di mezza tessera verso l'esterno (scartoTorre), con chi ci sta sopra.
+ * Con l'opzione di soldati-originali.ts gli stessi pezzi sono quelli disegnati da noi, e anche i tratti si sbriciolano (crollo-no, -ne).
  */
 import { BASE, BATTAGLIA } from './percorsi';
 import { depthOf, TH, toWorld, TW } from '../ui/citta/iso';
 import { EDIFICI_AOE } from '../ui/citta/edifici-aoe';
-import { carica, COLORE_FEUDO, tingi } from './grafica-aoe';
+import { carica, COLORE_FEUDO, tingi, type Rgb } from './grafica-aoe';
 import MANIFESTO from './edifici.json';
+import NOSTRE from './edifici-originali.json';
+import { soldatiOriginali } from './soldati-originali';
 import type { Struttura } from './sim';
 
 interface Pezzo { cols: number; cw: number; ch: number; ax: number; ay: number; scala: number }
 const M = MANIFESTO as Record<string, Pezzo>;
+/**
+ * Torri, mura, porte e stendardo disegnati da noi (tools/originali/torri.ts e mura.ts, in public/battaglia/originali): stessi fotogrammi di quelli di
+ * AoE, si usano con l'opzione di soldati-originali.ts. Nei `fogli` il nome comincia con "o/", così le due serie stanno insieme.
+ */
+const O = NOSTRE as Record<string, Pezzo>;
 /** secondi del crollo di torri e porte, e dello sprofondare di un tratto */
 const CROLLO = 2.6, SPROFONDA = 0.9;
+/** secondi del crollo di un tratto originale: è più basso, cade prima */
+const CROLLO_TRATTO = 2;
 /** px di mondo di cui l'arco della porta entra nella torre di dietro */
 const ENTRA = 12;
 /** Lo stendardo in cima alle torri in piedi: px di mondo fra il piede della torre e quello dell'asta; secondi di un giro del vento. */
@@ -24,23 +34,32 @@ const SVENTOLA = 4;
 
 const fogli = new Map<string, HTMLCanvasElement | HTMLImageElement | null>();
 const foglio = (n: string) => fogli.get(n) ?? undefined;
-/** il colore con cui sono tinti gli atlanti caricati: cambiando feudo si ritingono */
+/** L'atlante originale di un pezzo, se l'opzione è accesa e l'atlante è pronto e del colore giusto. */
+const nostro = (n: string) => (O[n] && soldatiOriginali() && tinti.get(`o/${n}`) === tinta ? foglio(`o/${n}`) : undefined);
+/** il colore chiesto per ultimo, e quello con cui è (o sta per essere) tinto ogni atlante: cambiando feudo si ritingono */
 let tinta = '';
-/** Carica gli atlanti e li tinge col colore del feudo; `pronto` a ognuno finito (la pagina ridisegna). */
-export function caricaEdifici(pronto: () => void): void {
-  if (COLORE_FEUDO.join() !== tinta) {
-    fogli.clear();
-    tinta = COLORE_FEUDO.join();
-  }
-  for (const n of Object.keys(M)) {
-    if (fogli.has(n)) continue;
-    fogli.set(n, null);
-    void tingi(`${BATTAGLIA}aoe/edificio-${n}`, COLORE_FEUDO).then(t => {
+const tinti = new Map<string, string>();
+/**
+ * Carica gli atlanti e li tinge col colore del feudo (di suo quello della battaglia); `pronto` a ognuno finito (la pagina
+ * ridisegna). Si può richiamare: rifà solo quelli di un altro colore, e finché non sono pronti restano quelli di prima.
+ */
+export function caricaEdifici(pronto: () => void, colore: Rgb = COLORE_FEUDO): void {
+  const mia = (tinta = colore.join());
+  const metti = (n: string, base: string) => {
+    if (tinti.get(n) === mia) return;
+    tinti.set(n, mia);
+    void tingi(`${BATTAGLIA}${base}`, colore).then(t => {
+      // arrivato tardi: nel frattempo si è chiesto un altro colore
+      if (tinti.get(n) !== mia) return;
       fogli.set(n, t);
       pronto();
+    }).catch(() => {
+      if (tinti.get(n) === mia) tinti.delete(n);
     });
-  }
-  carica(`${BASE}sprites/edifici-aoe/mulino.png`).then(i => {
+  };
+  for (const n of Object.keys(M)) metti(n, `aoe/edificio-${n}`);
+  if (soldatiOriginali()) for (const n of Object.keys(O)) metti(`o/${n}`, `originali/edificio-${n}`);
+  if (!mulino) carica(`${BASE}sprites/edifici-aoe/mulino.png`).then(i => {
     mulino = i;
     pronto();
   }).catch(() => undefined);
@@ -86,7 +105,8 @@ const danno = (s: Struttura) => (s.hp >= s.max * 0.75 ? 0 : s.hp >= s.max * 0.5 
 
 /** Un fotogramma di un pezzo col punto a terra in (x, y). */
 function stampa(ctx: CanvasRenderingContext2D, nome: string, col: number, x: number, y: number, bassa = 0): boolean {
-  const p = M[nome], img = foglio(nome);
+  const nostra = nostro(nome);
+  const p = nostra ? O[nome] : M[nome], img = nostra ?? foglio(nome);
   if (!img) return false;
   const k = p.scala, disegna = (yy: number) => ctx.drawImage(img, col * p.cw, 0, p.cw, p.ch, x - p.ax * k, yy - p.ay * k, p.cw * k, p.ch * k);
   const t = bassa > 0 ? TAGLIO(nome, bassa) : null;
@@ -129,11 +149,13 @@ function TAGLIO(nome: string, bassa: number): { f: (dx: number) => number; b: nu
   return null;
 }
 
+/** Quanti fotogrammi ha un pezzo (il crollo dei tratti c'è solo fra gli originali). */
+const colonne = (nome: string) => (M[nome] ?? O[nome]).cols;
 /** Il fotogramma di chi crolla: 0 intero, poi il crollo, l'ultimo le macerie. */
-const fotogrammaCrollo = (nome: string, s: Struttura, t: number) => {
+const fotogrammaCrollo = (nome: string, s: Struttura, t: number, dura = CROLLO) => {
   if (!s.giu) return 0;
-  const da = cadute.get(s), n = M[nome].cols;
-  return da === undefined ? n - 1 : Math.min(n - 1, 1 + Math.floor(((t - da) / CROLLO) * (n - 2)));
+  const da = cadute.get(s), n = colonne(nome);
+  return da === undefined ? n - 1 : Math.min(n - 1, 1 + Math.floor(((t - da) / dura) * (n - 2)));
 };
 
 /** Quale pezzo per una struttura forte: il nome dell'atlante e la colonna, o il tratto che sprofonda. */
@@ -147,6 +169,8 @@ function pezzo(s: Struttura, vicino: Vicino, t: number): { nome: string; col: nu
   if (kind === 'torre' || portaAccanto(s, vicino)) return s.giu ? { nome: 'torre', col: fotogrammaCrollo('torre', s, t) } : { nome: 'pilastro', col: danno(s) };
   const nome = sprite === 'mura-ne' ? 'tratto-ne' : 'tratto-no';
   if (!s.giu) return { nome, col: danno(s) };
+  const rovina = sprite === 'mura-ne' ? 'crollo-ne' : 'crollo-no';
+  if (nostro(rovina)) return { nome: rovina, col: fotogrammaCrollo(rovina, s, t, CROLLO_TRATTO) };
   const da = cadute.get(s), k = da === undefined ? 1 : (t - da) / SPROFONDA;
   return k >= 1 ? { nome: 'macerie', col: 0 } : { nome, col: 3, giu: k };
 }
@@ -170,8 +194,8 @@ function prisma(ctx: CanvasRenderingContext2D, gx: number, gy: number, dx = 0): 
 export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino: Vicino, t: number, cose: { d: number; f: () => void }[]): boolean {
   if (!s.forte) return s.o.sprite === 'mulino' && disegnaMulino(ctx, s, cose);
   const { nome, col, giu } = pezzo(s, vicino, t);
-  if (!foglio(nome)) return false;
-  const [sx, sy] = scartoTorre(s, vicino), c = toWorld(s.o.gx + 0.5 + sx, s.o.gy + 0.5 + sy), d = depthOf(s.o.gx, s.o.gy, 1) + sx + sy - (nome === 'macerie' || (s.giu && col === M[nome].cols - 1) ? 1 : 0);
+  if (!foglio(nome) && !nostro(nome)) return false;
+  const [sx, sy] = scartoTorre(s, vicino), c = toWorld(s.o.gx + 0.5 + sx, s.o.gy + 0.5 + sy), d = depthOf(s.o.gx, s.o.gy, 1) + sx + sy - (nome === 'macerie' || (s.giu && col === colonne(nome) - 1) ? 1 : 0);
   if (giu !== undefined) {
     // il tratto senza crollo: affonda sotto la linea di terra mentre sbiadisce
     const p = M[nome];
@@ -213,8 +237,10 @@ export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino:
   return true;
 }
 
-/** Di quanti px (dell'atlante) sale la grata della porta aperta: abbastanza da lasciar passare un cavaliere. */
+/** Di quanti px (dell'atlante di AoE) sale la grata della porta aperta: abbastanza da lasciar passare un cavaliere. */
 const SALE = 75;
+/** quella originale sale meno: le punte restano in vista sotto l'arco */
+const SALE_NOSTRA = 60;
 let telaGrata: HTMLCanvasElement | undefined;
 
 /**
@@ -224,17 +250,22 @@ let telaGrata: HTMLCanvasElement | undefined;
  */
 function portaAperta(ctx: CanvasRenderingContext2D, s: Struttura, x: number, y: number): boolean {
   const k = s.aperta ?? 0, l = s.o.flip ? 'ne' : 'no';
-  const arco = foglio(`arco-${l}`), grata = foglio(`grata-${l}`), varco = foglio(`varco-${l}`);
+  // i tre pezzi sono della stessa serie: tutti nostri o tutti di AoE
+  const tre = ['arco', 'grata', 'varco'].map(n => `${n}-${l}`), nostri = tre.map(nostro), miei = nostri.every(Boolean), S = miei ? O : M;
+  if (!miei && nostri.some(Boolean)) return false;
+  const [arco, grata, varco] = miei ? nostri : tre.map(foglio);
   if (k <= 0 || s.giu || s.hp < s.max || !arco || !grata || !varco) return false;
   stampa(ctx, `arco-${l}`, 0, x, y, s.bassa ?? 0);
-  const G = M[`grata-${l}`], V = M[`varco-${l}`];
+  const G = S[`grata-${l}`], V = S[`varco-${l}`];
+  // con la porta più bassa scende anche il varco: la grata alzata non deve vedersi davanti al muro sopra l'arco
+  const giu = miei ? s.bassa ?? 0 : 0;
   const t = (telaGrata ??= document.createElement('canvas'));
   [t.width, t.height] = [V.cw, V.ch];
   const g = t.getContext('2d')!;
-  g.drawImage(grata, V.ax - G.ax, V.ay - G.ay - Math.round(k * SALE));
+  g.drawImage(grata, V.ax - G.ax, V.ay - G.ay - Math.round((k * (miei ? SALE_NOSTRA : SALE) * M[`grata-${l}`].scala) / G.scala + giu / G.scala));
   g.globalCompositeOperation = 'destination-in';
   g.drawImage(varco, 0, 0);
   g.globalCompositeOperation = 'source-over';
-  ctx.drawImage(t, x - V.ax * V.scala, y - V.ay * V.scala, V.cw * V.scala, V.ch * V.scala);
+  ctx.drawImage(t, x - V.ax * V.scala, y - V.ay * V.scala + giu, V.cw * V.scala, V.ch * V.scala);
   return true;
 }

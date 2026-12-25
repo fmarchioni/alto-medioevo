@@ -13,8 +13,11 @@ import { staParlando } from '../speaker';
 import { Assets, casaAoe } from './assets';
 import { CASE_AOE } from './case-aoe';
 import { ATLANTE_AOE_BASE, ATLANTE_AOE_SCALA } from './atlanti-aoe';
+import { ATLANTI_ORIGINALI, ORIGINALI_SCALA } from './atlanti-originali';
+import { pulsanteOmini, soldatiOriginali } from '../../battaglia/soldati-originali';
 import { EDIFICI_AOE } from './edifici-aoe';
 import { caricaEdifici, edificioAoe } from '../../battaglia/edifici-aoe';
+import { COLORI_FEUDO } from '../../battaglia/grafica-aoe';
 import MURA_AOE from '../../battaglia/edifici.json';
 import type { Struttura } from '../../battaglia/sim';
 import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, graficaAoe, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
@@ -403,13 +406,13 @@ function createCity(): City {
   // ------------------------------------------------------------ figure del fotogramma
 
   /** Chi ha l'atlante a 8 direzioni (atlanti.ts): la riga secondo la direzione, la colonna secondo il passo; niente specchio né saltello. */
-  const atlasFigure = (w: Walker & { lavora?: boolean }, img: HTMLImageElement, scala = 1, linea = ATLANTE_BASE): Figure | null => {
+  const atlasFigure = (w: Walker & { lavora?: boolean }, img: HTMLImageElement, scala = 1, linea = ATLANTE_BASE, lungo = PASSO_LUNGO.has(w.sprite) ? PASSO_BESTIA : PASSO_PERSONA): Figure | null => {
     if (w.alpha <= 0.02) return null;
     const pose = poseOf(w), p = toWorld(pose.gx, pose.gy);
     // fermo, l'omino guarda dove andava; la prima colonna è il passo a gambe quasi unite
     const riga = rigaAtlante(pose.dx, pose.dy);
     // al lavoro i fotogrammi vanno col tempo (un colpo al secondo), sfasati fra un omino e l'altro
-    const col = w.lavora ? Math.floor(clock * LAVORO_FPS + w.cum.length * 1.7) % ATLANTE_COLONNE : w.moving ? passoAtlante(w.pos, PASSO_LUNGO.has(w.sprite) ? PASSO_BESTIA : PASSO_PERSONA, w.cum.length * 0.37 + w.side * 9) : 0;
+    const col = w.lavora ? Math.floor(clock * LAVORO_FPS + w.cum.length * 1.7) % ATLANTE_COLONNE : w.moving ? passoAtlante(w.pos, lungo, w.cum.length * 0.37 + w.side * 9) : 0;
     const cw = img.naturalWidth / ATLANTE_COLONNE, ch = img.naturalHeight / ATLANTE_RIGHE;
     const wd = cw * K * PEOPLE * scala, ht = ch * K * PEOPLE * scala, base = linea * K * PEOPLE * scala;
     const x = p.x - wd / 2, y = p.y - ht + base + 3, alpha = w.alpha;
@@ -436,6 +439,9 @@ function createCity(): City {
     if (w.ritorno && w.dir < 0) return walkerFigure({ ...w, sprite: w.ritorno, ritorno: undefined, lavoro: undefined }, dt);
     // la prova con gli omini di Age of Empires II (atlanti.ts, graficaAoe): c'è l'atlante solo se è acceso
     const aoe = w.torch ? undefined : assets.get(`aoe:${w.sprite}`);
+    // gli omini originali, se accesi; finché non arrivano restano quelli di AoE
+    const nostro = aoe && soldatiOriginali() ? assets.get(`originale:${w.sprite}`) : undefined;
+    if (nostro) return atlasFigure(w, nostro, ORIGINALI_SCALA, ATLANTI_ORIGINALI[w.sprite].base, ATLANTI_ORIGINALI[w.sprite].passo);
     if (aoe) return atlasFigure(w, aoe, ATLANTE_AOE_SCALA[w.sprite], ATLANTE_AOE_BASE[w.sprite]);
     // i paesani che solo AoE disegna: senza, si mostrano come il contadino o la contadina
     if (SOSTITUTI[w.sprite]) return walkerFigure({ ...w, sprite: SOSTITUTI[w.sprite], lavora: false }, dt);
@@ -681,7 +687,13 @@ function createCity(): City {
   // ---- le mura di AoE (gli atlanti del campo di battaglia, src/battaglia/edifici-aoe.ts): tratti, porte, torri e torri di guardia.
   // Finché gli atlanti non sono pronti la città mostra le mura dipinte; la breccia dell'assedio resta quella dipinta (AoE non ha un
   // tratto rotto da fermo)
-  let muraPronte = 0, muraCaricate = false;
+  let muraPronte = 0;
+  /** gli atlanti nel colore della città che si guarda (la battaglia può averli tinti di un altro) */
+  const caricaMura = (m: CityModel) => caricaEdifici(() => {
+    muraPronte++;
+    staticDirty = true;
+    invalidate();
+  }, COLORI_FEUDO[m.feudo ?? 0]);
   const MURA_PEZZI = Object.keys(MURA_AOE).length;
   /** px di mondo tolti alle mura di AoE (alte 42) per livello 0..5; la cerchia interna (del palazzo) perde sempre almeno MURA_INTERNA, perché si veda la città */
   const MURA_BASSE = [0, 18, 14, 9, 4, 0], MURA_INTERNA = 16, MURA_BASSA_MAX = 22;
@@ -1048,17 +1060,18 @@ function createCity(): City {
     invalidate();
   });
 
+  const omini = aoeAcceso && ctx ? pulsanteOmini(() => {
+    if (soldatiOriginali()) assets.caricaOriginali();
+    if (model) caricaMura(model);
+    staticDirty = true;
+    invalidate();
+  }) : null;
   return {
     show(slot, next, nextScene) {
       if (canvas.parentElement !== slot) slot.appendChild(canvas);
-      if (ctx && aoeAcceso && !muraCaricate) {
-        muraCaricate = true;
-        caricaEdifici(() => {
-          muraPronte++;
-          staticDirty = true;
-          invalidate();
-        });
-      }
+      if (omini && omini.parentElement !== slot) slot.appendChild(omini);
+      if (omini && soldatiOriginali()) assets.caricaOriginali();
+      if (ctx && aoeAcceso) caricaMura(next);
       if (ctx) assets.load(() => {
         staticDirty = true;
         invalidate();

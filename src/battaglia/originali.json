@@ -1,0 +1,593 @@
+{
+ "fante": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 80,
+    "ch": 62,
+    "ax": 40,
+    "ay": 53
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 106,
+    "ch": 94,
+    "ax": 53,
+    "ay": 81
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 74,
+    "ch": 59,
+    "ax": 37,
+    "ay": 54
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 96,
+    "ch": 85,
+    "ax": 48,
+    "ay": 62
+   }
+  }
+ },
+ "arciere": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 40,
+    "ch": 62,
+    "ax": 20,
+    "ay": 53
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 56,
+    "ch": 70,
+    "ax": 28,
+    "ay": 64
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 36,
+    "ch": 59,
+    "ax": 18,
+    "ay": 54
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 90,
+    "ch": 88,
+    "ax": 45,
+    "ay": 65
+   }
+  }
+ },
+ "milizia": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 92,
+    "ch": 61,
+    "ax": 46,
+    "ay": 52
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 128,
+    "ch": 68,
+    "ax": 64,
+    "ay": 59
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 58,
+    "ax": 44,
+    "ay": 53
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 116,
+    "ch": 94,
+    "ax": 58,
+    "ay": 62
+   }
+  }
+ },
+ "cav-huszar": {
+  "scala": 0.4188,
+  "passo": 1.1,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 93,
+    "ax": 44,
+    "ay": 78
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 94,
+    "ch": 110,
+    "ax": 47,
+    "ay": 98
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 89,
+    "ax": 44,
+    "ay": 77
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 142,
+    "ch": 112,
+    "ax": 71,
+    "ay": 77
+   }
+  }
+ },
+ "cav-arciere": {
+  "scala": 0.4188,
+  "passo": 1.1,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 86,
+    "ax": 44,
+    "ay": 71
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 91,
+    "ax": 44,
+    "ay": 79
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 88,
+    "ch": 81,
+    "ax": 44,
+    "ay": 69
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 110,
+    "ch": 100,
+    "ax": 62,
+    "ay": 69
+   }
+  }
+ },
+ "cav-cavaliere": {
+  "scala": 0.4188,
+  "passo": 1.1,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 94,
+    "ax": 50,
+    "ay": 79
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 124,
+    "ch": 96,
+    "ax": 62,
+    "ay": 84
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 91,
+    "ax": 50,
+    "ay": 79
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 178,
+    "ch": 121,
+    "ax": 89,
+    "ay": 78
+   }
+  }
+ },
+ "cav-catafratto": {
+  "scala": 0.4188,
+  "passo": 1.1,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 94,
+    "ax": 50,
+    "ay": 79
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 124,
+    "ch": 96,
+    "ax": 62,
+    "ay": 84
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 91,
+    "ax": 50,
+    "ay": 79
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 178,
+    "ch": 121,
+    "ax": 89,
+    "ay": 78
+   }
+  }
+ },
+ "cav-cammello": {
+  "scala": 0.4188,
+  "passo": 1.1,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 114,
+    "ax": 50,
+    "ay": 99
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 124,
+    "ch": 115,
+    "ax": 62,
+    "ay": 103
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 100,
+    "ch": 111,
+    "ax": 50,
+    "ay": 99
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 206,
+    "ch": 148,
+    "ax": 103,
+    "ay": 97
+   }
+  }
+ },
+ "fante-huskarl": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 80,
+    "ch": 62,
+    "ax": 40,
+    "ay": 53
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 106,
+    "ch": 94,
+    "ax": 53,
+    "ay": 81
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 74,
+    "ch": 58,
+    "ax": 37,
+    "ay": 53
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 96,
+    "ch": 83,
+    "ax": 48,
+    "ay": 60
+   }
+  }
+ },
+ "fante-variago": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 60,
+    "ch": 70,
+    "ax": 30,
+    "ay": 61
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 110,
+    "ch": 114,
+    "ax": 55,
+    "ay": 86
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 52,
+    "ch": 66,
+    "ax": 26,
+    "ay": 61
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 110,
+    "ch": 93,
+    "ax": 55,
+    "ay": 67
+   }
+  }
+ },
+ "fante-lanciere": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 104,
+    "ch": 65,
+    "ax": 52,
+    "ay": 56
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 142,
+    "ch": 72,
+    "ax": 71,
+    "ay": 62
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 102,
+    "ch": 62,
+    "ax": 51,
+    "ay": 57
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 130,
+    "ch": 95,
+    "ax": 65,
+    "ay": 64
+   }
+  }
+ },
+ "brig-fante": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 80,
+    "ch": 60,
+    "ax": 40,
+    "ay": 51
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 106,
+    "ch": 94,
+    "ax": 53,
+    "ay": 81
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 74,
+    "ch": 56,
+    "ax": 37,
+    "ay": 51
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 95,
+    "ch": 83,
+    "ax": 47,
+    "ay": 60
+   }
+  }
+ },
+ "brig-mazza": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 62,
+    "ch": 64,
+    "ax": 31,
+    "ay": 55
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 90,
+    "ch": 87,
+    "ax": 45,
+    "ay": 74
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 56,
+    "ch": 61,
+    "ax": 28,
+    "ay": 56
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 90,
+    "ch": 91,
+    "ax": 45,
+    "ay": 68
+   }
+  }
+ },
+ "brig-arciere": {
+  "scala": 0.4188,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 40,
+    "ch": 62,
+    "ax": 20,
+    "ay": 53
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 56,
+    "ch": 70,
+    "ax": 28,
+    "ay": 64
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 36,
+    "ch": 59,
+    "ax": 18,
+    "ay": 54
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 90,
+    "ch": 88,
+    "ax": 45,
+    "ay": 65
+   }
+  }
+ },
+ "re": {
+  "scala": 0.4949,
+  "passo": 0.62,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 44,
+    "ch": 63,
+    "ax": 22,
+    "ay": 54
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 38,
+    "ch": 59,
+    "ax": 19,
+    "ay": 54
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 38,
+    "ch": 59,
+    "ax": 19,
+    "ay": 54
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 94,
+    "ch": 88,
+    "ax": 47,
+    "ay": 65
+   }
+  }
+ },
+ "ariete": {
+  "scala": 0.4188,
+  "passo": 1,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 142,
+    "ch": 130,
+    "ax": 71,
+    "ay": 108
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 172,
+    "ch": 130,
+    "ax": 86,
+    "ay": 108
+   },
+   "fermo": {
+    "cols": 30,
+    "cw": 140,
+    "ch": 130,
+    "ax": 70,
+    "ay": 108
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 142,
+    "ch": 141,
+    "ax": 71,
+    "ay": 107
+   }
+  }
+ },
+ "trabucco": {
+  "scala": 0.4188,
+  "passo": 1.6,
+  "azioni": {
+   "va": {
+    "cols": 30,
+    "cw": 164,
+    "ch": 121,
+    "ax": 82,
+    "ay": 96
+   },
+   "colpisce": {
+    "cols": 30,
+    "cw": 232,
+    "ch": 259,
+    "ax": 116,
+    "ay": 219
+   },
+   "fermo": {
+    "cols": 1,
+    "cw": 144,
+    "ch": 158,
+    "ax": 72,
+    "ay": 122
+   },
+   "muore": {
+    "cols": 30,
+    "cw": 286,
+    "ch": 206,
+    "ax": 143,
+    "ay": 138
+   }
+  }
+ },
+ "masso": {
+  "scala": 1,
+  "passo": 0.62,
+  "azioni": {
+   "vola": {
+    "cols": 30,
+    "cw": 22,
+    "ch": 20,
+    "ax": 11,
+    "ay": 10
+   }
+  }
+ }
+}

@@ -32,7 +32,7 @@ export const VERONA: Copione = {
     {
       titolo: "Atto primo: l'ambasceria oltralpe",
       luogo: 'Ratisbona, in Baviera',
-      arte: 'fiera-spedizioni',
+      arte: 'impresa-verona-1',
       inizio: 'apertura',
       tranello: { chi: 'anselmo', testo: "Signore, re Ugo ha spie anche sul Brennero, e una sedeva alla vostra tavola. Quel che avete detto è arrivato a Pavia prima che voi arrivaste a Ratisbona, e Arnolfo ha ricevuto una lettera del re piena di promesse. Il duca dice che ci penserà: l'anno prossimo." },
       alleati: [2, "Signore, con un solo amico re Ugo ci schiaccia prima che i Bavaresi abbiano sellato i cavalli. Si riprova l'anno prossimo."],
@@ -78,7 +78,7 @@ export const VERONA: Copione = {
     {
       titolo: "Atto secondo: la battaglia dell'Adige",
       luogo: "Sull'Adige, davanti a Verona",
-      arte: 'franchi',
+      arte: 'impresa-verona-2',
       inizio: 'consiglio',
       tranello: { chi: 'ardengo', testo: "Signore, il piano era buono, ma un barcaiolo dell'Adige l'ha venduto ai Borgognoni per una botte di vino. Ugo ci ha aspettati proprio dove volevamo sorprenderlo, e Arnolfo è tornato oltre le Alpi." },
       nodi: [
@@ -99,7 +99,7 @@ export const VERONA: Copione = {
     {
       titolo: 'Atto terzo: il giudizio di Pavia',
       luogo: 'Pavia',
-      arte: 'legato',
+      arte: 'impresa-verona-3',
       inizio: 'milone',
       tranello: { chi: 'anselmo', testo: "Signore, davanti al tribunale quella frase è stata la corda per impiccarvi. Il conte palatino l'ha fatta scrivere negli atti, re Ugo ha sorriso, e il giudizio è rinviato. Torniamo a Verona senza corona." },
       nodi: [

@@ -29,7 +29,7 @@ export const ROMA: Copione = {
     {
       titolo: 'Atto primo: le nozze di Marozia',
       luogo: 'Roma',
-      arte: 'nozze',
+      arte: 'impresa-roma-1',
       inizio: 'apertura',
       tranello: { chi: 'anselmo', testo: "Signore, Roma è una città di finestre, e dietro ogni finestra c'è un orecchio. Quel che avete detto è arrivato a Marozia prima di cena, e da Marozia a Ugo prima del dolce. I Borgognoni raddoppiano le guardie, e chi doveva congiurare con voi ora fa finta di non conoscervi." },
       alleati: [2, "Un alleato solo non basta per sollevare Roma, signore: la congiura resta un discorso da osteria. Si riprova fra un anno, alle prossime nozze. Con Marozia, ce n'è sempre una."],
@@ -83,7 +83,7 @@ export const ROMA: Copione = {
     {
       titolo: "Atto secondo: Castel Sant'Angelo",
       luogo: 'Roma',
-      arte: 'rivolta',
+      arte: 'impresa-roma-2',
       inizio: 'schiaffo',
       tranello: { chi: 'ardengo', testo: "Signore, il segnale doveva restare segreto, ma un chierichetto l'ha detto a sua madre, e sua madre lava le camicie dei Borgognoni. Sul castello ci aspettavano con l'olio bollente, e i rioni sono scappati al primo pentolone." },
       nodi: [
@@ -106,7 +106,7 @@ export const ROMA: Copione = {
     {
       titolo: 'Atto terzo: il Senato',
       luogo: 'Roma',
-      arte: 'console',
+      arte: 'impresa-roma-3',
       inizio: 'papa',
       tranello: { chi: 'anselmo', testo: "Signore, quella parola è caduta male nella sala: le famiglie si sono guardate, il Papa ha chiuso gli occhi, e Crescenzio è uscito sbattendo la porta. Prima di sera c'erano tre congiure e nessun Senato." },
       nodi: [

@@ -108,7 +108,8 @@ export function renderIstruzioniGesta(g: Game): string {
 }
 
 /** La scena: la replica se c'è, altrimenti il nodo a cui si è. La prima volta, prima la pagina delle istruzioni. */
-export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string {
+export function renderGesta(g: Game, r0?: ReplicaGesta, animate = false): string {
+  let r = r0;
   const s = g.scenaGesta(), gs = s?.gesta ?? g.player.regno?.carta?.gesta;
   if (!gs) return '';
   if (!r && daLeggere(g)) return renderIstruzioniGesta(g);
@@ -117,6 +118,7 @@ export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string 
     const risposta = r.risposta ? speechBox(chi(gs, r.chi), r.risposta) : '';
     if (!r.fine) return `${testa(gs, r.atto, r.luogo, r.arte)}${detto}${risposta}<p class="preview">${esc(r.nota)}</p><div class="btns"><button data-act="gestaAvanti" class="primary">Avanti</button></div>`;
     const f = r.fine;
+    if (f.esito === 'compiuta') r = { ...r, arte: `impresa-${gs.id}-fine` };
     const nota = f.esito === 'compiuta' ? (g.state.dinastia ? `La grande impresa è compiuta: la casata ne ha ${PRESTIGIO_IMPRESA} di prestigio.` : 'La grande impresa è compiuta: a fine anno salite al trono.')
       : f.esito === 'avanti' ? "L'atto è riuscito. Il prossimo, l'anno che viene."
       : `L'atto è fallito: la penale della carta, e l'atto si rifà fra due anni.`;
@@ -125,7 +127,10 @@ export function renderGesta(g: Game, r?: ReplicaGesta, animate = false): string 
   }
   if (!s) return '';
   const { atto, nodo } = s;
-  const head = testa(gs, atto.titolo, atto.luogo, atto.arte);
+  // la caccia al fellone evaso: l'evasione finché si può mandare il Bargello, i nemici avvertiti se l'ha mancato
+  const caccia0 = nodo.tipo === 'battaglia' ? g.cacciaDellaGesta() : undefined;
+  const arte = caccia0 ? (caccia0.esito === 'scappato' ? 'caccia-traditore' : caccia0.esito ? atto.arte : 'caccia-evaso') : atto.arte;
+  const head = testa(gs, atto.titolo, atto.luogo, arte);
   if (nodo.tipo === 'dialogo') {
     const bb = g.battuteGesta();
     return `${head}${speechBox(chi(gs, nodo.chi), nodo.testo)}
@@ -158,7 +163,7 @@ export function replicaCaccia(r: { preso?: boolean; luogo?: string; fine?: FineA
     chi: nodoChi, detto: `Andate ${aLuogo(r.luogo ?? '')}, e portatemi ${nome} in catene.`,
     risposta: r.preso ? '' : `${maiuscola(aLuogo(r.luogo ?? ''))} non c'era. Qualcuno lo ha avvertito: ${nome} è scappato, ed è corso dai nemici a dire che arriviamo.`,
     nota: r.preso ? `${nome} è preso!` : 'Il Bargello lo ha mancato: la battaglia sarà più dura.',
-    atto: atto.titolo, luogo: atto.luogo, arte: atto.arte, ...(r.fine ? { fine: r.fine } : {}),
+    atto: atto.titolo, luogo: atto.luogo, arte: r.preso ? 'caccia-preso' : 'caccia-scappato', ...(r.fine ? { fine: r.fine } : {}),
   };
 }
 

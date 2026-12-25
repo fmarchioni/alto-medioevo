@@ -32,7 +32,7 @@ export const RAVENNA: Copione = {
     {
       titolo: 'Atto primo: la corte',
       luogo: 'Ravenna',
-      arte: 'visita-re',
+      arte: 'impresa-ravenna-1',
       inizio: 'apertura',
       tranello: { chi: 'anselmo', testo: "Signore, il ciambellano dell'imperatore annota tutto, e quel che avete detto è finito nel suo registro col segno sbagliato. Il registro l'ha letto l'arcivescovo, che ha subito scritto all'imperatore: la corte si fermerà a Pavia, non a Ravenna." },
       alleati: [2, "L'imperatore arriva, signore, e al concilio nessuno parlerà per noi. Così non ci si presenta: la corte si rifà l'anno prossimo, con più amici."],
@@ -86,7 +86,7 @@ export const RAVENNA: Copione = {
     {
       titolo: 'Atto secondo: il concilio',
       luogo: 'Ravenna',
-      arte: 'cattedrale',
+      arte: 'impresa-ravenna-2',
       inizio: 'apertura',
       tranello: { chi: 'anselmo', testo: "Signore, nel concilio quella parola è risuonata sotto la cupola come un tuono. L'arcivescovo l'ha ripetuta tre volte, sempre più forte, e i vescovi si sono fatti il segno della croce. L'imperatore si è alzato e ha rinviato tutto." },
       nodi: [
@@ -134,7 +134,7 @@ export const RAVENNA: Copione = {
     {
       titolo: 'Atto terzo: la scorta e il giudizio',
       luogo: 'Gli argini del Po',
-      arte: 'ungari',
+      arte: 'impresa-ravenna-3',
       inizio: 'consiglio',
       tranello: { chi: 'anselmo', testo: "Signore, quel che avete detto l'ha sentito un barcaiolo del Po, che vende notizie a chi paga meglio. Stavolta pagavano meglio i vostri nemici a corte. L'imperatore è arrivato a Pavia, ma il giudizio è rinviato e voi siete guardato storto." },
       nodi: [

@@ -95,3 +95,5 @@
 /* i briganti, senza soldati: quanti servi armare */
 .campo-battaglia .b-vignetta .scelte .servi { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
 .campo-battaglia .b-vignetta .scelte .servi input { width: 90px; font: inherit; }
+/* soldati-originali.ts: il pulsante per confrontare le due serie di soldati */
+.campo-battaglia .b-soldati { position: absolute; top: 10px; right: 10px; padding: 6px 12px; font: inherit; font-size: 13px; color: #f3e6c4; cursor: pointer; z-index: 5; }

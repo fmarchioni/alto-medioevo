@@ -6,6 +6,7 @@
  */
 import { ATLANTI, graficaAoe } from './atlanti';
 import { ATLANTI_AOE } from './atlanti-aoe';
+import { ATLANTI_ORIGINALI } from './atlanti-originali';
 import { EDIFICI_AOE } from './edifici-aoe';
 import { CASE_AOE } from './case-aoe';
 import { TW } from './iso';
@@ -152,6 +153,18 @@ export class Assets {
       const img = new Image();
       img.onload = () => this.images.set(name, img);
       img.src = spriteUrl(`persone/${name}`);
+    }
+  }
+
+  private conOriginali = false;
+  /** Gli omini disegnati da noi (tools/originali), la prima volta che si accendono. */
+  caricaOriginali(): void {
+    if (this.conOriginali || typeof Image === 'undefined') return;
+    this.conOriginali = true;
+    for (const nome of Object.keys(ATLANTI_ORIGINALI)) {
+      const img = new Image();
+      img.onload = () => this.images.set(`originale:${nome}`, img);
+      img.src = spriteUrl(`persone48-originali/${nome}`);
     }
   }
 

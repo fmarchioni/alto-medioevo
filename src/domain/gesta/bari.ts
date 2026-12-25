@@ -27,7 +27,7 @@ export const BARI: Copione = {
     {
       titolo: "Atto primo: l'ambasceria",
       luogo: 'Costantinopoli',
-      arte: 'doni-bizantini',
+      arte: 'impresa-bari-1',
       inizio: 'apertura',
       tranello: { chi: 'anselmo', testo: "Signore, a Costantinopoli ogni parola si pesa due volte, e la vostra pesava male. Al Sacro Palazzo hanno riso dietro le colonne, e un segretario ha cancellato il nostro nome dalla lista. Ci rimandano a Bari con molti inchini e nessun titolo." },
       nodi: [
@@ -72,7 +72,7 @@ export const BARI: Copione = {
     {
       titolo: "Atto secondo: l'assalto a Bari",
       luogo: 'Bari',
-      arte: 'saraceni',
+      arte: 'impresa-bari-2',
       inizio: 'consiglio',
       tranello: { chi: 'ardengo', testo: "Signore, la vostra scelta l'ha sentita anche un pescatore di troppo, che di notte è uscito in barca verso le vele dell'emiro. I Saraceni sapevano dove eravamo deboli, e da lì sono entrati. Li abbiamo ricacciati, ma il quartiere del porto brucia ancora." },
       nodi: [
@@ -95,7 +95,7 @@ export const BARI: Copione = {
     {
       titolo: 'Atto terzo: la flotta e i porti',
       luogo: 'Adriatico',
-      arte: 'fiera-spedizioni',
+      arte: 'impresa-bari-3',
       inizio: 'mare',
       tranello: { chi: 'anselmo', testo: "Signore, quella promessa l'ha saputa il doge, poi Amalfi, poi il drungario, ognuno in una versione diversa. Ora ciascuno crede che abbiate venduto il porto all'altro, e il drungario ha scritto a Costantinopoli che Bari non è un porto sicuro. Niente flotta, per quest'anno." },
       nodi: [

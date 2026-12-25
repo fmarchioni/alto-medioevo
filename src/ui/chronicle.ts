@@ -24,6 +24,7 @@ import { attacco, chiuse, luoghi, type Tono } from './cronista';
 import type { FattoOutcome } from '../domain/fatti';
 import { felloneNotizia } from './felloni';
 import { regnoNotizia } from './regno';
+import { copioneDi } from '../domain/gesta/gesta';
 
 const n = (v: number) => Math.abs(Math.floor(v)).toLocaleString('it-IT');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -253,7 +254,9 @@ function cronaca(pys: PlayerYear[], players: Player[], view: ExpansionView | nul
     // la carta del regno: chi la pesca, i passi falsi, chi la compie (quale carta, solo a cosa fatta)
     for (const f of py.of('regno')) {
       const x = regnoNotizia(f, feudo);
-      if (x) add(x.prio, x.titolo, x.testo, x.tono, x.tono === 'corona' ? { art: 'titolo-re' } : {});
+      // la grande impresa compiuta ha il dipinto della sua città
+      const fine = f.k === 'compiuta' && f.id === 'impresa' ? copioneDi(players[py.index]?.feudo ?? -1) : undefined;
+      if (x) add(x.prio, x.titolo, x.testo, x.tono, fine ? { art: `impresa-${fine.id}-fine` } : x.tono === 'corona' ? { art: 'titolo-re' } : {});
     }
     for (const f of py.of('furto')) {
       const testo = furtoSentence(f, i => (players[i] ? esc(players[i].name) : 'un signore'));

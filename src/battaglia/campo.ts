@@ -12,6 +12,7 @@ import { drawStatic, K, makeLayer, PEOPLE, place, SS, VENTO, ventoMercato, WORLD
 import { facing, stepOf } from '../ui/citta/walkers';
 import { c64ify } from '../ui/theme';
 import { cadute, caricaEdifici, edificioAoe, quotaAoe, scartoTorre } from './edifici-aoe';
+import { pulsanteSoldati } from './soldati-originali';
 import { AOE, BARRA, massoAoe, pratoAoe, preparaGrafica, ritrattoAoe, unitaAoe, type Tinte } from './grafica-aoe';
 import { Suoni } from './suoni';
 import { breveResa, PAGAMENTI, testoResa, type ModoFazioni } from './fazioni';
@@ -82,6 +83,10 @@ preparaGrafica(cfg.tinte);
 const root = Object.assign(document.createElement('div'), { className: 'campo-battaglia' });
 root.innerHTML = '<canvas class="b-campo"></canvas><div class="b-alto legno"></div><div class="b-avviso"></div><div class="b-sinistra"><div class="b-eserciti legno"></div><div class="b-consigliere" hidden></div></div><div class="b-vignetta" hidden></div><div class="b-basso legno"></div><div class="b-fine" hidden></div>';
 dove.appendChild(root);
+if (AOE) pulsanteSoldati(root, () => {
+  preparaGrafica(cfg.tinte);
+  caricaEdifici(() => (sporco = true));
+});
 const $ = (id: string) => root.querySelector<HTMLElement>(`.b-${id}`)!;
 const canvas = $('campo') as HTMLCanvasElement, ctx = canvas.getContext('2d')!;
 /** gli ascoltatori fuori dalla finestra (tasti e primo gesto per l'audio), da togliere alla chiusura */
