@@ -53,6 +53,7 @@ import { GAME_OPTIONS } from './types';
 import { cambiaFama, fineAnnoFama, pagaFazione, SCELTE_PAGATE } from './fama';
 import { annoDelPopolo, avanzamento, compiuta, contaOra, NOME_CARTA, offerteRegno, penale, possibile, REGNO, type CartaRegno, type ContestoRegno } from './regno';
 import { restaDaCostruire } from './surplus';
+import { avvisaOndate, chiIntercetta, conOndate, creaOndate, ONDATE, ondataDi, risparmiato } from './ondate';
 import { aLuogo, attoDaGiocare, attoDi, bloccoMercenari, chanceGesta, chiudiAtto, congedaMercenari, copioneDi, costoCaccia, costoMercenari, forzeGesta, GESTA, nodoDi, nuovaGesta, piazzaCaccia, piazzaMina, ricostituisci, sorteGesta, type Caccia, type FineAtto, type ForzeGesta, type StatoGesta } from './gesta/gesta';
 import { battutaDelComputer, battute, dici, type Atto, type Nodo } from './gesta/copione';
 
@@ -1887,6 +1888,11 @@ export class Game {
     delete sc.uominiTornati;
     delete sc.derubati;
     delete p.cantieri;
+    // le ondate delle fazioni, decise all'inizio della partita; gli avvisi delle amiche
+    if (conOndate(st.options) && p.patti && p.caduto === undefined) {
+      st.ondate ??= creaOndate(st.players, st.rngState.reduce((a, v) => (a ^ v) >>> 0, 0), st.q);
+      for (const x of avvisaOndate(p, st.ondate, st.q)) this.log(`ondata: i ${x.da} avvisano che nel ${900 + x.q} scendono i ${x.f}`);
+    }
     if (!st.options.borghi || p.caduto !== undefined) {
       delete sc.borghi;
       delete sc.vicine;
@@ -2331,6 +2337,7 @@ export class Game {
       const ev = EVENTS.find(e => e.id === PESTE)!;
       return this.eventoFisso({ ...ev, effect: { kind: 'serviPercent', percent: mortiPeste(this.player) } });
     }
+    if (this.visitaOndata()) return;
     if (this.ritornoGabbati()) return;
     if (this.visitaChiamata()) return;
     if (this.visitaRegno()) return;
@@ -2345,7 +2352,7 @@ export class Game {
     const p = this.player;
     // un'impresa temeraria arriva solo a chi non ne ha già una in serbo o in corso; con un'espansione ci sono solo le sue, e le decime dell'abate per chi ha un covo di briganti
     const libero = !!this.state.options.imprese && !p.impresa, impresa = libero && !this.rules;
-    const riot = p.umore === undefined ? 0 : Math.round(riotSlots(umoreOf(p)) * (ha(p, 'peppone') ? PERSONAGGI.peppone.rivolte : 1)), fuga = fugaSlots(p), attack = p.patti ? attackSlots(p) : -1;
+    const riot = p.umore === undefined ? 0 : Math.round(riotSlots(umoreOf(p)) * (ha(p, 'peppone') ? PERSONAGGI.peppone.rivolte : 1)), fuga = fugaSlots(p), attack = p.patti ? (conOndate(this.state.options) ? 0 : attackSlots(p)) : -1;
     // ricorrenza: un imprevisto non militare non torna dallo stesso signore prima di RICORRENZA_ANNI anni
     const q = this.state.q, ricorrenza = !!this.state.options.ricorrenza;
     // finché il suo fellone è in giro, la disgrazia non capita per caso (la rivolta sì: è figlia delle gabelle)
@@ -2495,6 +2502,25 @@ export class Game {
     this.sync();
     this.log(`la carta del regno: vengono i ${f}`);
     st.phase = { kind: 'evento', eventId: FACTION_EVENT[f], awaitingChoice: true, faction: f, nemici, regno: true };
+    return true;
+  }
+
+  /**
+   * L'ondata della partita Regno (src/domain/ondate.ts): nel suo anno la fazione bussa al signore al posto dell'imprevisto,
+   * se non è risparmiato; l'alleata che le va incontro ne ferma una parte per strada. Con la peste in città arriva l'anno dopo.
+   */
+  private visitaOndata(): boolean {
+    const st = this.state, p = this.player, o = ondataDi(p, st.ondate, st.q);
+    if (!o || !p.patti || !conOndate(st.options)) return false;
+    p.ondateSubite = [...(p.ondateSubite ?? []), o.q];
+    if (risparmiato(p, o.f) || (o.f === 'ungari' && p.grano < UNGARI_GRANO_MIN)) {
+      this.log(`ondata: i ${o.f} risparmiano il feudo`);
+      return false;
+    }
+    const intera = Math.round(hordeSize(o.f, st.q, o.r) * ONDATE.forza * (o.mult ?? 1)), da = chiIntercetta(p, o.f, g => !!this.rules?.fazioneInGuerra?.(this, g, st.q));
+    const tolti = da ? Math.round(intera * ONDATE.intercetta) : 0, nemici = intera - tolti;
+    this.log(`ondata: scendono i ${o.f}${da ? `, i ${da} ne fermano ${tolti} per strada` : ''}`);
+    st.phase = { kind: 'evento', eventId: FACTION_EVENT[o.f], awaitingChoice: true, faction: o.f, nemici, ondata: { q: o.q, ...(da ? { intercettata: da, tolti } : {}) } };
     return true;
   }
 

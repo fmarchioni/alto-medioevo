@@ -61,6 +61,8 @@ export interface ExpansionRules {
    * condotte: un signore con il favore di una fazione l'ha chiamata contro il signore di turno, che quest'anno ne riceve la
    * visita al posto dell'imprevisto: la fazione, chi l'ha chiamata, il giogo chiesto e quanto è più grande l'orda (null: nessuna)
    */
+  /** la fazione combatte quell'anno una sua guerra (l'anno delle condotte): non può intercettare un'ondata (src/domain/ondate.ts) */
+  fazioneInGuerra?(g: Game, f: import('./fazioni').FactionId, q: number): boolean;
   visitaChiamata?(g: Game): { faction: import('./fazioni').FactionId; da: number; giogo: number; mult: number } | null;
   /** il signore di turno ha assalito il covo di un borgo (`soldati`: caduti), o il covo non c'è più (`finito`) */
   onCovo?(g: Game, nome: string, soldati: number, finito: boolean): void;

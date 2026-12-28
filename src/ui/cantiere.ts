@@ -7,7 +7,7 @@ import { trustFactor } from '../domain/economy';
 import { fiduciaOf, livelloMid, livelloOf, MARKET_MULT, OPIFICIO_MULT, umoreOf, workFactor } from '../domain/gabelle';
 import { ACRI_IN_BLOCCO, ACRI_PER_ACQUISTO, COSTS, costoDi, canInvest, canInvestTimes, MAX_ACRI, maxBotteghe, MAX_GRANAI, MAX_PALAZZO, type InvestmentKind } from '../domain/investments';
 import { GRANAIO_CAPACITY, granaryCapacity, SETTLER_GRAIN } from '../domain/gabelle';
-import { LISTING_VICTORY, missingFloors, PALAZZO_SERVI, palazzoServiMin, RANK_THRESHOLDS, titleName, soglieRango, victoryRule, wealthIndex, type Victory } from '../domain/rank';
+import { LISTING_VICTORY, missingFloors, partitaRegno, PALAZZO_SERVI, palazzoServiMin, RANK_THRESHOLDS, titleName, soglieRango, victoryRule, wealthIndex, type Victory } from '../domain/rank';
 import { addettiDi, addettiNecessari, CITTA, contadiniNecessari, serviLiberi, spesaCitta } from '../domain/citta';
 import { ha, PERSONAGGI } from '../domain/personaggi';
 import { botteghe, ERE, prossimaOpera, puoCostruireOpera, rangoMassimo, tettoBotteghe } from '../domain/ere';
@@ -43,7 +43,7 @@ export function nextGoal(p: Player, v: Victory = LISTING_VICTORY): { label: stri
   if (idx === -1) {
     // floors: piani di palazzo che mancano ancora per il trono
     const floors = missingFloors(p, v);
-    return { label: p.gender === 1 ? 'il trono di re' : 'il trono di regina', target: v.threshold, from: S[S.length - 1], ...(floors ? { floors } : {}) };
+    return { label: v.regno ? "l'impresa del regno" : p.gender === 1 ? 'il trono di re' : 'il trono di regina', target: v.threshold, from: S[S.length - 1], ...(floors ? { floors } : {}) };
   }
   return { label: titleName(idx + 1 + p.gender), target: S[idx], from: idx === 0 ? 0 : S[idx - 1] };
 }
@@ -87,16 +87,16 @@ export function opificioYield(p: Player, umore = livelloOf(umoreOf(p))): number 
 
 /** Descrizione dell'effetto di ciascun bene, con i numeri del feudo. */
 /** reale: con il palazzo reale ogni piano attira servi e il palazzo completo serve per il trono; certa: opzione `crescitaCerta`. */
-export function effectText(p: Player, k: InvestmentKind, reale = false, certa = false): string {
+export function effectText(p: Player, k: InvestmentKind, reale = false, certa = false, trono = reale): string {
   // la città: ogni bottega vuole i suoi addetti e una manutenzione annua
   if (p.citta && (k === 'mercato' || k === 'opificio')) {
     const extra = ` Vuole ${addettiDi(k)} servi liberi e ${k === 'mercato' ? CITTA.manutenzioneMercato : CITTA.manutenzioneOpificio} scudi l'anno di manutenzione.`;
-    return effectBase(p, k, reale, certa) + extra;
+    return effectBase(p, k, reale, certa, trono) + extra;
   }
-  return effectBase(p, k, reale, certa);
+  return effectBase(p, k, reale, certa, trono);
 }
 
-function effectBase(p: Player, k: InvestmentKind, reale: boolean, certa: boolean): string {
+function effectBase(p: Player, k: InvestmentKind, reale: boolean, certa: boolean, trono: boolean): string {
   switch (k) {
     case 'terre':
       return `Raccolto fino a ${n((p.acri + 25) * 75)} misure. ${p.botteghe ? 'Ogni 100 acri, un mercato e un opificio.' : 'Ogni 500 acri in più, un mercato e un opificio in più.'}`;
@@ -112,7 +112,7 @@ function effectBase(p: Player, k: InvestmentKind, reale: boolean, certa: boolean
         : `Rende circa ${n(opificioYield(p, 'buono'))} scudi l'anno con la gabella sul commerzio e il popolo felice.`;
     case 'palazzo':
       return reale
-        ? `Conta per il rango quanto costa e attira da ${palazzoServiMin(certa)} a ${n(PALAZZO_SERVI[1])} servi. Per il trono servono tutti gli ${MAX_PALAZZO} piani.`
+        ? `Conta per il rango quanto costa e attira da ${palazzoServiMin(certa)} a ${n(PALAZZO_SERVI[1])} servi.${trono ? ` Per il trono servono tutti gli ${MAX_PALAZZO} piani.` : ` Al massimo ${MAX_PALAZZO} piani.`}`
         : `Non rende, ma conta per il rango quanto costa. Al massimo ${MAX_PALAZZO} piani.`;
     case 'granaio':
       return `Aggiungi ${n(GRANAIO_CAPACITY)} misure in più di grano. Grano comprato nelle annate buone e venduto in carestia rende, e ${certa ? 'il grano venduto dalle scorte in carestia attira tante famiglie' : `ogni ${SETTLER_GRAIN} misure vendute dalle scorte attirano una famiglia`}.`;
@@ -172,7 +172,7 @@ export function builderGreeting(g: Game): string {
 }
 
 /** servi: accorsi nel feudo per il nuovo piano di palazzo (palazzo reale). */
-export function builderReaction(kind: InvestmentKind, p: Player, times = 1, servi = 0): string {
+export function builderReaction(kind: InvestmentKind, p: Player, times = 1, servi = 0, trono = true): string {
   const h = honorific(p);
   switch (kind) {
     case 'terre':
@@ -188,7 +188,7 @@ export function builderReaction(kind: InvestmentKind, p: Player, times = 1, serv
     case 'palazzo':
       if (servi) {
         const left = MAX_PALAZZO - p.palazzo;
-        const end = left ? `${left === 1 ? 'Manca un piano solo' : `Mancano ${left} piani`} al palazzo completo.` : 'Il palazzo è completo: ora il trono attende solo la vostra ricchezza!';
+        const end = left ? `${left === 1 ? 'Manca un piano solo' : `Mancano ${left} piani`} al palazzo completo.` : trono ? 'Il palazzo è completo: ora il trono attende solo la vostra ricchezza!' : 'Il palazzo è completo: non ce n\'è uno più bello nel regno!';
         return pick([`Un piano in più al palazzo, ${h}: si vede da tre valli, e ${n(servi)} servi sono già accorsi a cercare lavoro nel feudo. ${end}`, `La fama del palazzo corre lontano: ${n(servi)} servi arrivano con le loro famiglie. ${end}`]);
       }
       return pick([`Un piano in più al palazzo, ${h}: si vede da tre valli!`, `Il palazzo cresce: ${p.palazzo} piani su 11. Che magnificenza!`]);
@@ -289,7 +289,7 @@ export function renderCantiere(g: Game, ui: CantiereUi, extra = '', fondo = ''):
       <div class="build-body">
         <div class="build-head"><span class="build-title">${TITLES[k]}</span><span class="build-cost">${n(costoDi(p, k))} scudi</span></div>
         <div class="build-owned">posseduti: <b>${n(cap.owned)}</b>${cap.unit ? ' ' + cap.unit : ''} su ${n(cap.max)}</div>
-        <p class="build-effect">${effectText(p, k, !!g.state.options.palazzoReale, !!g.state.options.crescitaCerta)}</p>
+        <p class="build-effect">${effectText(p, k, !!g.state.options.palazzoReale, !!g.state.options.crescitaCerta, !!g.state.options.palazzoReale && !partitaRegno(g.state.options))}</p>
         ${k === 'terre'
           ? `<div class="build-btns"><button data-act="invest" data-kind="terre" ${c.ok ? 'class="primary"' : `disabled title="${c.reason}"`}>${c.ok ? `Compra ${ACRI_PER_ACQUISTO} acri` : c.reason}</button>${bulkLandButton(p)}</div>`
           : `<button data-act="invest" data-kind="${k}" ${c.ok ? 'class="primary"' : `disabled title="${c.reason}"`}>${c.ok ? 'Costruisci' : c.reason}</button>`}

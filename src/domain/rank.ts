@@ -23,7 +23,15 @@ export const RANK_THRESHOLDS = [10000, 50000, 95000, 160000] as const;
  * tools/taratura/ranghi-anni.run.ts (RANGHI_SOGLIE).
  */
 export const SOGLIE_MODERNE: number[] = [10000, 50000, 95000, 160000];
-export const soglieRango = (o: Options): readonly number[] => (o.contado ? SOGLIE_MODERNE : RANK_THRESHOLDS);
+/**
+ * Le soglie della partita Regno (vista moderna con la carta del regno, 2026-12-28): più basse, perché in 25 anni arrivi
+ * all'impresa finale circa un signore su quattro. Oltre la soglia di principe si pesca la carta del regno, senza palazzo
+ * completo né opere obbligatorie (tools/taratura/durata.run.ts).
+ */
+export const SOGLIE_REGNO: number[] = [10000, 30000, 55000, 100000];
+/** La partita Regno moderna: col contado e la carta del regno, fuori dalla Dinastia. */
+export const partitaRegno = (o: Options) => !!o.contado && !!o.regno && !o.dinastia;
+export const soglieRango = (o: Options): readonly number[] => (partitaRegno(o) ? SOGLIE_REGNO : o.contado ? SOGLIE_MODERNE : RANK_THRESHOLDS);
 export const VICTORY_THRESHOLD = 367000;
 export const TRIBUTE_PER_RANK = 100;
 /** Con la città: quota della rendita del vassallo che, al più, va a ciascun signore di rango più alto. */
@@ -54,16 +62,20 @@ export interface Victory {
   soglie?: readonly number[];
   /** la vista moderna: il titolo non scende e le opere non lo frenano */
   moderna?: boolean;
+  /** la partita Regno: alla soglia (quella di principe) si pesca la carta del regno, senza palazzo né opere obbligatorie */
+  regno?: boolean;
 }
 export const LISTING_VICTORY: Victory = { threshold: VICTORY_THRESHOLD, palazzo: false };
-export const victoryRule = (o: Options): Victory => ({
-  ...(o.palazzoReale ? { threshold: THRONE_THRESHOLD, palazzo: true } : { threshold: VICTORY_THRESHOLD, palazzo: false }),
-  ...(o.contado ? { soglie: SOGLIE_MODERNE, moderna: true } : {}),
-});
+export const victoryRule = (o: Options): Victory => partitaRegno(o)
+  ? { threshold: SOGLIE_REGNO[3], palazzo: false, soglie: SOGLIE_REGNO, moderna: true, regno: true }
+  : {
+    ...(o.palazzoReale ? { threshold: THRONE_THRESHOLD, palazzo: true } : { threshold: VICTORY_THRESHOLD, palazzo: false }),
+    ...(o.contado ? { soglie: SOGLIE_MODERNE, moderna: true } : {}),
+  };
 /** Piani di palazzo che mancano per poter salire al trono (0 se non servono). */
 export const missingFloors = (p: Player, v: Victory) => (v.palazzo ? Math.max(0, MAX_PALAZZO - p.palazzo) : 0);
 /** Riga 2080, più il palazzo completo se la regola lo chiede. */
-export const reachesThrone = (p: Player, ka: number, v: Victory) => ka > v.threshold && missingFloors(p, v) === 0 && (p.era === undefined || p.era >= ERA_MAX);
+export const reachesThrone = (p: Player, ka: number, v: Victory) => ka > v.threshold && missingFloors(p, v) === 0 && (v.regno || p.era === undefined || p.era >= ERA_MAX);
 
 export function titleName(title: number): string {
   return title > 5 ? TITLES_F[title - 6] : TITLES_M[title - 1];

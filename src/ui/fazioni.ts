@@ -571,6 +571,12 @@ export function chiamataText(f: FactionId, p: Player, nome: string, giogo: numbe
 }
 
 /** I Saraceni hanno aperto i sacchi del riscatto, quasi vuoti: titolo, sottotitolo e testi della vignetta. */
+/** L'ondata della partita Regno (src/domain/ondate.ts): scende sul reame e bussa a ogni feudo; l'alleata che l'ha fermata in parte per strada. */
+export function ondataHead(f: FactionId, o: { intercettata?: FactionId; tolti?: number }): { name: string; headline: string } {
+  const T = INFO[f].the, maiusc = T.charAt(0).toUpperCase() + T.slice(1);
+  const per = o.intercettata ? ` ${INFO[o.intercettata].the.charAt(0).toUpperCase() + INFO[o.intercettata].the.slice(1)}, vostri alleati, li hanno affrontati per strada e ne hanno fermati ${n(o.tolti ?? 0)}.` : '';
+  return { name: `${INFO[f].name}: l'ondata`, headline: `${maiusc} scendono sul reame e bussano alle porte di ogni feudo.${per}` };
+}
 export const tornatiHead = { name: 'Saraceni: sono tornati', headline: 'I Saraceni gabbati col riscatto di sacchi quasi vuoti sono tornati.' };
 export const scopertiHead = { name: "Saraceni: l'inganno è scoperto", headline: 'I Saraceni hanno aperto i sacchi del riscatto: erano quasi vuoti. Ora attaccano.' };
 export function scopertiText(p: Player): ComicText {

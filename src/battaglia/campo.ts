@@ -84,7 +84,7 @@ const DIFENDO = cfg.ruolo === 'difesa';
 const DUELLO = cfg.duello;
 /** la battaglia in campo aperto (i briganti): niente saccheggio né resa, solo la linea e la carica */
 const CAMPALE = !!cfg.setup.campale;
-/** le uscite di chi difende (Config.uscite): accese nelle pagine di prova, finché non le si porta nel gioco */
+/** le uscite di chi difende (Config.uscite): accese nelle pagine di prova e, dal 2026-12-28, nelle battaglie con le fazioni e negli assedi fra signori (src/ui/battaglie.ts) */
 const USCITE_ON = DIFENDO && !CAMPALE && !DUELLO && (cfg.uscite ?? (location.pathname.includes('/tools/') && new URLSearchParams(location.search).get('uscite') !== '0'));
 /**
  * La stessa pulsantiera per chi assale (Config.uscite, le pagine di prova): Arcieri, Cavalleria, Fanti e Trabucchi; scelto un

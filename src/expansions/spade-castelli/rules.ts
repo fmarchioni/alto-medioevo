@@ -84,9 +84,9 @@ import type { ActionResult, EsitoScontro, EventOutcome, Player, Scontro } from '
 import { CAMPI_MAX, CAMPO_BRUCIATO } from '../../domain/fazioni';
 import { VOCI_RESA, type PagamentoResa, type VoceResa } from '../../domain/resa';
 import { LEGIT_VOCI, seRe } from '../../domain/legittimita';
-import { LEVA_ANNI, tributeCost, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore } from '../../domain/fazioni';
+import { LEVA_ANNI, tributeCost, CITY_WEIGHTS, FACTIONS, FAVORE_AMICO, factionOfEvent, oblioFavore, type FactionId } from '../../domain/fazioni';
 import {
-  chiudiAnnoCondotte, COMMITTENTI, condotteBlock, condotteVisibili, condottieriOf, congedaCondotte, CONDOTTA_MIN, favoreDi, NEMICO, prendiCondotta, presa, richiamaCondotta, ritorni,
+  chiudiAnnoCondotte, COMMITTENTI, condotteBlock, isCondotteYear, condotteVisibili, condottieriOf, congedaCondotte, CONDOTTA_MIN, favoreDi, NEMICO, prendiCondotta, presa, richiamaCondotta, ritorni,
   type CondottaDispatch, type CondotteCtx, type CondotteState,
 } from './condotte';
 import {
@@ -3286,6 +3286,8 @@ export const rules: ExpansionRules = {
   },
 
   // la visita chiamata: arriva al posto dell'imprevisto
+  // l'anno delle condotte i committenti combattono la loro guerra: non intercettano le ondate
+  fazioneInGuerra: (g, f, q) => !!g.state.options.condotte && isCondotteYear(q) && (COMMITTENTI as readonly FactionId[]).includes(f),
   visitaChiamata: g => (g.state.options.condotte ? visita(giogoCtx(g)) : null),
 
   onIncome(g, amount) {

@@ -199,7 +199,7 @@ const WEIGHT_MOD: Record<PactKind, number> = {
 };
 
 /** I patti per cui una fazione non viene e nessun'altra prende il suo posto: anche gli attacchi in tutto calano. */
-const TREGUE: readonly PactKind[] = ['respinti', 'tributari', 'sazi', 'corrotti'];
+export const TREGUE: readonly PactKind[] = ['respinti', 'tributari', 'sazi', 'corrotti'];
 
 export let BASE_ATTACK_SLOTS = 4;
 export let MAX_ATTACK_SLOTS = 13;

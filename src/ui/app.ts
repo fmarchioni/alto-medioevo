@@ -9,10 +9,10 @@ import { BATTLE_OPTIONS, hordeSize, type FactionOption } from '../domain/fazioni
 import { aiutoScelto, battagliaBriganti, battagliaControCitta, battagliaCovo, battagliaDifesaCitta, battagliaFazione, battagliaGesta, battaglieScelte, giocaBattaglie, ricordaAiuto, ricordaBattaglie } from './battaglie';
 import { CAVALLETTE_SCIAMI, CAVALLETTE_SECONDI, fireTarget, INCENDIO_FOCOLAI, type Sorte } from '../domain/fatti';
 import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } from './fatti';
-import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionNo, optionText, pactsStrip, renderFactionOutcome, sceltaFrase, scopertiHead, scopertiText, tornatiHead } from './fazioni';
+import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionNo, ondataHead, optionText, pactsStrip, renderFactionOutcome, sceltaFrase, scopertiHead, scopertiText, tornatiHead } from './fazioni';
 import { ABILITA, ABILITA_MIN, abilitaDi, BRIGANTI, dannoAbilita, EVENTS } from '../domain/events';
 import { costoDi, type InvestmentKind } from '../domain/investments';
-import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, victoryRule, wealthIndex } from '../domain/rank';
+import { DEBITO_ARRESTO, FEUDI, partitaRegno, rankOf, titleName, victoryRule, wealthIndex } from '../domain/rank';
 import { C64Rnd, Mulberry32, ORIGINAL_SEED, type Rng } from '../domain/rng';
 import { Game, MAX_PLAYERS, type NewPlayer } from '../domain/turn';
 import { GAME_OPTIONS, type BotLevel, type ChronicleFact, type GameState, type Gender, type Options, type Player } from '../domain/types';
@@ -345,7 +345,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (ui.inBattaglia || ph.kind !== 'evento' || !ph.faction) return;
     ui.inBattaglia = true;
     const f = ph.faction, p = g.player, nomeChiama = ph.chiamata ? g.state.players[ph.chiamata.da]?.name ?? '' : '';
-    const info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : ph.scoperti ? { ...FACTION_INFO[f], ...scopertiHead } : ph.ritorno ? { ...FACTION_INFO[f], ...tornatiHead } : FACTION_INFO[f];
+    const info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : ph.scoperti ? { ...FACTION_INFO[f], ...scopertiHead } : ph.ritorno ? { ...FACTION_INFO[f], ...tornatiHead } : ph.ondata ? { ...FACTION_INFO[f], ...ondataHead(f, ph.ondata) } : FACTION_INFO[f];
     const scelte = g.factionOptions().map(o => {
       const t = optionText(p, f, o.id, g.factionWinChance(), g.luckCap(), g.levaSoldati(), ph.chiamata ? { nome: nomeChiama, giogo: ph.chiamata.giogo } : undefined);
       return { id: o.id, ok: o.ok, label: t.label, emblem: t.emblem, sub: o.ok ? t.sub : optionNo(o.id) };
@@ -1599,7 +1599,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         // acquisto rapido delle terre: più fondi in una volta
         const times = Math.max(1, Number(btn.dataset.times) || 1);
         const r = g!.invest(kind, times);
-        ui.cantiere.advisor = r.ok ? builderReaction(kind, g!.player, times, r.ok ? r.servi : 0) : `Non si può, ${g!.player.gender === 1 ? 'Messere' : 'Madonna'}: ${r.reason}.`;
+        ui.cantiere.advisor = r.ok ? builderReaction(kind, g!.player, times, r.ok ? r.servi : 0, !partitaRegno(g!.state.options)) : `Non si può, ${g!.player.gender === 1 ? 'Messere' : 'Madonna'}: ${r.reason}.`;
         ui.message = '';
         if (r.ok) {
           // la pergamena registra l'atto; si ritira da sola dopo qualche secondo
@@ -2078,7 +2078,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       const out = ph.outcome;
       if (ph.faction) {
         const nomeChiama = ph.chiamata ? g.state.players[ph.chiamata.da]?.name ?? '' : '';
-        const f = ph.faction, info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : ph.scoperti ? { ...FACTION_INFO[f], ...scopertiHead } : ph.ritorno ? { ...FACTION_INFO[f], ...tornatiHead } : FACTION_INFO[f];
+        const f = ph.faction, info = ph.chiamata ? { ...FACTION_INFO[f], ...chiamataHead(f, nomeChiama) } : ph.cigno ? { ...FACTION_INFO[f], ...cignoHead(f, !!ph.leva) } : ph.scoperti ? { ...FACTION_INFO[f], ...scopertiHead } : ph.ritorno ? { ...FACTION_INFO[f], ...tornatiHead } : ph.ondata ? { ...FACTION_INFO[f], ...ondataHead(f, ph.ondata) } : FACTION_INFO[f];
         const head = `<div class="faction-head">${crest(f, 56)}<div><h2>${info.name}</h2><p class="faction-sub">${info.headline} Prendono di mira: ${info.target}.</p></div></div>`;
         if (ph.awaitingChoice) {
           const winP = g.factionWinChance();

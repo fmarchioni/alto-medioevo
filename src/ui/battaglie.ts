@@ -123,7 +123,7 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
   };
   const a = await apriBattaglia({
     setup: {
-      difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo, popolo: miliziaOrde(soldati, Math.max(0, p.servi)),
+      difensori: soldati, servi: Math.max(0, p.servi), mura, feudo: p.feudo, popolo: miliziaOrde(soldati, Math.max(0, p.servi), f),
       seme: (g.state.q * 7919 + p.feudo * 104729 + Math.round(nemici)) >>> 0,
       scudi: Math.max(0, p.scudi), grano: Math.max(0, p.grano),
       citta: { signore: p, extra },
@@ -134,6 +134,8 @@ export async function battagliaFazione(g: Game, f: FactionId, nemici: number, vi
       ...(aiuto ? aiuto.setup : {}),
     },
     ruolo: 'difesa', fazione: FAZ,
+    // la pulsantiera semplice (docs/motore-battaglie.md §5): Arcieri, Cavalleria, Fanti e punta e attacca; chi non ha ordini fa da sé
+    uscite: true,
     tinte: { aoe: true, feudo: p.feudo, fazione: FAZ.colore },
     titolo: `${p.name}: l'assalto`,
     // la fazione col suo tema: suona già dalla vignetta (musicaFazione, in app.ts), e l'arrivo non ha altri suoni
@@ -277,6 +279,8 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
     },
     // chi difende vede arrivare il nemico ("nemici alla porta!") e dà il via con Pronti; chi assale schiera i suoi e dà il via
     ruolo,
+    // la pulsantiera semplice (docs/motore-battaglie.md §5), per chi difende e per chi assale; non nel duello fra due persone
+    uscite: true,
     // "All'attacco": chi gioca e assale decide sul campo se dar fuoco alla città
     ...(s.fuoco && ruolo === 'attacco' ? { fuoco: true } : {}),
     ...(duello && ruolo === 'difesa' ? {} : { condizioni: (x: Assalto) => condizioniDi(g, s, x, ruolo === 'attacco') }),

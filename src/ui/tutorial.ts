@@ -7,7 +7,7 @@ import { createPlayer } from '../domain/turn';
 import { MAX_PALAZZO } from '../domain/investments';
 import { CITTA } from '../domain/citta';
 import { OPERE } from '../domain/ere';
-import { PALAZZO_SERVI, palazzoServiMin, THRONE_THRESHOLD } from '../domain/rank';
+import { PALAZZO_SERVI, palazzoServiMin, SOGLIE_REGNO, THRONE_THRESHOLD } from '../domain/rank';
 import { GAME_OPTIONS } from '../domain/types';
 import { GRANO } from '../domain/gabelle';
 import { merchantPortrait } from './art';
@@ -189,7 +189,7 @@ const PAGES: Page[] = [
     title: 'Costruire e salire di rango',
     text: [
       `Terre, mercati, opifici e piani di palazzo valgono per il rango quanto li pagate: costruire non vi fa perdere terreno. In più, mercati e opifici rendono con la gabella sul commerzio, e ogni piano di palazzo attira da ${palazzoServiMin(!!GAME_OPTIONS.crescitaCerta)} a ${PALAZZO_SERVI[1].toLocaleString('it-IT')} servi nel feudo.`,
-      `Superate le soglie di ricchezza e diventerete conte, duca, granduca, principe, nella partita classica solo se avete costruito anche l'opera dell'era che quel titolo richiede (ne parla la pagina seguente); i signori di rango inferiore vi pagheranno un tributo, mai più di una piccola parte della loro rendita. Chi supera ${THRONE_THRESHOLD.toLocaleString('it-IT')} di ricchezza, ha completato il palazzo in tutti i suoi ${MAX_PALAZZO} piani e ha costruito tutte e quattro le opere sale al trono; se nello stesso anno ci riescono in più, vince il più ricco.`,
+      `Superate le soglie di ricchezza e diventerete conte, duca, granduca, principe, nella partita classica solo se avete costruito anche l'opera dell'era che quel titolo richiede (ne parla la pagina seguente); i signori di rango inferiore vi pagheranno un tributo, mai più di una piccola parte della loro rendita. Chi supera ${THRONE_THRESHOLD.toLocaleString('it-IT')} di ricchezza, ha completato il palazzo in tutti i suoi ${MAX_PALAZZO} piani e ha costruito tutte e quattro le opere sale al trono; se nello stesso anno ci riescono in più, vince il più ricco. Nella partita Regno le soglie sono più basse (duca a ${SOGLIE_REGNO[1].toLocaleString('it-IT')}, granduca a ${SOGLIE_REGNO[2].toLocaleString('it-IT')}, principe a ${SOGLIE_REGNO[3].toLocaleString('it-IT')}) e chi supera quella di principe pesca la carta del regno, senza bisogno del palazzo completo né delle opere.`,
     ],
     quip: 'Un giorno racconterò nelle piazze di Genua del vostro trono. Se mi pagate bene, s\'intende!',
     art: () => {

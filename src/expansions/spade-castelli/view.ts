@@ -4,6 +4,8 @@
  * in rules.ts.
  */
 import { SERVO_VALUE } from '../../domain/fazioni';
+import { avvisiAperti, chiIntercetta } from '../../domain/ondate';
+import { INFO as INFO_FAZIONI } from '../../ui/fazioni';
 import { quantoResa, VOCI_RESA } from '../../domain/resa';
 import { FEUDI, titleName, wealthIndex } from '../../domain/rank';
 import { cronacaBattaglia } from './cronaca-battaglia';
@@ -43,7 +45,7 @@ import {
 import { mercsOf, TRADITORE_MURA } from './carte';
 import { cardChronicle, cardsAside } from './carte-view';
 import { condottaDispatchItem, condottePanel, partenzaNotice, condotteChronicle, condotteSub, giogoChronicle, giogoDispatchItem } from './condotte-view';
-import { condotteMancate, condotteVisibili, ingaggiOf, nextCondotte } from './condotte';
+import { COMMITTENTI, condotteMancate, condotteVisibili, ingaggiOf, isCondotteYear, nextCondotte } from './condotte';
 import { callPower, giftPower, recallCondotta, takeCondotta } from './rules';
 import { answerProtection, askProtection, cancelProtection, playProtectionCard, revenge } from './rules';
 import { protezioneDi, quotaSuggerita, PROTEZIONE_SOLDATI } from './protezione';
@@ -556,6 +558,22 @@ function alertBox(g: Game, seen: Campaign[]): string {
   const rows = seen.map(c => `<li>Da <b>${who(ps[c.owner])}</b>, <b>circa ${n(stimaNemici(c))} soldati</b>${c.cat ? ' con le macchine da assedio' : ''}${c.goal === 'distruzione' ? ' e le salmerie per un lungo assedio' : ''}: arriverà sotto le mura <b>alla fine di quest'anno</b>.</li>`).join('');
   const leva = g.state.phase.kind === 'investimenti' ? 'Nel menu Guerra potete arruolare, anche con la leva forzata.' : 'Nei dispendimenti potete arruolare, anche con la leva forzata.';
   return `<div class="tower-alert" role="alert"><b class="tower-alert-head">Truppe nemiche in avvicinamento!</b><span class="tower-alert-from">lo dicono i mercanti, e in piazza non si parla d'altro</span><ul>${rows}</ul><small>${leva}</small></div>`;
+}
+
+/**
+ * Gli avvisi delle fazioni amiche (le ondate della partita Regno, src/domain/ondate.ts): chi scende sul reame e in che anno,
+ * e se un'alleata andrà a fermarlo per strada.
+ */
+function ondateBox(g: Game): string {
+  const p = g.player, q = g.state.q, aa = avvisiAperti(p, q);
+  if (!aa.length) return '';
+  const M = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const rows = aa.map(a => {
+    const quando = a.q === q ? "<b>quest'anno</b>" : a.q === q + 1 ? "<b>l'anno prossimo</b>" : `<b>nel ${900 + a.q}</b>, fra ${a.q - q} anni`;
+    const ferma = chiIntercetta(p, a.f, h => !!g.state.options.condotte && isCondotteYear(a.q) && (COMMITTENTI as readonly string[]).includes(h));
+    return `<li>${M(INFO_FAZIONI[a.da].the)} vi mandano a dire che ${quando} scendono <b>${INFO_FAZIONI[a.f].the}</b>, e busseranno a ogni feudo.${ferma ? ` ${M(INFO_FAZIONI[ferma].the)}, vostri alleati, andranno loro incontro e ne fermeranno una parte per strada.` : ''}</li>`;
+  }).join('');
+  return `<div class="tower-alert" role="alert"><b class="tower-alert-head">Un'orda in arrivo</b><span class="tower-alert-from">ve lo dicono le fazioni amiche: avete il tempo di prepararvi</span><ul>${rows}</ul><small>Arruolate, alzate mura e torri, tenete da parte gli scudi.</small></div>`;
 }
 
 /** Nel pannello dell'esercito: l'aiuto in difesa dell'alleato (chiederlo, e quello in arrivo o mandato). */
@@ -1098,7 +1116,7 @@ export const view: ExpansionView = {
   },
 
   alert(g) {
-    return alertBox(g, nemiciInArrivo(g, g.state.current));
+    return alertBox(g, nemiciInArrivo(g, g.state.current)) + ondateBox(g);
   },
 
   // la fiera di guerra (le condotte): chi chiude l'anno senza mandarvi soldati se lo sente dire dal consigliere

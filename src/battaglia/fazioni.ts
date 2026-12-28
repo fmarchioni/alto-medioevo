@@ -89,10 +89,16 @@ export const FAZIONI: Record<FactionId, Fazione> = {
  * Contro un'orda il popolo prende le armi, anche accanto ai soldati: `parte` dei servi, e la metà con `meta` soldati nel
  * fortino, un terzo col doppio… (chi arruola ha uomini migliori, non di più). `arcieri`: quanti di loro hanno l'arco da caccia. Taratura: tools/taratura/orde.run.ts.
  */
-export const MILIZIA_ORDE = { parte: 0.217, meta: 30, arcieri: 0.35, merli: 0.05 };
-export function miliziaOrde(soldati: number, servi: number): { uomini: number; arcieri: number; merli: number } {
+export const MILIZIA_ORDE = { parte: 0.217, meta: 30, arcieri: 0.35, merli: 0.05, merliTrabucchi: 0.5 };
+/**
+ * Lo schieramento si adatta al nemico (2026-12-28): contro chi porta trabucchi (i Bizantini) metà dei soldati sale sulle
+ * mura a rispondere ai tiri; contro arieti e cavalieri restano quasi tutti dietro la porta (`merli`). Banco:
+ * tools/taratura/replica-fazione.run.ts (REP_MERLI).
+ */
+export const merliContro = (f?: FactionId): number => (f && FAZIONI[f].catapulte > 0 ? MILIZIA_ORDE.merliTrabucchi : MILIZIA_ORDE.merli);
+export function miliziaOrde(soldati: number, servi: number, f?: FactionId): { uomini: number; arcieri: number; merli: number } {
   const uomini = Math.max(0, Math.floor((servi * MILIZIA_ORDE.parte * MILIZIA_ORDE.meta) / (MILIZIA_ORDE.meta + Math.max(0, soldati))));
-  return { uomini, arcieri: Math.round(uomini * MILIZIA_ORDE.arcieri), merli: MILIZIA_ORDE.merli };
+  return { uomini, arcieri: Math.round(uomini * MILIZIA_ORDE.arcieri), merli: merliContro(f) };
 }
 
 export interface Api {

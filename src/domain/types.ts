@@ -95,6 +95,10 @@ export interface Player {
   favore?: Partial<Record<import('./fazioni').FactionId, number>>;
   /** cigno nero: anno (q) in cui una fazione ha mandato il grande esercito (una volta sola) */
   cignoNero?: number;
+  /** le ondate annunciate da una fazione amica (src/domain/ondate.ts): l'anno (q) dell'ondata, chi scende e chi ha avvisato */
+  avvisiOndate?: { q: number; f: import('./fazioni').FactionId; da: import('./fazioni').FactionId }[];
+  /** le ondate già arrivate a questo signore (o che l'hanno risparmiato): l'anno (q) dell'ondata */
+  ondateSubite?: number[];
   /** effetti dei fatti del reame in corso (solo con `fatti`) */
   effetti?: Effetto[];
   /** anno (q) dell'ultima volta di ogni imprevisto o fatto non militare: chiave `e<id>` o `f:<fatto>` (opzione `ricorrenza`) */
@@ -444,7 +448,7 @@ export type Phase =
   | { kind: 'successione'; s: Successione }
   /** chiuso il mercato del grano: gli affari fra signori di un'espansione (`signori`), prima dell'imprevisto */
   | { kind: 'signori' }
-  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; /** la disgrazia è opera di un fellone */ fellone?: import('./felloni').FelloneId; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** la fazione della carta del regno (src/domain/regno.ts): viene ogni anno finché non la si vince */ regno?: true; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
+  | { kind: 'evento'; eventId: number; awaitingChoice: boolean; outcome?: EventOutcome; /** la disgrazia è opera di un fellone */ fellone?: import('./felloni').FelloneId; faction?: FactionId; nemici?: number; /** cigno nero: il grande esercito */ cigno?: boolean; /** i Saraceni gabbati sono tornati */ ritorno?: true; /** la fazione della carta del regno (src/domain/regno.ts): viene ogni anno finché non la si vince */ regno?: true; /** l'ondata della partita (src/domain/ondate.ts): il suo anno, e l'alleata che l'ha intercettata per strada con gli uomini che le ha tolto */ ondata?: { q: number; intercettata?: import('./fazioni').FactionId; tolti?: number }; /** cigno nero: la leva dei Franchi */ leva?: boolean; /** i Saraceni hanno scoperto il riscatto di sacchi quasi vuoti: ora attaccano, resta solo la difesa */ scoperti?: true; /** visita chiamata da un signore con il favore della fazione: chi l'ha chiamata e il giogo che chiede */ chiamata?: { da: number; giogo: number }; /** il borgo, diventato un covo, da cui vengono i briganti */ covo?: string; /** carta di un'espansione: il borgo amico da cui vengono i volontari */ da?: string; /** il ciambellano in fuga per la città: si aspetta l'inseguimento (Game.inseguiCiambellano) */ caccia?: true;
     /** un imprevisto di abilità con la città (events.ts ABILITA): si aspettano i clic sui bersagli (Game.esitoAbilita) */ abilita?: import('./events').Abilita }
   | { kind: 'rendite'; preview: RenditePreview }
   | { kind: 'reame'; returnTo: 'investimenti' }
@@ -603,6 +607,8 @@ export interface GameState {
   felloni?: import('./felloni').FelloniState;
   /** anni (q) in cui cominciano le epidemie di peste, decisi in anticipo (solo con `borghi`) */
   epidemie?: number[];
+  /** le ondate delle fazioni della partita Regno, decise all'inizio (src/domain/ondate.ts) */
+  ondate?: import('./ondate').Ondata[];
   /** sequenze delle annate (solo con `options.annate`) */
   annate?: AnnateState;
   log: string[];
