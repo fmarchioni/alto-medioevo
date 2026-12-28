@@ -61,14 +61,32 @@ function elencoStanze(voci: VoceElenco[] | null): string {
   return `<h3>Le stanze</h3><ul class="stanza-posti">${voci.map(v => {
     const persone = v.signori.filter(s => !s.bot).map(s => `${s.nome}${s.caduto ? ' (caduto)' : ''}`), mio = mie[v.stanza];
     return `<li><span>${esc(persone.join(', ') || 'solo il computer')}<small>stanza ${esc(v.stanza)}, ${v.finita ? 'finita' : `anno ${v.anno}`}${v.creata ? `, creata il ${quando(v.creata)}` : ''}</small><small>ultima mossa il ${quando(v.toccata)}</small></span>
-      <a href="/?stanza=${esc(v.stanza)}"><button data-x="torna" data-stanza="${esc(v.stanza)}"${mio ? ' class="primary"' : ''}>${mio ? `Riprendi (${esc(mio.nome)})` : 'Entra'}</button></a></li>`;
+      <a href="/?stanza=${esc(v.stanza)}"><button data-x="torna" data-stanza="${esc(v.stanza)}"${mio ? ' class="primary"' : ''}>${mio ? `Riprendi (${esc(mio.nome)})` : 'Entra'}</button></a> ${cancella(v.stanza)}</li>`;
   }).join('')}</ul>${vostre(new Set(voci.map(v => v.stanza)))}`;
+}
+
+/** Il pulsante per cancellare una stanza (chiede conferma: la partita va perduta per tutti). */
+const cancella = (s: string) => `<button data-x="cancella" data-stanza="${esc(s)}" class="ghost" title="Cancella la stanza ${esc(s)} e la sua partita, per tutti">Cancella</button>`;
+
+/** Cancella la stanza s, dopo la conferma: anche dai posti e dall'anno in corso di questo browser. */
+async function cancellaStanza(s: string): Promise<void> {
+  if (!/^[a-z]{5}$/.test(s) || !confirm(`Cancellate la stanza «${s}»? La partita va perduta per tutti i giocatori, e non si può recuperare.`)) return;
+  try {
+    await chiedi(`${s}/cancella`, '');
+  } catch (e) {
+    return ingresso(detto(e));
+  }
+  const mie = posti();
+  delete mie[s];
+  scrivi(POSTI, mie);
+  if (leggi<InCorso>(TURNO)?.stanza === s) localStorage.removeItem(TURNO);
+  ingresso(`La stanza «${s}» è cancellata.`);
 }
 
 /** Le stanze di questo browser che l'elenco non ha ancora (create prima dell'elenco, e da allora non riaperte). */
 function vostre(note = new Set<string>()): string {
   const mie = Object.entries(posti()).filter(([s]) => !note.has(s)).sort((a, b) => b[1].quando - a[1].quando).slice(0, 6);
-  return mie.length ? `<h3>Le vostre partite</h3><ul class="stanza-posti">${mie.map(([s, p]) => `<li><span>${esc(p.nome)}<small>stanza ${esc(s)}, giocata qui il ${quando(p.quando)}</small></span><a href="/?stanza=${esc(s)}"><button data-x="torna" data-stanza="${esc(s)}">Riprendi</button></a></li>`).join('')}</ul>` : '';
+  return mie.length ? `<h3>Le vostre partite</h3><ul class="stanza-posti">${mie.map(([s, p]) => `<li><span>${esc(p.nome)}<small>stanza ${esc(s)}, giocata qui il ${quando(p.quando)}</small></span><a href="/?stanza=${esc(s)}"><button data-x="torna" data-stanza="${esc(s)}">Riprendi</button></a> ${cancella(s)}</li>`).join('')}</ul>` : '';
 }
 
 function ingresso(messaggio = ''): void {
@@ -118,6 +136,7 @@ root.addEventListener('click', e => {
   const x = b.dataset.x;
   if (x === 'casa') location.href = '/';
   else if (x === 'torna') location.href = `/?stanza=${b.dataset.stanza}`;
+  else if (x === 'cancella') void cancellaStanza(b.dataset.stanza ?? '');
   else if (x === 'entra') {
     const s = root.querySelector<HTMLInputElement>('[name=stanza]')!.value.trim().toLowerCase();
     if (s) location.href = `/?stanza=${encodeURIComponent(s)}`;
@@ -201,7 +220,7 @@ function collegati(): void {
   io.onopen = () => { if (guerra) entra(); };
   io.onmessage = e => {
     const m = JSON.parse(e.data as string) as Info | DallaStanza;
-    if ('t' in m) dalCampo(m);
+    if ('t' in m) return m.t === 'posta' ? arriva(m.l) : dalCampo(m);
     else nuove(m);
   };
   io.onclose = () => { if (filo === io) setTimeout(collegati, Math.min(10_000, 500 * 2 ** tentativi++)); };
@@ -219,7 +238,7 @@ const contro = (s: Sfida) => (s.att === undefined || s.dif === undefined ? 'comp
 const spedisci = (m: AllaStanza) => { if (filo?.readyState === WebSocket.OPEN) filo.send(JSON.stringify(m)); };
 const entra = () => spedisci({ t: 'dentro', id: guerra!.id, mano: guerra!.mano });
 
-function dalCampo(m: DallaStanza): void {
+function dalCampo(m: Exclude<DallaStanza, { t: 'posta' }>): void {
   if (!guerra) return;
   const { id, mano, d } = guerra;
   // lo stesso signore è sceso in campo da un'altra pagina
@@ -356,20 +375,40 @@ let lettere: Lettera[] = [], inviando = false;
 const bozza = { testo: '', a: 'tutti', scrive: false, inizio: 0, fine: 0 };
 const nome = (i: number) => info?.signori[i]?.nome ?? g?.state.players[i]?.name ?? '';
 const righe = (s: string) => esc(s).replace(/\n/g, '<br>');
-/** I dispacci dell'anno `q`: le lettere scritte l'anno prima. */
-const dispacci = (q: number): Game['posta'] => lettere.filter(l => l.q === q - 1 && l.a.includes(io)).map(l => (l.da === CANCELLERIA
-  ? { titolo: 'Dalla cancelleria', da: "sull'anno passato", firma: 'il cancelliere', testo: righe(l.testo) }
-  : { titolo: 'Un messaggio', da: `da ${esc(nome(l.da))}${l.a.length > 1 ? ', per tutti' : ''}`, firma: esc(nome(l.da)), testo: righe(l.testo) }));
+/** I dispacci dell'anno `q`: quel che la cancelleria ha scritto chiudendo l'anno prima (i messaggi dei signori si leggono nella chat). */
+const dispacci = (q: number): Game['posta'] => lettere.filter(l => l.q === q - 1 && l.a.includes(io) && l.da === CANCELLERIA)
+  .map(l => ({ titolo: 'Dalla cancelleria', da: "sull'anno passato", firma: 'il cancelliere', testo: righe(l.testo) }));
 
+/** I messaggi della chat, dal più vecchio: gli ultimi trenta. */
+function voci(): string {
+  const viste = lettere.filter(l => l.da !== CANCELLERIA).slice(-30);
+  return viste.length ? viste.map(l => `<li class="${l.da === io ? 'mia' : ''}"><small>${900 + l.q}, ${l.da === io ? `voi a ${l.a.map(i => esc(nome(i))).join(' e ')}` : `${esc(nome(l.da))}${l.a.length > 1 ? ' a tutti' : ''}`}</small>${righe(l.testo)}</li>`).join('')
+    : '<li class="vuota"><small>Ancora nessun messaggio.</small></li>';
+}
+/** La chat fra i signori, nella colonna a destra mentre si gioca e in quella di chi aspetta: i messaggi arrivano subito. */
 function posta(): string {
-  const altri = info?.signori.filter(s => !s.bot && s.i !== io) ?? [], viste = lettere.filter(l => l.da !== CANCELLERIA).slice(-8);
+  const altri = info?.signori.filter(s => !s.bot && s.i !== io) ?? [];
   if (!altri.length) return '';
-  return `<h3>Messaggi</h3>
-    ${viste.length ? `<ul class="stanza-posta">${viste.map(l => `<li class="${l.da === io ? 'mia' : ''}"><small>${900 + l.q}, ${l.da === io ? `voi a ${l.a.map(i => esc(nome(i))).join(' e ')}` : esc(nome(l.da))}</small>${righe(l.testo)}</li>`).join('')}</ul>` : ''}
+  return `<section class="stanza-chat"><h3>Messaggi</h3>
+    <ul class="stanza-posta" aria-live="polite">${voci()}</ul>
     <div class="stanza-scrivi">${altri.length > 1 ? `<label>A <select name="lettera-a"><option value="tutti">tutti e ${altri.length === 2 ? 'due' : altri.length}</option>${altri.map(s => `<option value="${s.i}">${esc(s.nome)}</option>`).join('')}</select></label>` : ''}
-      <textarea name="lettera" rows="3" maxlength="${LETTERA_MAX}" aria-label="messaggio" placeholder="Scrivete a ${altri.length > 1 ? 'un altro signore' : esc(altri[0].nome)}"></textarea>
+      <textarea name="lettera" rows="2" maxlength="${LETTERA_MAX}" aria-label="messaggio" placeholder="Scrivete a ${altri.length > 1 ? 'un altro signore' : esc(altri[0].nome)}"></textarea>
       <button data-act="rete" data-op="manda">Manda</button></div>
-    <p class="hint">Invio manda, Maiuscole+Invio va a capo. Si legge fra i dispacci, all'inizio dell'anno prossimo.</p>`;
+    <p class="hint">Invio manda, Maiuscole+Invio va a capo. Arriva subito.</p></section>`;
+}
+/** Solo l'elenco dei messaggi, senza ridisegnare il gioco (si perderebbe quel che si sta scrivendo altrove); in fondo il più nuovo. */
+function aggiornaChat(): void {
+  const ul = root.querySelector<HTMLUListElement>('.stanza-posta');
+  if (!ul) return;
+  ul.innerHTML = c64ify(voci());
+  ul.scrollTop = ul.scrollHeight;
+}
+/** Un messaggio arrivato sul filo. */
+function arriva(l: Lettera): void {
+  if (lettere.some(x => x.q === l.q && x.da === l.da && x.testo === l.testo && x.a.join() === l.a.join())) return;
+  lettere = [...lettere, l];
+  if (l.da !== io && document.hidden) document.title = `Messaggio da ${nome(l.da)}`;
+  aggiornaChat();
 }
 const campo = () => root.querySelector<HTMLTextAreaElement>('textarea[name=lettera]');
 /** Dopo un ridisegno: il testo com'era (anche con gli accenti, che il font non ha), e il cursore dov'era. */
@@ -389,13 +428,14 @@ async function manda(): Promise<void> {
   try {
     lettere = await (await chiedi(`${stanza}/lettere`, JSON.stringify({ a: bozza.a === 'tutti' ? altri : [Number(bozza.a)], testo }))).json() as Lettera[];
     Object.assign(bozza, { testo: '', inizio: 0, fine: 0 });
-    messaggio = '';
+    const c = campo();
+    if (c) c.value = '';
+    aggiornaChat();
   } catch (e) {
-    messaggio = detto(e);
+    alert(detto(e));
   } finally {
     inviando = false;
   }
-  app.disegna();
 }
 const segna = (e: Event) => {
   const t = campo();
@@ -453,11 +493,14 @@ const rete: Rete = {
   salva(x) {
     g = x;
     riprendiBozza();
+    const ul = root.querySelector<HTMLUListElement>('.stanza-posta');
+    if (ul) ul.scrollTop = ul.scrollHeight;
     if (x.state.phase.kind === 'fine') return localStorage.removeItem(TURNO);
     scrivi(TURNO, { stanza, io, finito: x.finito, state: x.state } satisfies InCorso);
     if (x.finito) void consegna(x);
   },
   attesa,
+  chat: posta,
   azione(data) {
     if (data.op === 'manda') void manda();
     else if (data.op === 'copia') void navigator.clipboard.writeText(invito());

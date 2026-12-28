@@ -258,6 +258,8 @@ export interface Rete {
   salva(g: Game): void;
   /** la colonna di chi ha finito e aspetta gli altri */
   attesa(): string;
+  /** i messaggi fra i signori, in tempo reale: nella colonna a destra, prima del pannello dell'espansione */
+  chat(): string;
   azione(data: DOMStringMap): void;
   esci(): void;
 }
@@ -297,6 +299,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
   preparaMusica(root.ownerDocument);
   preparaSuoni();
   const startRng: RngKind = opts.rngKind ?? 'mulberry', rete = opts.rete;
+  chatRete = rete?.chat;
   const ui: UiState = {
     game: null, slot: null, rngKind: startRng, message: '', setup: { count: 1, sorte: 'normale', rngKind: startRng, names: [], genders: [], kinds: [], levels: [], vocazioni: [], expansion: null, obiettivo: 'regno', battaglie: battaglieScelte(), taratura: {} },
     ext: { key: '', panel: null, say: '' },
@@ -2255,6 +2258,9 @@ function punteggio(g: Game, p: Player): string {
  * Vista moderna: barra in alto, città a sinistra su due terzi, colonna a destra con il consigliere e le scelte.
  * Le schermate larghe e le pagine a sé stanno in una finestra sopra la città, che resta visibile ai bordi.
  */
+/** La chat del multiplayer (Rete.chat), se la partita è in rete. */
+let chatRete: (() => string) | undefined;
+
 function renderModerna(g: Game, exp: Expansion | null, tools: string, body: string, message: string, end: string, over: ModernOver | undefined, others: string, wide: boolean, casataOpen: boolean): string {
   const st = g.state, ph = st.phase;
   const phase = body
@@ -2262,7 +2268,7 @@ function renderModerna(g: Game, exp: Expansion | null, tools: string, body: stri
     : '';
   const win = end || (over ? over.window ?? '' : wide ? phase : '');
   const col = over ? (over.column ? `<section class="card phase m-phase">${over.column}</section>` : '') : wide ? '' : phase;
-  const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${regnoAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
+  const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${chatRete?.() ?? ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${regnoAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
   const log = end ? '' : `<details class="card log"><summary>Cronache</summary><ol>${st.log.slice(-30).reverse().map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;
   return `<div class="moderna">
   <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(over?.player ?? g.player)}<span class="punti">${punteggio(g, over?.player ?? g.player)}</span></span></header>

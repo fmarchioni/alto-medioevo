@@ -2,7 +2,8 @@
  * Vista delle condotte (condotte.ts): il pannello nel menu Guerra, i dispacci del ritorno e le righe della cronaca.
  * Solo presentazione.
  */
-import { FACTIONS, FAVORE_AMICO, FAVORE_CONOSCIUTO, gradoFavore, type FactionId, type GradoFavore } from '../../domain/fazioni';
+import { FACTIONS, FAVORE_ALLEATO, FAVORE_AMICO, FAVORE_CONOSCIUTO, gradoFavore, type FactionId, type GradoFavore } from '../../domain/fazioni';
+import { conOndate, ONDATE } from '../../domain/ondate';
 import { pesteCitta } from '../../domain/borghi';
 import type { Game } from '../../domain/turn';
 import type { GameState } from '../../domain/types';
@@ -53,7 +54,12 @@ export const favoreTesto = (v: number) => `${GRADO[gradoFavore(v)]} (${v > 0 ? '
 function favoriTabella(g: Game, me: number): string {
   const righe = FACTIONS.map(f => {
     const v = favoreDi(g, me, f), grado = gradoFavore(v);
-    const effetto = v >= FAVORE_AMICO ? 'non visitano più il feudo' : v >= FAVORE_CONOSCIUTO ? 'visitano il feudo la metà delle volte' : v <= -FAVORE_AMICO ? 'visitano il feudo il doppio delle volte' : v <= -FAVORE_CONOSCIUTO ? 'visitano il feudo più spesso' : '—';
+    // nella partita Regno le fazioni non vengono a caso ma con le ondate (src/domain/ondate.ts): il favore risparmia, avvisa e intercetta
+    const guerra = (COMMITTENTI as readonly FactionId[]).includes(f) ? " (non nell'anno delle condotte, quando combattono la loro guerra)" : '';
+    const effetto = conOndate(g.state.options)
+      ? v >= FAVORE_ALLEATO ? `vi risparmiano; quando scende un'altra orda vi avvisano due anni prima e ne fermano il ${Math.round(ONDATE.intercetta * 100)}% per strada${guerra}`
+        : v >= FAVORE_AMICO ? "vi risparmiano; quando scende un'altra orda vi avvisano un anno prima" : '—'
+      : v >= FAVORE_AMICO ? 'non visitano più il feudo' : v >= FAVORE_CONOSCIUTO ? 'visitano il feudo la metà delle volte' : v <= -FAVORE_AMICO ? 'visitano il feudo il doppio delle volte' : v <= -FAVORE_CONOSCIUTO ? 'visitano il feudo più spesso' : '—';
     return `<tr><td>${Popolo(f)}</td><td class="${grado === 'ostile' || grado === 'diffidente' ? 'warn' : ''}">${favoreTesto(v)}</td><td>${effetto}</td></tr>`;
   }).join('');
   return `<table class="ext-table"><thead><tr><th>Potenza</th><th>Favore</th><th>Effetto</th></tr></thead><tbody>${righe}</tbody></table>`;
@@ -78,7 +84,7 @@ export function condottePanel(g: Game, st: CondotteState & { soldati: number[] }
       <li>Ciascuna condotta si prende una volta, con quanti soldati volete fino a quelli chiesti: il favore cresce con la parte mandata. La condotta speciale (★) la vede solo chi ha almeno ${FAVORE_SPECIALE} di favore presso il committente.</li>
       <li>La paga è per soldato e per anno: ${pct(ANTICIPO)} alla partenza, il resto al ritorno. Il soldo lo paga il committente. Le condotte più ricche sono le più rischiose.</li>
       <li>Delle tre condotte di ogni potenza una è a <b>rischio basso</b>, una <b>medio</b> e una <b>alto</b>: dove si muore di più la paga è più alta (${RISCHI_CONDOTTA.map(r => `${r.nome}: morti ×${String(r.morti).replace('.', ',')}, paga ×${String(r.paga).replace('.', ',')}`).join('; ')}).</li>
-      <li><b>Il favore conta più della paga.</b> Chi serve una potenza ne guadagna il favore: con ${FAVORE_CONOSCIUTO} punti visita il feudo la metà delle volte, con ${FAVORE_AMICO} non lo visita più e apre la condotta speciale. Il nemico contro cui si combatte se ne ricorda (${pct(FAVORE_NEMICO)} del favore guadagnato, in meno). Il favore cala di poco ogni anno.</li>
+      <li><b>Il favore conta più della paga.</b> Chi serve una potenza ne guadagna il favore: ${conOndate(g.state.options) ? `con ${FAVORE_AMICO} punti la potenza vi risparmia quando scende con la sua orda, vi avvisa un anno prima delle orde delle altre e apre la condotta speciale; con ${FAVORE_ALLEATO} vi avvisa due anni prima e ferma per strada il ${Math.round(ONDATE.intercetta * 100)}% dell'orda, tranne nell'anno delle condotte, quando combatte la sua guerra.` : `con ${FAVORE_CONOSCIUTO} punti visita il feudo la metà delle volte, con ${FAVORE_AMICO} non lo visita più e apre la condotta speciale.`} Il nemico contro cui si combatte se ne ricorda (${pct(FAVORE_NEMICO)} del favore guadagnato, in meno). Il favore cala di poco ogni anno.</li>
       <li>I soldati in condotta non difendono il feudo. Si possono richiamare prima del tempo: tornano l'anno dopo, senza il resto della paga, e la potenza perde ${-FAVORE_RICHIAMO} punti di favore verso di voi.</li>
     </ul>`;
   let offerte = '';

@@ -13,7 +13,7 @@ import { CANCELLERIA, comprimi, espandi, LETTERA_MAX, type AllaStanza, type Camp
 import { chiCombatte, Partita, type Nuova, type Salvata } from './partita';
 
 type Spina = WebSocket & { serializeAttachment(x: unknown): void; deserializeAttachment(): unknown };
-interface Deposito { get<T>(k: string): Promise<T | undefined>; put(voci: Record<string, unknown>): Promise<void>; delete(k: string[]): Promise<number>; deleteAll(): Promise<void>; setAlarm(t: number): Promise<void> }
+interface Deposito { get<T>(k: string): Promise<T | undefined>; put(voci: Record<string, unknown>): Promise<void>; delete(k: string[]): Promise<number>; deleteAll(): Promise<void>; setAlarm(t: number): Promise<void>; deleteAlarm(): Promise<void> }
 interface Contesto { storage: Deposito; acceptWebSocket(ws: Spina): void; getWebSockets(): Spina[] }
 interface Env { ASSETS: { fetch(r: Request): Promise<Response> }; PARTITA: { idFromName(n: string): unknown; get(id: unknown): { fetch(r: Request): Promise<Response> } }; PAROLA?: string }
 declare const WebSocketPair: new () => { 0: WebSocket; 1: Spina };
@@ -42,7 +42,7 @@ export default {
       return new Response(null, { status: 303, headers: { location: url.pathname + url.search, 'set-cookie': `insieme=${giusta}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${url.protocol === 'https:' ? '; Secure' : ''}` } });
     }
     if (!dentro) return porta(false, 401);
-    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|stanze|info|siedi|turno|computer|riprova|lettere|battaglia|esito|dadi|filo)$/.exec(url.pathname);
+    const op = /^\/rete\/(?:([a-z]{5})\/)?(crea|stanze|info|siedi|turno|computer|riprova|lettere|battaglia|esito|dadi|filo|cancella)$/.exec(url.pathname);
     if (op) {
       if ((r.method !== 'GET' || op[2] === 'filo') && r.headers.get('origin') !== url.origin) return errore(403, 'non da qui');
       // senza nome di stanza solo due cose: crearne una, e l'elenco di quelle aperte (lo tiene la stanza speciale ELENCO)
@@ -68,7 +68,7 @@ const GIORNI = 60;
 const ELENCO = 'elenco';
 const elenco = (env: Env) => env.PARTITA.get(env.PARTITA.idFromName(ELENCO));
 /** messaggi l'anno per signore, e quanti se ne tengono in tutto */
-const LETTERE_ANNO = 20, LETTERE_TENUTE = 200;
+const LETTERE_ANNO = 100, LETTERE_TENUTE = 300;
 interface Tavolo { stanza: string; posti: Record<number, string>; consegnati: number[]; guasto?: string; /** quando è stata creata (ms; assente nelle stanze di prima dell'elenco) */ creata?: number }
 /** Una battaglia in corso: i blocchi d'ordini avuti da ciascuno, gli ordini, la pagina che combatte, chi vuole lasciar fare ai dadi. */
 interface Duello { fino: Record<Parte, number>; ordini: [number, Parte, string[]][]; mani: Partial<Record<Parte, string>>; dadi: number[] }
@@ -116,6 +116,19 @@ export class Stanza {
       await this.salva();
       return Response.json(this.info());
     }
+    // la stanza si cancella: la partita, le lettere e la voce dell'elenco; chi è collegato viene staccato
+    if (op === 'cancella') {
+      if (r.method !== 'POST') return errore(405, 'solo POST');
+      for (const w of this.ctx.getWebSockets()) try { w.close(4000, 'stanza cancellata'); } catch { /* già chiuso */ }
+      await this.ctx.storage.deleteAlarm();
+      await this.versoElenco('togli', { stanza: nome });
+      await this.ctx.storage.deleteAll();
+      this.tavolo = this.partita = undefined;
+      this.duelli = {};
+      this.lettere = [];
+      this.iscritta = false;
+      return Response.json({ ok: true });
+    }
     const t = this.tavolo, p = this.partita;
     if (!t || !p) return errore(404, `Non c'è nessuna partita «${nome}».`);
     const gettone = r.headers.get('x-gettone') ?? url.searchParams.get('gettone') ?? '';
@@ -160,9 +173,12 @@ export class Stanza {
         if (this.lettere.filter(l => l.da === io && l.q === q).length >= LETTERE_ANNO) return errore(429, `Al più ${LETTERE_ANNO} messaggi l'anno.`);
         this.lettere = [...this.lettere, { q, da: io, a, testo }].slice(-LETTERE_TENUTE);
         await this.ctx.storage.put({ lettere: this.lettere });
+        // arriva subito a chi scrive (le sue altre pagine) e a chi la riceve
+        const m = JSON.stringify({ t: 'posta', l: this.lettere[this.lettere.length - 1] } satisfies DallaStanza), per = new Set([io, ...a]);
+        for (const w of this.ctx.getWebSockets()) if (w.readyState === WebSocket.OPEN && per.has(w.deserializeAttachment() as number)) try { w.send(m); } catch { /* se n'è andato */ }
       }
-      // le proprie, e quelle ricevute negli anni passati: chi riceve non sa ancora di quelle di quest'anno
-      return Response.json(this.lettere.filter(l => l.da === io || (l.a.includes(io) && (l.q < p.stato.q || p.finita))));
+      // le proprie e quelle ricevute; della cancelleria solo quelle degli anni passati (sono i dispacci dell'anno nuovo)
+      return Response.json(this.lettere.filter(l => l.da === io || (l.a.includes(io) && (l.da !== CANCELLERIA || l.q < p.stato.q || p.finita))));
     }
     if (op === 'computer') {
       const { posto, q } = await r.json() as { posto: number; q: number };

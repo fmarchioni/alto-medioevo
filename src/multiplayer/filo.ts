@@ -21,10 +21,11 @@ export interface Campo { id: string; stato: GameState; scontro: Scontro }
  * Chi combatte contro il computer manda soltanto `dentro`: la battaglia resta sul suo PC.
  */
 export type AllaStanza = { t: 'dentro'; id: string; mano: string } | ({ t: 'b'; id: string; mano: string } & Pacco);
-export type DallaStanza = { t: 'dentro'; id: string; fino: Record<Parte, number>; ordini: [number, Parte, string[]][] } | ({ t: 'b'; id: string } & Pacco) | { t: 'altrove'; mano: string };
+export type DallaStanza = { t: 'dentro'; id: string; fino: Record<Parte, number>; ordini: [number, Parte, string[]][] } | ({ t: 'b'; id: string } & Pacco) | { t: 'altrove'; mano: string } | { t: 'posta'; l: Lettera };
 
 /**
- * Un messaggio scritto nell'anno `q` mentre si aspettano gli altri: chi lo riceve lo legge come dispaccio all'inizio dell'anno dopo.
+ * Un messaggio scritto nell'anno `q`: arriva subito, sul filo (`posta`), a chi è collegato, e si legge nella chat della colonna a destra.
+ * Quelli della CANCELLERIA invece si leggono come dispacci all'inizio dell'anno dopo.
  * `da`: il signore che scrive, o CANCELLERIA per quel che è successo unendo gli anni (contese.ts).
  */
 export interface Lettera { q: number; da: number; a: number[]; testo: string }
