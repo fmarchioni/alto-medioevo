@@ -13,14 +13,15 @@
 import { ha, PERSONAGGI, type PersonaggioId } from './personaggi';
 import { probabilita, SEMINA, semeNecessario, seminaMigliore, terraDi, TIPI_SEMINA, valoriSemina, type TipoSemina } from './semina';
 import { SELL_DEBT_LIMIT, trustFactor, type RateKind } from './economy';
-import { crescitaConviene, spesaCitta } from './citta';
+import { CITTA, crescitaConviene, serviLiberi, spesaCitta } from './citta';
+import { RECLUTA_SERVI, serviDisponibili } from './forestieri';
 import { botteghe, prossimaOpera, puoCostruireOpera, RISPARMIO_DA } from './ere';
 import { fiduciaOf, livelloMid, livelloOf, MARKET_MULT, OPIFICIO_MULT, workFactor } from './gabelle';
-import { granaryCapacity, MACINA_MOOD_WEIGHT, RIOT_MOOD, SETTLER_MEDIA_PRICE, umoreOf } from './gabelle';
+import { bevereSicuro, granaryCapacity, MACINA_MOOD_WEIGHT, RIOT_MOOD, SETTLER_MEDIA_PRICE, umoreOf } from './gabelle';
 import { BATTLE_OPTIONS, CITY_WEIGHTS, FACTIONS, LEVA_SOLDATI, marriageCost, quotaPassaggio, type FactionId, type FactionOption } from './fazioni';
 import { botPrestiti, debitoCasata } from './prestiti';
 import { etaP, fazioniSposabili, figliDi, nozzeDi, pretendenti, prudente, ripudiabili, signoreP, sposabili, type Sposo } from './famiglia';
-import { canInvest, COSTS, type InvestmentKind } from './investments';
+import { canInvest, COSTS, roomFor, type InvestmentKind } from './investments';
 import { scadenza } from './imprese';
 import { hasSensale, hireSensale, SENSALI, sensaleCost, sensaleNow, sensaleOfTurn, sensaleUseful, sensaleVerdict } from './sensale';
 import { rankOf, soglieRango, wealthIndex } from './rank';
@@ -582,11 +583,14 @@ function reformRates(c: Ctx, level: BotLevel): Rates {
   rest -= r.commerzio;
   for (const k of (['bevere', 'macina'] as const).slice().sort((a, b) => value[b] / cost[b] - value[a] / cost[a])) {
     if (value[k] <= 0) continue;
-    r[k] = Math.max(0, Math.min(99, rest, Math.floor(mood / cost[k])));
+    // il bevere vero: non oltre quello che non rischia la rivolta all'incasso (IRA_BEVERE)
+    r[k] = Math.max(0, Math.min(99, rest, Math.floor(mood / cost[k]), k === 'bevere' && sc.bevereVero ? bevereSicuro(p) : 99));
     rest -= r[k];
     mood -= r[k] * cost[k];
   }
-  return heedSensale(g, r, level);
+  const out = heedSensale(g, r, level);
+  if (sc.bevereVero) out.bevere = Math.min(out.bevere, bevereSicuro(p));
+  return out;
 }
 
 /**
@@ -771,6 +775,32 @@ function bottegaPerOpera(g: Game, reserve: number, buy: (k: InvestmentKind) => b
   return false;
 }
 
+/** La paga più alta che ciascun livello offre per i servi: il difficile paga quanto serve, e svuota le città dei rivali. */
+const PAGA_BOT: Record<BotLevel, number> = { facile: RECLUTA_SERVI.paga, medio: 10, difficile: RECLUTA_SERVI.pagaMax };
+
+/**
+ * Recluta servi (src/domain/forestieri.ts): quando per la prossima bottega mancano braccia e ci sono gli scudi per lei e per
+ * loro, oltre la riserva. Si offre la paga più bassa che porta i servi che servono, fino a quella del livello (il facile ci
+ * pensa una volta su tre, alla paga normale, e ne prende quanti vengono).
+ */
+function reclutaDelBot(c: Ctx, level: BotLevel, riserva: number): void {
+  const { g, rnd, log } = c, p = g.player;
+  if (!g.state.options.borghi || !p.citta || (level === 'facile' && rnd() >= 1 / 3)) return;
+  const kind = (['mercato', 'opificio'] as const).find(k => roomFor(p, k) > 0);
+  if (!kind) return;
+  const liberi = Math.floor(serviLiberi(p)), serve = (kind === 'mercato' ? CITTA.addettiMercato : CITTA.addettiOpificio) - liberi;
+  if (serve <= 0) return;
+  for (let paga = RECLUTA_SERVI.paga; paga <= PAGA_BOT[level]; paga++) {
+    const tot = serviDisponibili(g.fontiServi(paga));
+    const n = Math.min(tot, serve);
+    if (tot < serve && paga < PAGA_BOT[level]) continue;
+    if (n <= 0 || p.scudi - n * paga - COSTS[kind] < riserva) return;
+    const r = g.reclutaServi(paga, n);
+    if (r.ok) log.push(`recluta ${n} servi a ${paga} scudi`);
+    return;
+  }
+}
+
 function invest(c: Ctx, level: BotLevel): void {
   const { g, rnd, log } = c;
   const p = g.player;
@@ -805,6 +835,7 @@ function invest(c: Ctx, level: BotLevel): void {
   // cantiere no)
   // riserva del livello: il medio prudente, il difficile quanto basta per il grano dell'anno prossimo
   const riserva = level === 'medio' ? 2000 + owed : Math.max(800, (p.acri * 75 * 0.5 * 35) / 1000) + owed;
+  reclutaDelBot(c, level, riserva);
   const risparmia = level !== 'facile' && c.svista !== 'cantiere' && bottegaPerOpera(g, riserva, buy, log);
   // il mercante vuole granai capaci di un raccolto abbondante intero
   if (!risparmia && level !== 'facile' && p.strategia === 'mercante' && p.granai !== undefined) {

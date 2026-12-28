@@ -8,6 +8,7 @@
 import {
   fiduciaOf, fiduciaTarget, LIVELLO_MIN, umoreOf, MOOD_DRIFT, nextFiducia, nextUmore, tolleranzaMercanti, tolleranzaServi, umoreTarget,
 } from './gabelle';
+import { bevereSicuro } from './gabelle';
 import { INT } from './economy';
 import { ha, PERSONAGGI } from './personaggi';
 import { rankOf } from './rank';
@@ -208,6 +209,8 @@ export function sensaleConsiglio(g: Game): Consiglio | null {
     let best = { bevere: 0, macina: 0 }, top = -1;
     for (let b = 0; b <= 99; b++) {
       if (!ok(b, 0)) break;
+      // il bevere vero: il sensale non consiglia mai quello che rischia la rivolta all'incasso
+      if (sc.bevereVero && b > bevereSicuro(p)) break;
       let m = 99;
       while (m > 0 && !ok(b, m)) m--;
       const v = y.bevere * b + y.macina * m;

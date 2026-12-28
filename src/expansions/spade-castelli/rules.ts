@@ -69,7 +69,7 @@ import { RISCHIO_BATTAGLIA } from '../../domain/dinastia';
 import { legami, prudente, ripudiabili } from '../../domain/famiglia';
 import { growPerPlayer, type BotCtx, type ExpansionRules } from '../../domain/expansion';
 import { borders } from '../../domain/geography';
-import { haOpera, prossimaOpera, RISPARMIO_DA } from '../../domain/ere';
+import { haOpera, prossimaOpera, RISPARMIO_DA, valoreOpere } from '../../domain/ere';
 import { vietato } from '../../domain/vocazioni';
 import { forzaInBattaglia, rangoArruolando, rangoDopoBattaglia } from '../../domain/ranghi';
 import COMBAT from '../../battaglia/combat_config.json';
@@ -78,7 +78,7 @@ import { rankOf, soglieRango, wealthIndex } from '../../domain/rank';
 import { Mulberry32 } from '../../domain/rng';
 import type { Game } from '../../domain/turn';
 import type { DispaccioCasata } from '../../domain/prestiti';
-import { scontentoVisto, soldatiContati } from '../../domain/felloni';
+import { confessa, scontentoVisto, soldatiContati } from '../../domain/felloni';
 import { livelloOf, RIOT_EVENT, sereno, umoreOf } from '../../domain/gabelle';
 import type { ActionResult, EsitoScontro, EventOutcome, Player, Scontro } from '../../domain/types';
 import { CAMPI_MAX, CAMPO_BRUCIATO } from '../../domain/fazioni';
@@ -269,6 +269,8 @@ export interface WarResult {
   aiuto?: { n: number; lost: number };
   /** il difensore si è arreso (battaglie animate): quel che ha pagato, e gli scudi per quel che gli mancava; l'esercito torna a casa */
   resa?: { in: VoceResa; qty: number; scudi?: number };
+  /** sul campo chi assale ha preso il feudo (Prendi il feudo, EsitoScontro.conquista): il feudo cade subito */
+  presa?: true;
 }
 
 /** Notizie per un signore, lette all'inizio del suo turno. */
@@ -617,6 +619,8 @@ export const maxArmy = (p: Player, soldati: number) => Math.floor(armyShare(p) *
 export const repressNeed = (p: Player) => Math.max(1, Math.ceil(Math.max(0, p.servi) * REPRESS_SHARE));
 /** Il signore `i` manda i soldati contro le rivolte (l'ordine resta finché non lo cambia; all'inizio sì). */
 export const reprime = (st: SpadeState, i: number) => st.reprimere?.[i] !== false;
+/** Solo il guerriero manda i soldati contro il popolo: la milizia del mercante difende la città, non bastona i suoi (Dinastia a vocazioni). */
+export const puoReprimere = (p: Player) => vietato(p, 'marcia') === null;
 
 /** Cerchie di mura che restano in piedi davanti a tante catapulte. */
 export const standingWalls = (mura: number, cat = 0) => Math.max(0, mura - cat / CATAPULTS_PER_RING);
@@ -880,6 +884,7 @@ export function recruitBorghi(g: Game, n: number): ActionResult {
 /** Ordine ai soldati del fortino: reprimere le rivolte o lasciar fare. Si dà in qualunque fase. */
 export function setRepress(g: Game, on: boolean): ActionResult {
   const st = ss(g), me = g.state.current;
+  if (on && !puoReprimere(g.player)) return { ok: false, reason: 'la milizia di un signore mercante difende la città, ma non va contro il popolo' };
   (st.reprimere ??= g.state.players.map(() => null))[me] = on;
   return { ok: true };
 }
@@ -890,7 +895,7 @@ export function setRepress(g: Game, on: boolean): ActionResult {
  */
 function repress(g: Game, outcome: EventOutcome): void {
   const st = ss(g), me = g.state.current, p = g.player, s = st.soldati[me];
-  if (s <= 0 || !reprime(st, me)) return;
+  if (s <= 0 || !reprime(st, me) || !puoReprimere(p)) return;
   const need = repressNeed({ ...p, servi: p.servi - outcome.servi });
   const quota = Math.min(1, s / need);
   const grano = INT(-(outcome.grano ?? 0) * quota), scudi = INT(-outcome.scudi * quota), servi = INT(-outcome.servi * quota * (1 - REPRESS_SERVI));
@@ -903,6 +908,7 @@ function repress(g: Game, outcome: EventOutcome): void {
   const umore = p.umore === undefined ? 0 : Math.min(umoreOf(p), Math.round(REPRESS_UMORE * quota));
   if (p.umore !== undefined) p.umore -= umore;
   st.repressa = { q: g.state.q, i: me, soldati: Math.min(s, need), quota, umore };
+  outcome.repressa = { soldati: Math.min(s, need), quota };
   note(g, me, 'repressa', { quota: Math.round(quota * 100) });
 }
 
@@ -1050,7 +1056,7 @@ function capitanoDistrugge(g: Game, c: Campaign, p?: Campaign): boolean {
 }
 
 /** Muove `n` servi, soldati, grano o scudi del signore `i` (negativo: li toglie). `rango`: dei soldati che arrivano. */
-function muovi(g: Game, i: number, voce: VoceResa, n: number, rango = 1): void {
+function muovi(g: Game, i: number, voce: Exclude<VoceResa, 'fellone'>, n: number, rango = 1): void {
   const st = ss(g);
   if (voce !== 'soldati') {
     g.state.players[i][voce] += n;
@@ -1065,6 +1071,11 @@ function muovi(g: Game, i: number, voce: VoceResa, n: number, rango = 1): void {
  * battaglia dello stesso anno) gliene è rimasto di meno, il resto lo paga in scudi, anche a credito.
  */
 function pagaResa(g: Game, attacker: number, target: number, r: PagamentoResa): NonNullable<WarResult['resa']> {
+  // la tana del fellone: chi si arrende la dice al vincitore, che può mandarci i gendarmi (se non ha più fellone, paga in scudi)
+  if (r.in === 'fellone') {
+    if (confessa(g.state, attacker, target)) return { in: 'fellone', qty: 1 };
+    return pagaResa(g, attacker, target, { in: 'scudi', qty: r.valore, valore: r.valore });
+  }
   const d = g.state.players[target], ha = r.in === 'soldati' ? ss(g).soldati[target] : d[r.in];
   const qty = r.in === 'scudi' ? r.qty : Math.min(r.qty, INT(Math.max(0, ha)));
   const resto = r.qty > qty ? INT(r.valore * (1 - qty / r.qty)) : 0;
@@ -1154,7 +1165,7 @@ function fight(g: Game, attacker: number, target: number, n1: number, cat1: numb
   }
   const w: WarResult = { q: g.state.q, anni: travelYears(g, attacker, target), attacker, defender: target, goal, sent: n, win, attackerLost, defenderLost, serviLost, scudi, grano, acri: 0, cat, catLost, rings, round, ...(bombard ? { bombard } : {}),
     ...(merc ? { merc } : {}), ...(mercDef ? { mercDef } : {}), ...(tr.played ? { traditore: tr.help ? ('aperte' as const) : ('chiuse' as const) } : {}), ...(tr.betrayed ? { tradito: true } : {}),
-    ...(aidN ? { aiuto: { n: aidN, lost: aidLost } } : {}), ...(resa ? { resa } : {}) };
+    ...(aidN ? { aiuto: { n: aidN, lost: aidLost } } : {}), ...(resa ? { resa } : {}), ...(win && !resa && e?.conquista ? { presa: true as const } : {}) };
   // la carta del regno "abbatti il rivale": chi perde contro il suo bersaglio paga la penale (src/domain/regno.ts)
   g.regnoGuerra(attacker, target, win);
   return ally ? splitAlly(g, w, n1, cat1, ally) : w;
@@ -1181,8 +1192,9 @@ function splitAlly(g: Game, w: WarResult, n1: number, cat1: number, ally: Alleat
   a.scudi += s2;
   a.grano += g2;
   // e così quel che si è pagato per la resa
-  const r2 = w.resa ? INT(w.resa.qty * quota(vivi2, vivi1 + vivi2)) : 0;
-  if (w.resa && r2) {
+  // (la tana del fellone non si divide: la sa chi ha dettato le condizioni)
+  const r2 = w.resa && w.resa.in !== 'fellone' ? INT(w.resa.qty * quota(vivi2, vivi1 + vivi2)) : 0;
+  if (w.resa && w.resa.in !== 'fellone' && r2) {
     muovi(g, w.attacker, w.resa.in, -r2);
     muovi(g, ally.owner, w.resa.in, r2, rangoOf(ss(g), w.defender));
   }
@@ -1249,30 +1261,53 @@ function publish(g: Game, w: WarResult): void {
  * (fino al massimo), metà dei servi rimasti e il tesoro. Gli eserciti del
  * caduto si sciolgono; chi lo assediava torna a casa.
  */
+/**
+ * Prendere il feudo (regola del 2026-12-28): chi lo conquista incassa quello che il caduto aveva costruito e comprato a una quota di
+ * quanto è costato (`costo`, come le ipoteche del Monopoli): botteghe, terre, palazzo, granai, opere, mura e trabucchi. Il tesoro e il
+ * grano passano interi, e una parte dei servi (CONQUEST_SERVI) viene a vivere nella città del vincitore.
+ */
+export const PRESA_FEUDO = { costo: 0.5 };
+
+/** Quanto è costato quel che il signore `i` ha costruito e comprato, voce per voce, e quanto ne incassa chi prende il feudo. */
+export function beniDelFeudo(st: SpadeState, d: Player, i: number): { voci: Record<string, number>; costo: number; incasso: number } {
+  const voci: Record<string, number> = {
+    mercati: Math.max(0, d.mercato - 1) * COSTS.mercato,
+    opifici: Math.max(0, d.opificio - 1) * COSTS.opificio,
+    terre: INT((Math.max(0, d.acri - 500) / ACRI_PER_ACQUISTO) * COSTS.terre),
+    palazzo: Math.max(0, d.palazzo) * COSTS.palazzo,
+    granai: (d.granai ?? 0) * COSTS.granaio,
+    opere: valoreOpere(d) + (d.beni ?? 0),
+    mura: Math.max(0, st.mura[i] ?? 0) * MURA_COST,
+    trabucchi: catapultsOf(st, i) * CATAPULT_COST,
+  };
+  const costo = Object.values(voci).reduce((a, b) => a + b, 0);
+  return { voci, costo, incasso: INT(costo * PRESA_FEUDO.costo) };
+}
+
 function conquer(g: Game, attacker: number, target: number, w: WarResult, socio?: { owner: number; quota: number }): void {
   const st = ss(g), ps = g.state.players, p = ps[attacker], d = ps[target];
   // prima del tesoro: il dono di una pace proposta e mai firmata torna al caduto, e va a chi lo ha vinto
   sciogliTrattati(g, target);
   // attacco comune: terre, servi e tesoro si dividono con l'alleato, in proporzione ai soldati rimasti
   const quota = socio?.quota ?? 0, s = socio ? ps[socio.owner] : null;
-  const acriTot = Math.max(0, d.acri), serviTot = INT(Math.max(0, d.servi) * CONQUEST_SERVI), scudiTot = INT(Math.max(0, d.scudi));
-  const acri2 = s ? Math.min(INT(acriTot * quota), MAX_ACRI - s.acri) : 0, servi2 = INT(serviTot * quota), scudi2 = INT(scudiTot * quota);
-  const acri = Math.min(acriTot - acri2, MAX_ACRI - p.acri);
-  const servi = serviTot - servi2;
-  const scudi = scudiTot - scudi2;
-  p.acri += acri;
+  // il tesoro e il grano interi, quel che ha costruito e comprato a metà del costo (beniDelFeudo), una parte dei servi
+  const beni = beniDelFeudo(st, d, target).incasso;
+  const serviTot = INT(Math.max(0, d.servi) * CONQUEST_SERVI), scudiTot = INT(Math.max(0, d.scudi)) + beni, granoTot = INT(Math.max(0, d.grano));
+  const servi2 = INT(serviTot * quota), scudi2 = INT(scudiTot * quota), grano2 = INT(granoTot * quota), beni2 = INT(beni * quota);
+  const servi = serviTot - servi2, scudi = scudiTot - scudi2, grano = granoTot - grano2;
   p.servi += servi;
   p.scudi += scudi;
-  w.acri = acri;
+  p.grano += grano;
   w.scudi += scudi;
+  w.grano += grano;
   w.fell = true;
-  note(g, attacker, 'conquest', { target, acri, servi, scudi });
+  note(g, attacker, 'conquest', { target, acri: 0, servi, scudi, grano, beni: beni - beni2 });
   if (s && w.alleato) {
-    s.acri += acri2;
     s.servi += servi2;
     s.scudi += scudi2;
+    s.grano += grano2;
     w.alleato.scudi += scudi2;
-    note(g, socio!.owner, 'conquest', { target, acri: acri2, servi: servi2, scudi: scudi2 });
+    note(g, socio!.owner, 'conquest', { target, acri: 0, servi: servi2, scudi: scudi2, grano: grano2, beni: beni2 });
   }
   st.soldati[target] = 0;
   if (st.catapulte) st.catapulte[target] = 0;
@@ -1417,8 +1452,8 @@ function openBattle(g: Game, c: Campaign, p?: Campaign): void {
   const left = c.n - w.attackerLost, catLeft = c.cat - (w.catLost ?? 0);
   const left2 = p ? p.n - w.alleato!.lost : 0, catLeft2 = p ? p.cat - w.alleato!.catLost : 0;
   // chi si arrende paga e l'esercito torna a casa: niente assedio
-  if (goal === 'distruzione' && w.win && !w.resa && (left + left2 >= WAR_MIN || falls(g, c.target, 1))) {
-    if (falls(g, c.target, 1)) {
+  if (w.presa || (goal === 'distruzione' && w.win && !w.resa && (left + left2 >= WAR_MIN || falls(g, c.target, 1)))) {
+    if (w.presa || falls(g, c.target, 1)) {
       conquer(g, c.owner, c.target, w, p ? { owner: p.owner, quota: left2 / Math.max(1, left + left2) } : undefined);
       goHome(g, st, c.owner, left, catLeft, c.target);
       if (p) goHome(g, st, p.owner, left2, catLeft2, c.target);
@@ -1566,7 +1601,7 @@ function siegeRound(g: Game, s: Siege, s2?: Siege): void {
     for (const x of camps) goHome(g, st, x.owner, x.n, x.cat, x.target);
   };
   if (w.resa) leave();
-  else if (w.win && falls(g, s.target, Math.max(s.wins, s2?.wins ?? 0))) {
+  else if (w.win && (w.presa || falls(g, s.target, Math.max(s.wins, s2?.wins ?? 0)))) {
     st.assedi = (st.assedi ?? []).filter(x => !camps.includes(x));
     conquer(g, s.owner, s.target, w, s2 ? { owner: s2.owner, quota: s2.n / Math.max(1, tot) } : undefined);
     leave();
@@ -2642,7 +2677,7 @@ function presidio(g: Game, level: string): number {
   const st = ss(g), me = g.state.current, p = g.player;
   if (level === 'facile') return 0;
   const milizia = vietato(p, 'marcia') ? Math.ceil(threatOf(g, me) * (MILIZIA_BOT[level] ?? 0)) : 0;
-  const rivolte = p.umore !== undefined && !sereno(livelloOf(p.umore)) && reprime(st, me) ? repressNeed(p) : 0;
+  const rivolte = p.umore !== undefined && !sereno(livelloOf(p.umore)) && reprime(st, me) && puoReprimere(p) ? repressNeed(p) : 0;
   // il protettore tiene nel fortino i soldati promessi ai suoi protetti
   const promessi = protettiDa(st, me).reduce((a, c) => a + c.n, 0);
   return Math.min(maxArmy(p, st.soldati[me] + awayOf(st, me)), Math.max(milizia, rivolte, promessi));

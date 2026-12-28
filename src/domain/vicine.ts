@@ -126,6 +126,8 @@ export interface CittaVicina {
   sottomessa?: number;
   /** l'anno del patto: aiuto pieno, e si commercia senza le perdite del viaggio; si rompe se l'animo scende sotto fredda */
   patto?: number;
+  /** l'anno (q) in cui le avete chiesto il tributo (imponiTributo): una volta l'anno */
+  tributoChiesto?: number;
   /** la ragione per farle guerra (GUERRA): quale, e fino a che anno (q) vale */
   casus?: { tipo: CasusBelli; fino: number };
   /** fino a che anno (q) vi tiene chiusi i suoi mercati */
@@ -767,12 +769,57 @@ export function perchéNonSottomessa(p: Player, j: number, forza: number): strin
 export function sottometti(p: Player, j: number, q: number, forza: number): ActionResult {
   const no = perchéNonSottomessa(p, j, forza);
   if (no) return { ok: false, reason: no };
+  siSottomette(p, j, q);
+  return { ok: true };
+}
+
+/** La città j vi si sottomette: paga il tributo ogni anno, non vi è più che fredda, vi rende i borghi presi; il patto finisce. */
+function siSottomette(p: Player, j: number, q: number): void {
   const v = p.vicine![j];
   v.sottomessa = q;
+  delete v.patto;
   v.animo = Math.min(v.animo, POTERE.sottomessa.animoMax);
   if (v.richiesta?.tipo === 'tributo') delete v.richiesta;
   for (const b of p.borghi ?? []) if (b.presoDa === j) delete b.presoDa;
-  return { ok: true };
+}
+
+/**
+ * Imporre il tributo (dal 2026-12-28): a qualunque città del cerchio che non vi sia già sottomessa, una volta l'anno, con
+ * qualunque forza. La città guarda la vostra forza come la vede (forzaVista: servi armati e soldati, per le mura, per la fama
+ * d'armi) contro la sua (potenzaVicina): con meno di `da` volte la sua rifiuta sempre, con `certo` volte accetta sempre
+ * (come la minaccia, POTERE.minaccia), in mezzo in proporzione. Se accetta vi si sottomette e vi paga ogni anno
+ * tributoSottomessa; se rifiuta vi diventa al più fredda (`fredda` punti d'animo): un'amica non vi aiuta più, e il patto si rompe.
+ */
+export const TRIBUTO_IMPOSTO = { da: 1, certo: 4, fredda: 35 };
+
+/** La probabilità che la città j accetti il tributo, con la vostra forza (Game.forzaSignore). */
+export function chanceTributo(p: Player, j: number, forza: number): number {
+  const t = TRIBUTO_IMPOSTO, r = forzaVista(p, forza) / Math.max(1, potenzaVicina(p, j));
+  return clamp((r - t.da) / (t.certo - t.da), 0, 1);
+}
+
+/** Perché non si può chiedere il tributo alla città j quest'anno (vuoto: si può). */
+export function perchéNoTributo(p: Player, j: number, q: number): string {
+  const v = p.vicine?.[j];
+  if (!v) return 'la città non è nel vostro cerchio';
+  if (v.sottomessa !== undefined) return 'vi è già sottomessa';
+  if (v.tributoChiesto === q) return 'gliel\'avete già chiesto quest\'anno';
+  return '';
+}
+
+/** Si chiede il tributo alla città j: accetta (si sottomette) o rifiuta (vi diventa fredda). */
+export function imponiTributo(p: Player, j: number, q: number, forza: number): ActionResult & { accetta?: boolean; tributo?: number } {
+  const no = perchéNoTributo(p, j, q);
+  if (no) return { ok: false, reason: no };
+  const v = p.vicine![j], accetta = sorte(v, q, 0x7b1b) < chanceTributo(p, j, forza);
+  v.tributoChiesto = q;
+  if (accetta) {
+    siSottomette(p, j, q);
+    return { ok: true, accetta, tributo: tributoSottomessa(p, j) };
+  }
+  v.animo = Math.min(v.animo, TRIBUTO_IMPOSTO.fredda);
+  delete v.patto;
+  return { ok: true, accetta };
 }
 
 /** Il patto con la città j: un'amica, almeno POTERE.patto.animo, per costoPatto scudi. Vuoto: si può; se no il perché. */

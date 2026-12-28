@@ -786,10 +786,9 @@ function comandiSemplici(): string {
   const nomi = SCELTE.map(g => [g, ...tutti[g]] as [Scelta, string, Parameters<typeof ritrattoAoe>[0]]);
   // la carica della cavalleria che esce: con la superiorità (USCITE.superiori), il segno sul pulsante
   const carica = DIFENDO && a.t > 0 && a.superiori();
-  // chi assale, a saccheggio finito: il fortino, il fuoco o casa; la ritirata sempre, fuorché durante il saccheggio
+  // chi assale, a saccheggio finito: prendere il feudo o tornare a casa; la ritirata sempre, fuorché durante il saccheggio
   const k = a.sacco, nel = !!k && !a.vita && k.ondata < ONDATE.length, tutto = !!k && !a.vita && k.ondata >= ONDATE.length;
-  const fine = DIFENDO || !a.t ? '' : (tutto ? '<button data-c="fortino" class="via">Assalta il fortino<small>o tutto o niente</small></button>' : '')
-    + (tutto && cfg.fuoco ? `<button data-c="fuoco" ${a.setup.incendio ? 'disabled' : ''}>${a.setup.incendio ? 'La città brucia<small>guerra di distruzione</small>' : 'Fuoco alla città<small>distruzione e assedio</small>'}</button>` : '')
+  const fine = DIFENDO || !a.t ? '' : (tutto ? '<button data-c="fortino" class="via">Prendi il feudo<small>tutto o niente: se cedono, è tuo</small></button>' : '')
     + (nel ? '' : `<button data-c="ritirata" class="${tutto ? 'via' : ''}">${tutto ? 'Torna a casa<small>con tutto il bottino</small>' : 'Ritirata!<small>al campo</small>'}</button>`);
   const vivi = (g: Scelta) => a.unita.some(u => u.morto === undefined && !u.via && !u.rotta && repartoDi(u) === g);
   if (esce && !vivi(esce)) esce = null;
@@ -833,7 +832,7 @@ function ordiniSemplici(): { c: string; nome: string; d: string; scelto: boolean
 /**
  * I comandi di chi assale: il via,/**
  * I comandi di chi assale: il via, il bersaglio del trabucco, gli schemi di arcieri e fanti. Durante il saccheggio non si
- * torna a casa né si dà fuoco: prima si prende tutto il bottino, poi si sceglie (casa, fortino o fuoco).
+ * torna a casa né si dà fuoco: prima si prende tutto il bottino, poi si sceglie (casa, o prendere il feudo).
  */
 function comandiAssalto(inizio: (g: Gruppo) => number): string {
   const sc = a.schema!, k = a.sacco, nel = !!k && !a.vita && k.ondata < ONDATE.length, tutto = !!k && !a.vita && k.ondata >= ONDATE.length;
@@ -876,8 +875,7 @@ function comandiAssalto(inizio: (g: Gruppo) => number): string {
   const attacco = !a.fine && forze.fanti.vivi > 0 && sc.fanti !== 'carica';
   const barra = `<button data-c="attacco" class="via grande${sc.fanti === 'carica' ? ' scelto' : ''}" ${attacco || sc.fanti === 'carica' || !a.t ? '' : 'disabled'}>Attacco!<small>${!a.t ? 'spazio: via' : inCorso ? 'spazio: pausa' : 'in pausa'}</small></button>`
     + REPARTI.map((r, i) => (ci(r) ? tessera(r, i) : '')).join('')
-    + (tutto ? '<button data-c="fortino" class="via">Assalta il fortino<small>o tutto o niente</small></button>' : '')
-    + (tutto && cfg.fuoco ? `<button data-c="fuoco" ${a.setup.incendio ? 'disabled' : ''}>${a.setup.incendio ? 'La città brucia<small>guerra di distruzione</small>' : 'Fuoco alla città<small>distruzione e assedio</small>'}</button>` : '')
+    + (tutto ? '<button data-c="fortino" class="via">Prendi il feudo<small>tutto o niente: se cedono, è tuo</small></button>' : '')
     + (nel ? '' : `<button data-c="ritirata" class="${tutto ? 'via' : ''}">${tutto ? 'Torna a casa<small>con tutto il bottino</small>' : 'Ritirata!<small>al campo</small>'}</button>`)
     + (DUELLO ? (a.t ? `<button data-c="via">${inCorso ? 'Pausa' : 'Riprendi'}<small>per tutti e due</small></button>` : '') : '');
   return `<div class="b-ordini">${ordini}</div><div class="b-reparti">${barra}</div>`;
@@ -1009,7 +1007,7 @@ function ranghiDopo(p: 'att' | 'dif', difesaRiuscita: boolean, perdite: number):
 
 const ESITI: Record<string, [string, string]> = {
   bottino: ['Si torna a casa col bottino!', 'Il palazzo è saccheggiato e il feudo resta al suo signore, più povero.'],
-  conquista: ['Il feudo è caduto!', 'Gli ultimi difensori hanno ceduto: terre, servi e tesoro sono tuoi.'],
+  conquista: ['Il feudo è caduto!', 'Gli ultimi difensori hanno ceduto: il tesoro, il grano e metà dei servi sono tuoi, e quel che aveva costruito ti è pagato metà di quanto è costato.'],
   rotta: ["L'assalto è respinto", 'I tuoi uomini sono in rotta: i superstiti tornano al campo.'],
   tramonto: ['È calato il sole', 'La città ha resistito fino a sera: si torna al campo.'],
   ritirata: ['Ritirata!', 'Fai suonare il corno e riporti indietro gli uomini rimasti.'],
@@ -1069,6 +1067,7 @@ function testoPatti(): string {
   const c = a.condizioni!;
   if (!c.qty) return DIFENDO ? 'In città non c\'è più niente da prendere: il nemico se ne va.' : 'In città non c\'è più niente da prendere: si torna a casa.';
   const solo = patti && patti.offerte.length < 2 ? (DIFENDO ? 'Di servi, soldati e grano non ne abbiamo abbastanza: si paga in scudi. ' : 'Di servi, soldati e grano non ne hanno abbastanza: pagano in scudi. ') : '';
+  if (c.in === 'fellone') return `${DIFENDO ? 'Diciamo al nemico' : 'Ci dicono'} dove si nasconde ${DIFENDO ? 'il nostro' : 'il loro'} fellone, e ${DIFENDO ? 'il nemico se ne va' : "l'esercito torna a casa: dall'anno prossimo potrete mandarci i gendarmi"}.`;
   return `${solo}${DIFENDO ? 'Paghiamo' : 'Ci pagano'} ${quantoResa(c.in, c.qty)}, e ${DIFENDO ? 'il nemico se ne va' : "l'esercito torna a casa"}.`;
 }
 
@@ -1926,7 +1925,7 @@ function eventi(): void {
         : e.tipo === 'vita' ? 'I difensori combattono per la vita! Il bottino si può portare via solo vincendo: se cedono, il feudo è tuo.'
         : e.tipo === 'sacco' ? 'La piazza è tua: i fanti saccheggiano il palazzo.'
         : fatte < ONDATE.length ? 'I primi carri sono carichi: i fanti continuano a saccheggiare.'
-        : `Il palazzo è vuoto: torna a casa col bottino, o assalta il fortino per prendere il feudo${cfg.fuoco ? ', o dai fuoco alla città' : ''}.`;
+        : 'Il palazzo è vuoto: torna a casa col bottino, o prendi il feudo. Se gli ultimi difensori cedono, il signore esce dalla partita e tutto quel che ha è tuo, le cose costruite pagate a metà.';
       scade = clock + 9;
       continue;
     }

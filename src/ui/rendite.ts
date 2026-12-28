@@ -11,7 +11,7 @@ import { type RateKind } from '../domain/economy';
 import { bestRates, currentRates, KINDS, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates } from '../domain/strategy';
 import { DECIMA, hasEffetto, pilgrimIncome } from '../domain/fatti';
 import { bottegheAttive, spesaCitta } from '../domain/citta';
-import { abitudineOf, fiduciaOf, livelloOf, MAX_RICARICO, sereno, TOLLERANZA_MAX, umoreOf, type Livello } from '../domain/gabelle';
+import { abitudineOf, bevereSicuro, fiduciaOf, IRA_BEVERE, livelloOf, MAX_RICARICO, rischioBevere, sereno, TOLLERANZA_MAX, umoreOf, type Livello } from '../domain/gabelle';
 export { bestRates, currentRates, KINDS, previewRates, RATE_SUM_CAP, yieldPerPoint, type Rates };
 import { consigliereDi } from '../domain/consigliere';
 import type { Game } from '../domain/turn';
@@ -129,6 +129,8 @@ export function liveTip(g: Game, r: Rates): string {
     // riforma: niente previsioni né coefficienti, solo quello che si sa oggi
     const wasted = KINDS.find(k => r[k] > 0 && y[k] <= 0);
     if (wasted) return `La gabella su ${wasted} non frutta nulla quest'anno: potete lasciarla a zero.`;
+    const rischio = sc.bevereVero ? rischioBevere(p, r.bevere) : 0;
+    if (rischio > 0) return `<b class="warn">Con il bevere al ${r.bevere}% il popolo può insorgere già all'incasso: circa ${Math.max(1, Math.round(rischio * 10))} volte su 10.</b> Fino al ${bevereSicuro(p)}% quest'anno non rischiate.`;
     return 'Come prenderanno queste gabelle popolo e mercanti, lo vedrete solo l\'anno prossimo.';
   }
   if (sum > RATE_SUM_CAP) {
@@ -157,6 +159,14 @@ export function rateHelp(g: Game, k: RateKind, _r: Rates): string {
     }[k];
   }
   const u = livelloOf(umoreOf(p));
+  if (k === 'bevere' && sc.bevereVero) {
+    return [
+      `Il bevere è la tassa a testa sui servi, ${h}: ogni servo paga la sua parte di uno scudo. Con ${n(p.servi)} servi, ogni punto rende ${n(p.servi / 100)} scudi: al 99% sarebbero ${n((p.servi * 99) / 100)} scudi, subito.`,
+      `È il modo di fare scudi in fretta, per un'opera urgente. Ma il popolo la odia: se la alzate, può insorgere già all'incasso, e la rabbia dura. Al 99% una volta insorge circa una volta su due; se lo rifate l'anno dopo, quattro su cinque. Fino a ${IRA_BEVERE.soglia / 2} punti l'anno non insorge mai.`,
+      `Chi insorge assalta i granai, muoiono servi negli scontri e si riprende la metà di quel che il bevere ha reso. Dopo un anno di bevere alto, tenetelo basso per un paio d'anni: la rabbia sbollisce a metà ogni anno. Quest'anno non rischiate fino al ${bevereSicuro(p)}%.`,
+      `E come la macina pesa sull'umore: un popolo scontento lavora male e, da normale in giù, si rivolta anche fra gli imprevisti. Oggi il popolo è ${MOOD_WORD[u]} (umore ${u}).`,
+    ].join(' ');
+  }
   if (k === 'bevere') {
     return [
       `La gabella sul bevere tassa vino e cervogia dei servi, ${h}: rende ${y.bevere.toFixed(1)} scudi per punto, qualunque cosa accada.`,
@@ -301,4 +311,21 @@ export function updateLive(root: HTMLElement, g: Game, r: Rates, badges?: RateBa
   }
   const live = root.querySelector('#rendite-live');
   if (live) live.innerHTML = c64ify(renderLive(g, r));
+}
+
+/** La rivolta del bevere, scoppiata all'incasso (IRA_BEVERE in src/domain/gabelle.ts). */
+export function rivoltaBevereNotice(x: { grano: number; servi: number; scudi: number; repressa?: { soldati: number; quota: number } }): import('./notice').Notice {
+  const r = x.repressa;
+  if (r) return {
+    title: 'I soldati soffocano la rivolta del bevere',
+    body: r.quota >= 1
+      ? `Gli esattori non avevano finito il giro che la piazza era già in tumulto, ma i ${n(r.soldati)} soldati del fortino hanno disperso la folla: il bevere e il grano restano nei vostri forzieri. Negli scontri sono caduti ${n(x.servi)} servi, e il popolo non dimenticherà le bastonate.`
+      : `La piazza è insorta contro il bevere e i ${n(r.soldati)} soldati del fortino erano pochi: ne hanno spento il ${Math.round(r.quota * 100)}%. Il popolo si è ripreso ${n(x.scudi)} scudi e ${n(x.grano)} misure di grano, e negli scontri sono morti ${n(x.servi)} servi.`,
+    musica: 'scongiuro',
+  };
+  return {
+    title: 'Il popolo insorge contro il bevere',
+    body: `Gli esattori non avevano finito il giro che la piazza era già in tumulto: il popolo ha assaltato i granai e il banco degli esattori. Si è ripreso ${n(x.scudi)} scudi, ha portato via ${n(x.grano)} misure di grano, e negli scontri sono morti ${n(x.servi)} servi. La rabbia non sbollisce in un anno.`,
+    musica: 'scongiuro',
+  };
 }

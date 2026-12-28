@@ -16,7 +16,8 @@ import {
   INCENDIO_BOT, INCENDIO_FOCOLAI, dannoIncendio, incendioRidotto, CAVALLETTE_SCIAMI, CIAMBELLANO_FATTO_BOT, dannoCavallette, pilgrimIncome, resolveFatto, rollTargets, theftAmount, type FattoId, type FattoOutcome,
 } from './fatti';
 import { abitantiDi } from './borghi';
-import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, faiPatto, fineAnnoPotere, fineAnnoVicine, mercatiVicine, levaGuerra, muoviGuerra, richiesteVicine, rispondiAllaCitta, sottometti, vendiAllaCitta, type AttoriPotere, type CampoCitta, type EsitoGuerra, type EsitoRisposta } from './vicine';
+import { fontiServi, pagaServi, partonoPerRivali, recluta, type FonteServi, type Rivale } from './forestieri';
+import { allineaVicine, apriVicine, compraDallaCitta, datiVicina, donaAllaCitta, faiPatto, imponiTributo, fineAnnoPotere, fineAnnoVicine, mercatiVicine, levaGuerra, muoviGuerra, richiesteVicine, rispondiAllaCitta, sottometti, vendiAllaCitta, type AttoriPotere, type CampoCitta, type EsitoGuerra, type EsitoRisposta } from './vicine';
 import { animoAllInvestitura, cerchio, consigliereContado, STILI_CONTADO, type AnnoContado, type StileContado } from './contado';
 import { PIOGGE_BONUS } from './fatti';
 import { abitudineOf, DEBT_SPOIL_MAX, FAMINE_MAX_DEATHS, FIDUCIA_START, grainPrices, LEAVE_CHANCE, livelloOf, MERCHANT_CHANCE, MOOD_DRIFT, stepCapriccio, tolleranzaMercanti, tolleranzaServi, nextAbitudine, nextFiducia, nextUmore, ricarico, riotSlots, fugaSlots, FUGA_EVENT, fiduciaPrezzi, umoreOf, UMORE_START } from './gabelle';
@@ -43,11 +44,11 @@ import { nozzeFerme, sposabili } from './famiglia';
 import { chiediPrestito, quantoBene, rispondiPrestito, scadenzePrestiti, type BeneCasata, type EsitoRichiesta } from './prestiti';
 import { APPANNAGGIO, congiuraSuccessione, congiurati, fratelliErede, eleggibili, eleggiSuccessore, ETA_MALUMORI, etaOf, nasceRamo, primoRe, type AnnuncioCorona } from './dinastia';
 import { addPericolo, annotaRango, candidaAlTrono, casataVincitrice, initDinastia, inReggenza, PRESTIGIO_IMPRESA, prestigioOf, rinominaErede, RISCHIO_BATTAGLIA, RISCHIO_RIVOLTA, rollMorte, signoreOf, succedi, type Pericolo, type Successione } from './dinastia';
-import { RIOT_EVENT } from './gabelle';
+import { iraDopo, rischioBevere, RIOT_EVENT, rivoltaBevere } from './gabelle';
 import { annoDelRe, convocaDieta, LEGIT_VOCI, muoviLegit } from './legittimita';
 import { consigliereDi, pagaConsigliere } from './consigliere';
 import type { Rng } from './rng';
-import type { ActionResult, AnnataKind, CadutiSoccorso, BotLevel, ChronicleFact, EsitoScontro, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
+import type { ActionResult, AnnataKind, CadutiSoccorso, BotLevel, ChronicleFact, EsitoScontro, EventOutcome, GameState, Gender, Options, Player, Scontro, Strategia } from './types';
 import { GAME_OPTIONS } from './types';
 import { cambiaFama, fineAnnoFama, pagaFazione, SCELTE_PAGATE } from './fama';
 import { annoDelPopolo, avanzamento, compiuta, contaOra, NOME_CARTA, offerteRegno, penale, possibile, REGNO, type CartaRegno, type ContestoRegno } from './regno';
@@ -2102,6 +2103,18 @@ export class Game {
     return r;
   }
 
+  /** Si chiede il tributo alla città j (una volta l'anno): accetta e vi si sottomette, o rifiuta e vi diventa fredda. */
+  tributoACitta(j: number): ActionResult & { accetta?: boolean; tributo?: number } {
+    this.expect(FASI_CITTA);
+    const p = this.player, r = imponiTributo(p, j, this.state.q, this.forzaSignore());
+    if (!r.ok) return r;
+    const nome = datiVicina(p, j).nome;
+    this.log(`chiede il tributo a ${nome}: ${r.accetta ? 'si sottomette' : 'rifiuta'}`);
+    this.record({ t: 'vicine', ...(r.accetta ? { sottomessa: nome } : { tributoRifiutato: nome }) });
+    this.sync();
+    return r;
+  }
+
   /** Il patto con la città amica j. */
   pattoCitta(j: number): ActionResult {
     this.expect(FASI_CITTA);
@@ -2670,6 +2683,10 @@ export class Game {
       this.sync();
     }
     this.state.scalars.rendita = this.state.options.rendita ? RENDITA.moltiplicatore : undefined;
+    // il bevere vero: nella vista moderna, con la riforma delle gabelle (bevereVero in economy.ts)
+    if (this.bevereVero) this.state.scalars.bevereVero = true;
+    else delete this.state.scalars.bevereVero;
+    delete this.state.scalars.rivoltaBevere;
     this.state.phase = { kind: 'rendite', preview: computeRendite(p, this.state.scalars) };
   }
 
@@ -2716,8 +2733,36 @@ export class Game {
       this.record({ t: 'pactTribute', faction: giogo.faction, amount, giogo: true });
     }
     this.fattiAtIncome(ph.preview.totale);
+    this.iraDelBevere(ph.preview.bevere);
     this.moodAndTrust();
     this.state.phase = { kind: 'reame', returnTo: 'investimenti' };
+  }
+
+  /** Il bevere vero: nella vista moderna (opzione `contado`), con la riforma delle gabelle. */
+  get bevereVero(): boolean {
+    return !!this.state.options.contado && this.player.fiducia !== undefined;
+  }
+
+  /**
+   * All'incasso, col bevere vero: il popolo può rivoltarsi subito, tanto più quanto più alto è il bevere e quanto più era già
+   * irato (IRA_BEVERE). Si tira il dado solo se c'è rischio, così il bevere basso non cambia la sorte della partita.
+   */
+  private iraDelBevere(reso: number): void {
+    const p = this.player;
+    if (!this.bevereVero) return;
+    const rischio = rischioBevere(p, p.rateBevere);
+    p.iraBevere = Math.round(iraDopo(p, p.rateBevere) * 10) / 10;
+    if (p.iraBevere <= 0) delete p.iraBevere;
+    if (rischio <= 0 || this.rng.next() >= rischio) return;
+    const x = rivoltaBevere(p, p.rateBevere, reso);
+    // i soldati del fortino possono reprimerla (Spade e castelli): l'esito passa dalla regola della rivolta
+    const esito: EventOutcome = { scudi: -x.scudi, servi: -x.servi, grano: -x.grano };
+    this.rules?.onEvent?.(this, RIOT_EVENT, esito);
+    const persi = { grano: -(esito.grano ?? 0), servi: -esito.servi, scudi: -esito.scudi };
+    this.state.scalars.rivoltaBevere = { ...persi, ...(esito.repressa ? { repressa: esito.repressa } : {}) };
+    this.log(`il popolo si rivolta contro il bevere: perde ${persi.scudi} scudi, ${persi.servi} servi, ${persi.grano} misure${esito.repressa ? ` (repressa al ${Math.round(esito.repressa.quota * 100)}%)` : ''}`);
+    this.record({ t: 'event', id: RIOT_EVENT, scudi: esito.scudi, servi: esito.servi, grano: esito.grano ?? 0 });
+    this.sync();
   }
 
   /** Fatti del reame all'incasso: la decima del vescovo e le offerte dei pellegrini. */
@@ -2860,6 +2905,29 @@ export class Game {
     const e = chiamaUomini(this.player, i, r, n, this.state.q);
     if (!e.ok) return e;
     this.log(`chiama ${n} uomini da ${this.player.borghi![i].nome}: ${e.scudi} scudi`);
+    return e;
+  }
+
+  /** Gli altri signori in gioco, di cui si possono attirare i servi con la paga (src/domain/forestieri.ts). */
+  rivaliServi(): Rivale[] {
+    const st = this.state;
+    return st.players.flatMap((x, i) => (i === st.current || x.caduto !== undefined ? [] : [{ i, nome: x.name, servi: x.servi }]));
+  }
+
+  /** Da dove vengono i servi reclutati alla paga data, e quanti (vuoto: nessuno, o non si può). */
+  fontiServi(paga: number): FonteServi[] {
+    if (!this.state.options.borghi) return [];
+    return fontiServi(this.player, this.state.q, paga, this.rivaliServi());
+  }
+
+  /** Recluta `n` servi alla paga data, una volta l'anno (nei dispendimenti): restano per sempre. */
+  reclutaServi(paga: number, n: number): ActionResult & { scudi?: number; presi?: FonteServi[] } {
+    this.expect('investimenti');
+    if (!this.state.options.borghi) return { ok: false, reason: 'non ci sono servi da reclutare' };
+    const e = recluta(this.player, this.state.q, paga, n, this.rivaliServi());
+    if (!e.ok) return e;
+    this.log(`recluta ${n} servi a ${pagaServi(paga)} scudi: ${e.scudi} scudi`);
+    this.record({ t: 'reclute', n, scudi: e.scudi ?? 0, da: (e.presi ?? []).map(x => ({ nome: x.nome, n: x.n })) });
     return e;
   }
 
@@ -3066,6 +3134,8 @@ export class Game {
     const offerte = st.felloni ? st.players.map((_, i) => this.rules?.offerteFiera?.(this, i)) : [];
     this.rules?.onYearClose?.(this);
     for (const x of annoFelloni(st, { guarnigione: i => this.rules?.guarnigione?.(this, i), offerte: i => offerte[i] })) this.note(x.player, x.fact);
+    // i servi attirati dalla paga di un altro signore lasciano il capoluogo (src/domain/forestieri.ts)
+    for (const x of partonoPerRivali(st.players, st.q)) this.note(x.vittima, { t: 'serviPersi', da: x.da, n: x.n });
     if (st.dinastia) {
       this.electKing();
       // la legittimità del re: un anno di regno in più, la stanchezza, il re troppo potente

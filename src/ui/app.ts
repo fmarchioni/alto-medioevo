@@ -21,6 +21,7 @@ import { renderChronicle } from './chronicle';
 import { EXPANSIONS, findExpansion } from '../expansions';
 import { VOCAZIONI_ID, type Vocazione } from '../domain/vocazioni';
 import { serviLiberi } from '../domain/citta';
+import { pagaServi, serviDisponibili } from '../domain/forestieri';
 import { annunciaTurno } from './turno';
 import { renderBenvenuto } from './benvenuto';
 import { dinastiaAside, renderDinastiaEnd, renderObiettivi, renderSuccessione, regolePiegate, type Obiettivo } from './dinastia';
@@ -68,11 +69,11 @@ import { impostaVolumeMusica, impostaVolumeSuoni, preparaSuoni, suonaEffetto, su
 import { fazionePagata, staccoDi } from './stacchi';
 import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
-import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
+import { changedKinds, currentRates, KINDS, previewRates, renderRendite, rivoltaBevereNotice, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
 import { isPagina, maxQty, menuBuildCard, semeInSospeso, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
 import { FAMA, famaOf, parolaFama } from '../domain/fama';
 import { datiVicina, perchéNoGuerra } from '../domain/vicine';
-import { anteprimaCompra, borghiQuestion, chiediAnselmo, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, dispacciCitta, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
+import { anteprimaServi, dispacciForestieri, anteprimaCompra, borghiQuestion, chiediAnselmo, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, dispacciCitta, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
 import { annotaAzione, annotaPasso, avviaDiagnostica } from './diagnostica';
 import { NOME_PERSONAGGIO, type PersonaggioId } from '../domain/personaggi';
 import { NOME_CARTA } from '../domain/regno';
@@ -781,6 +782,24 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     }
     const g = ui.game;
     if (!g) return rememberSetup(t);
+    // Recluta servi: la paga cambia quanti ne vengono; il numero, quanto costano
+    if (t.name === 'recluta-paga' || t.name === 'recluta-n' || t.dataset.per === 'recluta-n') {
+      const paga = pagaServi(Number(root.querySelector<HTMLInputElement>('[name="recluta-paga"]')?.value)), tot = serviDisponibili(g.fontiServi(paga));
+      const cursore = root.querySelector<HTMLInputElement>('[data-per="recluta-n"]'), numero = root.querySelector<HTMLInputElement>('[name="recluta-n"]');
+      const v = Math.max(0, Math.min(tot, Math.floor(Number(t.value) || 0)));
+      if (t.name === 'recluta-paga') {
+        const out = root.querySelector('[name="recluta-paga-out"]');
+        if (out) out.textContent = `${paga} scudi`;
+      }
+      const quanti = t.name === 'recluta-paga' ? Math.min(tot, Math.floor(Number(numero?.value) || 0) || tot) : v;
+      for (const el of [cursore, numero]) if (el) {
+        el.max = String(tot);
+        if (el !== t) el.value = String(quanti);
+      }
+      const pv = root.querySelector('#recluta-anteprima');
+      if (pv) pv.innerHTML = c64ify(anteprimaServi(g, paga, quanti));
+      return;
+    }
     // i cursori dei pannelli delle espansioni: muovono il loro campo numerico, e viceversa
     const gemello = root.querySelector<HTMLInputElement>(t.dataset.per ? `input[name="${t.dataset.per}"]` : `input[data-per="${t.name}"]`);
     if (gemello) {
@@ -821,6 +840,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     else if (a === 'confirmTrade' && ui.trade.mode === 'buy') cost = Math.ceil((field('qty') * g.state.scalars.prezzo) / 1000 - g.favoreGrano('buy', field('qty')));
     else if (a === 'borgoCompraSi' && ui.trade.compra) cost = Math.ceil((field('compra-borgo') * (g.state.scalars.borghi?.[ui.trade.compra.i]?.prezzo ?? 0)) / 1000);
     else if (a === 'dialogo') cost = g.dialogo()?.find(o => o.id === data.opt)?.costo ?? 0;
+    else if (a === 'reclutaServi') cost = Math.max(0, field('recluta-n')) * pagaServi(field('recluta-paga'));
     else if (a === 'ext') cost = findExpansion(g.state.expansion)?.view.cost?.(g, data.op!, data, field) ?? 0;
     return Number.isFinite(cost) ? cost : 0;
   };
@@ -1393,13 +1413,18 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         }
         return fatto(guerra ? g!.guerraCitta(j) : g!.rispondiCitta(j, false, {}));
       }
-      case 'cittaRispondi': case 'cittaPatto': case 'cittaSottometti': {
+      case 'cittaRispondi': case 'cittaPatto': case 'cittaSottometti': case 'cittaTributo': {
         const p = g!.player, j = Number(btn.dataset.i), nome = p.vicine?.[j] ? datiVicina(p, j).nome : '', richiesta = p.vicine?.[j]?.richiesta;
         if (a === 'cittaRispondi') {
           const si = btn.dataset.si === '1', r = g!.rispondiCitta(j, si);
           ui.trade.advisor = !r.ok ? refusal(r.reason, p)
             : !si ? (richiesta?.tipo === 'tributo' ? `Come volete: ${nome} non avrà un soldo. Teniamoci pronti, che verranno a prenderselo nei borghi.` : `${nome} combatterà da sola: non lo dimenticherà.`)
             : richiesta?.tipo === 'tributo' ? `Il tributo è pagato: per quest'anno ${nome} ci lascia in pace.` : `Gli aiuti partono per ${nome}: vi sarà grata.`;
+        } else if (a === 'cittaTributo') {
+          const r = g!.tributoACitta(j);
+          ui.trade.advisor = !r.ok ? refusal(r.reason, p)
+            : r.accetta ? `${nome} ha piegato il capo: ci pagherà ${(r.tributo ?? 0).toLocaleString('it-IT')} scudi ogni anno. Ma non ci ama.`
+            : `${nome} rifiuta il tributo, e da oggi ci guarda con freddezza.`;
         } else if (a === 'cittaPatto') {
           const r = g!.pattoCitta(j);
           ui.trade.advisor = r.ok ? `Il patto con ${nome} è stretto: ci aiuterà come un'alleata, e i suoi mercati ci sono aperti senza dazi.` : refusal(r.reason, p);
@@ -1562,6 +1587,9 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         // (nell'originale la schermata del reame veniva qui; non consuma RND, quindi saltarla non cambia la partita)
         return act(() => {
           g!.collect();
+          // il bevere troppo alto: il popolo insorge all'incasso
+          const rivolta = g!.state.scalars.rivoltaBevere;
+          if (rivolta) ui.notice = rivoltaBevereNotice(rivolta);
           if (g!.state.phase.kind === 'reame') g!.continueFromRealm();
         });
       }
@@ -1603,6 +1631,13 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
       case 'uomini': {
         const i = Number(btn.dataset.i), k = num(`uomini-${i}`), r = g!.mandaUomini(i, k), h = g!.player.gender === 1 ? 'Messere' : 'Madonna';
         ui.cantiere.advisor = r.ok ? uominiReaction(g!.player.borghi?.[i]?.nome ?? '', k, r.scudi ?? 0) : `Non si può, ${h}: ${r.reason}.`;
+        ui.message = '';
+        return render();
+      }
+      case 'reclutaServi': {
+        const paga = pagaServi(num('recluta-paga')), k = num('recluta-n'), r = g!.reclutaServi(paga, k), h = g!.player.gender === 1 ? 'Messere' : 'Madonna';
+        const fuori = (r.presi ?? []).filter(x => !x.amica).length;
+        ui.cantiere.advisor = r.ok ? `${k === 1 ? 'Un servo nuovo arriva' : `${k.toLocaleString('it-IT')} servi nuovi arrivano`} in città, ${h}: ${(r.scudi ?? 0).toLocaleString('it-IT')} scudi, e restano con noi.${fuori ? ' La paga alta ne ha portati anche da fuori.' : ''}` : `Non si può, ${h}: ${r.reason}.`;
         ui.message = '';
         return render();
       }
@@ -2016,7 +2051,7 @@ function renderGame(g: Game, message: string, trade: TradeUi, rendite: RenditeUi
       else {
         const extras = exp ? { cards: all.filter(c => c.menu !== 'signori'), dispatches: ext.archived ? '' : exp.view.dispatches(g, !ext.seen), hint: (m: TradeMode) => exp.view.tradeHint?.(g, m) ?? '' } : undefined;
         // il rapporto del proprio fellone, insieme agli altri dispacci
-        const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciCitta(g, !ext.seen) + dispacciFellone(g, !ext.seen);
+        const segreti = ext.archived || trade.mode !== 'menu' ? '' : g.posta.map(x => dispatchScrolls([{ title: x.titolo, from: x.da, body: x.testo }], !ext.seen, x.firma)).join('') + dispacciCitta(g, !ext.seen) + dispacciForestieri(g, !ext.seen) + dispacciFellone(g, !ext.seen);
         // i borghi vicini sono una pagina a sé, senza gli avvisi della Delibera
         body = isPagina(trade.mode) ? `<h2>${trade.mode === 'borghi' ? (g.player.contado ? 'Il contado' : titoloCerchio(g)) : trade.mode === 'semina' ? 'La semina' : NOME_PERSONAGGIO.gennarone}</h2>${renderTrade(g, trade, extras)}` : `<h2>Delibera</h2>${exp?.view.alert?.(g, 'delibera') ?? ''}${ombra ? renderPiano(g, pianoOmbra(g, ombra, 'commercio')) : ''}${segreti}${renderTrade(g, trade, extras)}`;
       }

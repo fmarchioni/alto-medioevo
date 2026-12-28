@@ -34,7 +34,7 @@ import {
   answerTreaty, feud, proposeTreaty, reparation, RIPARAZIONE_MIN, TRATTATO_MAX, TRATTATO_MIN, treatiesOf, treatyBlock, treatyOf, treatyOfferBetween, treatyOffersBy, treatyOffersTo, hasSpy, hireSpy, knownSoldiers, spyUntil, ss, WALL_EVENT_SHIELD, WAR_MIN, type Dispatch, type SpadeState, type WarGoal, type WarResult,
 } from './rules';
 import { forzaRango, nomeRango, RANGO } from '../../domain/ranghi';
-import { armyShare, CAPITANO_FORZA, rangoOf, hireMercs, invokeTruce, mercCost, playTraitor, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
+import { armyShare, CAPITANO_FORZA, rangoOf, hireMercs, invokeTruce, mercCost, playTraitor, puoReprimere, REPRESS_SHARE, REPRESS_UMORE, repressNeed, reprime, setRepress } from './rules';
 import { RIOT_EVENT } from '../../domain/gabelle';
 import {
   aidBlock, aidFor, chiesteAnno, aidRequestBy, aidRequestsTo, aidRoom, AIUTO_SCUDI, allianceBlock, allianceOf, allianceOfferBetween, allianceOffersTo, allyOf,
@@ -678,6 +678,7 @@ function eserPanel(g: Game, st: SpadeState): string {
 /** L'ordine ai soldati del fortino contro le rivolte del popolo. */
 function repressSection(g: Game, st: SpadeState): string {
   const me = g.state.current, p = g.player, need = repressNeed(p), s = st.soldati[me], on = reprime(st, me);
+  if (!puoReprimere(p)) return `<h3>Contro le rivolte</h3><p class="hint">La milizia di un signore mercante difende la città dai nemici, ma non scende in piazza contro il popolo: se il popolo si rivolta, la rivolta fa il suo corso. Mandare i soldati contro le rivolte è dei guerrieri.</p>`;
   return `<h3>Contro le rivolte</h3>
     <div class="btns">
       <button data-act="ext" data-op="repress" data-on="1" ${on ? 'class="primary" aria-pressed="true"' : 'aria-pressed="false"'}>Reprimere le rivolte</button>
@@ -1458,8 +1459,8 @@ export const view: ExpansionView = {
           return frase.replace(/\.$/, `, insieme al suo alleato ${P(ally)}.`);
         }
         const spoils = [d.scudi ? `${n(d.scudi)} scudi` : '', d.grano ? `${n(d.grano)} misure di grano` : '', d.acri ? `${n(d.acri)} acri di terra` : ''].filter(Boolean).join(', ');
-        if (d.resaIn !== undefined) return `Mosse guerra a ${P(d.target)}, che si arrese${d.resa ? ` e pagò ${quantoResa(VOCI_RESA[d.resaIn], d.resa)}` : ''}${spoils ? `; il bottino fu di ${spoils}` : ''}.`;
-        if (d.fell) return `Prese il feudo di ${P(d.target)}, che cadde dopo l'assedio${spoils ? `, e ne ebbe ${spoils}` : ''}.`;
+        if (d.resaIn !== undefined) return `Mosse guerra a ${P(d.target)}, che si arrese${d.resa ? (VOCI_RESA[d.resaIn] === 'fellone' ? ' e confessò dove si nascondeva il suo fellone' : ` e pagò ${quantoResa(VOCI_RESA[d.resaIn], d.resa)}`) : ''}${spoils ? `; il bottino fu di ${spoils}` : ''}.`;
+        if (d.fell) return `Prese il feudo di ${P(d.target)}${(d.round ?? 1) > 1 ? ", che cadde dopo l'assedio" : ''}${spoils ? `, e ne ebbe ${spoils}` : ''}.`;
         if ((d.round ?? 1) > 1) return d.win ? `Tornò all'assalto di ${P(d.target)} (${d.round}° assalto dell'assedio) e vinse${spoils ? `, prendendo ${spoils}` : ''}.` : `Tornò all'assalto di ${P(d.target)} (${d.round}° assalto dell'assedio), ma fu respinto.`;
         if (d.goal === 1) return d.win ? `Mosse guerra a ${P(d.target)} per distruggerlo, vinse e ne pose l'assedio.` : `Mosse guerra a ${P(d.target)} per distruggerlo, ma fu respinto e perse ${n(d.lost)} uomini.`;
         return d.win
@@ -1471,7 +1472,7 @@ export const view: ExpansionView = {
           const { ally, ...solo } = d;
           return (view.chronicle!({ ...f, data: solo }, players) ?? '').replace(P(d.attacker), `${P(d.attacker)} e del suo alleato ${P(ally)}`);
         }
-        if (d.resaIn !== undefined) return `Si arrese a ${P(d.attacker)}${d.resa ? ` e pagò ${quantoResa(VOCI_RESA[d.resaIn], d.resa)}` : ''}.`;
+        if (d.resaIn !== undefined) return `Si arrese a ${P(d.attacker)}${d.resa ? (VOCI_RESA[d.resaIn] === 'fellone' ? ' e confessò dove si nascondeva il suo fellone' : ` e pagò ${quantoResa(VOCI_RESA[d.resaIn], d.resa)}`) : ''}.`;
         if ((d.round ?? 1) > 1) return d.held ? `Resistette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.bombard ? `, ma i trabucchi gli uccisero ${n(d.bombard)} servi` : ''}.` : `Cedette a un nuovo assalto dell'assedio di ${P(d.attacker)}${d.rings ? ', che gli abbatté una cerchia di mura' : ''}.`;
         return d.held
         ? `Resistette all'assalto di ${P(d.attacker)}${d.bombard ? `, ma i trabucchi gli uccisero ${n(d.bombard)} servi` : ''}.`
@@ -1503,7 +1504,7 @@ export const view: ExpansionView = {
       case 'treatyRefused': return `Propose la pace a ${P(d.target)}, che la respinse.`;
       case 'peaceRefused': return `Offrì ${n(d.scudi)} scudi a ${P(d.attacker)} per la pace, ma la proposta fu respinta.`;
       case 'peaceAccepted': return `Accettò ${n(d.scudi)} scudi da ${P(d.target)} e tolse l'assedio.`;
-      case 'conquest': return `Il feudo di ${P(d.target)} passò sotto il suo dominio: ${n(d.acri)} acri e ${n(d.servi)} servi.`;
+      case 'conquest': return d.acri ? `Il feudo di ${P(d.target)} passò sotto il suo dominio: ${n(d.acri)} acri e ${n(d.servi)} servi.` : `Prese il feudo di ${P(d.target)}: ${n(d.scudi)} scudi${d.beni ? ` (${n(d.beni)} per quel che aveva costruito, pagato a metà)` : ''}, ${n(d.grano ?? 0)} misure di grano e ${n(d.servi)} servi.`;
       case 'fallen': return 'Il suo feudo cadde in guerra: perse ogni cosa e uscì dalla storia del regno.';
       case 'leva': return null;
       case 'returned': return d.franchi ? `Tornarono dalla guerra dei Franchi ${n(d.n)} dei suoi uomini.` : `Le sue schiere tornarono dalla campagna contro ${P(d.from)}${d.lost ? `; per via ${plural(d.lost, 'soldato morì', 'soldati morirono')} di malattia` : ''}.`;

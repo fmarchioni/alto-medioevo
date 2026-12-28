@@ -3,7 +3,7 @@
  * delle cronache. Solo presentazione. La pagina si apre solo a mano: fuori di lì non si vede niente di segreto.
  */
 import {
-  ancoraFelloni, avvistato, bloccoBargello, bloccoGendarmi, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, costoBargello, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi, senzaFino,
+  ancoraFelloni, avvistato, bloccoBargello, bloccoGendarmi, bloccoVendita, bloccoVittima, chiave, cittaEsclusa, confessata, costoBargello, escluso, rischioAccordo, FELLONI, FELLONI_ID, felloneDi, senzaFino,
   luoghiDi, NOME_FELLONE, nomeLuogo, posti, speseLegali, type Avviso, type EsitoAccusa, type EsitoColpo, type Esclusione, type FelloneId, type Luogo, type Nota, type NotiziaFellone, type Ostacolo, type Risposta, type Tipo, vociSu,
 } from '../domain/felloni';
 import { contractLine } from '../expansions/vie-mercanti/fiera-view';
@@ -150,7 +150,7 @@ export interface FelloniUi {
 }
 
 /** Le pagine del taccuino: i felloni avvistati, salvo il proprio. */
-const avvistati = (g: Game) => FELLONI_ID.filter(id => avvistato(g.state.felloni!, id) && g.state.felloni!.felloni[id].padrone !== g.state.current);
+const avvistati = (g: Game) => FELLONI_ID.filter(id => (avvistato(g.state.felloni!, id) || !!confessata(g.state, g.state.current, id)) && g.state.felloni!.felloni[id].padrone !== g.state.current);
 /** La pagina aperta: quella scelta, o la prima. */
 export function paginaAperta(g: Game, ui: FelloniUi = {}): FelloneId | undefined {
   const visti = avvistati(g);
@@ -276,7 +276,8 @@ export const rispostaTesto = (r: Risposta) => (r.coppia
 function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
   const st = g.state, i = st.current, f = st.felloni!, x = f.felloni[id], p = f.taccuini[i]?.pagine[id];
   const noB = bloccoBargello(st, i, id), noG = bloccoGendarmi(st, i, id), armati = gendarmi && !noG;
-  const indicati = new Set((p?.risposte ?? []).flatMap(r => (r.coppia ?? []).map(chiave)));
+  const conf = confessata(st, i, id);
+  const indicati = new Set([...(p?.risposte ?? []).flatMap(r => (r.coppia ?? []).map(chiave)), ...(conf ? [chiave(conf.luogo)] : [])]);
   const voci = vociSu(f, i, id);
   const signore = (c: number) => { const p = st.players.find(y => y.feudo === c && y.caduto === undefined); return p ? esc(p.name) : 'senza signore'; };
   const cella = (l: Luogo) => {
@@ -289,9 +290,10 @@ function pagina(g: Game, id: FelloneId, gendarmi: boolean): string {
     const via = cittaEsclusa(st, i, id, c);
     return `<tr>${luoghiDi(st, c).map(cella).join('')}<td>${via ? `<small>${PERCHE[via]}</small>` : `<button data-act="felloneBargello" data-citta="${c}" ${spento(noB)}>Cercate</button>`}</td></tr>`;
   }).join('');
-  const detto = (p?.risposte ?? []).filter(r => r.coppia).map(r => `<li>${anno(r.q)}, da ${FEUDI[r.citta]}: forse a <b>${coppia(r)}</b>.</li>`).join('')
+  const detto = (conf ? `<li>${anno(conf.q)}: arrendendosi, ${esc(st.players[conf.da].name)} ha confessato che la tana è a <b>${nomeLuogo(conf.luogo)}</b>${conf.luogo.posto ? ` (${FEUDI[conf.luogo.citta]})` : ''}.</li>` : '')
+    + (p?.risposte ?? []).filter(r => r.coppia).map(r => `<li>${anno(r.q)}, da ${FEUDI[r.citta]}: forse a <b>${coppia(r)}</b>.</li>`).join('')
     + voci.map(v => `<li>~ ${anno(v.q)}, voce da ${FEUDI[v.citta]}: un fellone${v.tipo ? `, ${INDIZIO[v.tipo]},` : ''} in un borgo lì vicino.</li>`).join('');
-  return `<div class="fellone-testa">${bustoFellone(id)}<p>${maiusc(TESTI[id].mestiere)}. Ha colpito ${x.colpi.map(c => `${FEUDI[c.citta]} (${anno(c.q)})`).join(', ')}. Taglia: <b>${n(x.taglia)} scudi</b>.${x.vendita !== undefined ? ' <b class="warn">Qualcuno tratta col re per la sua testa.</b>' : ''}</p></div>
+  return `<div class="fellone-testa">${bustoFellone(id)}<p>${maiusc(TESTI[id].mestiere)}. ${x.colpi.length ? `Ha colpito ${x.colpi.map(c => `${FEUDI[c.citta]} (${anno(c.q)})`).join(', ')}.` : 'Non ha ancora colpito.'} Taglia: <b>${n(x.taglia)} scudi</b>.${x.vendita !== undefined ? ' <b class="warn">Qualcuno tratta col re per la sua testa.</b>' : ''}</p></div>
     ${detto ? `<ul class="felloni-detto">${detto}</ul>` : ''}
     <table class="ext-table taccuino"><thead><tr><th>Città</th>${posti(st).length > 1 ? '<th colspan="3">I suoi borghi</th>' : ''}<th>Bargello: ${n(costoBargello(x))} scudi</th></tr></thead><tbody>${righe}</tbody></table>
     <p class="hint">Un fellone sceglie la tana quando arriva, e non la cambia più: dal suo padrone, o in una città senza signore.</p>

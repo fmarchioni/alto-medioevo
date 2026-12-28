@@ -144,6 +144,45 @@ export function applyRiot(p: Player, fattore = 1): EventOutcome {
   return { scudi: -scudi, servi: -servi, grano: -grano };
 }
 
+// ---------------------------------------------------------------- l'ira del bevere (vista moderna)
+
+/**
+ * Il bevere vero (bevereVero in economy.ts) rende molto, ma il popolo lo odia e si rivolta subito, all'incasso, non solo
+ * quando l'umore è calato. L'ira è metà di quella dell'anno prima (`memoria`) più il bevere dell'anno; sopra `soglia` la
+ * rivolta scoppia con probabilità (ira − soglia) / `scala`, al più `max`. Così:
+ * - un bevere basso (fino a 10 l'anno) non fa mai scoppiare niente;
+ * - il 99% una volta: circa una su due; l'anno dopo ancora: quattro su cinque; poi quasi certa;
+ * - dopo un anno al 99% bisogna tenerlo basso per un paio d'anni, perché l'ira sbollisca.
+ * La rivolta del bevere si riprende `restituito` di quanto il bevere ha reso, oltre al grano e ai servi della rivolta solita,
+ * tanto più quanto più alto è il bevere.
+ */
+export const IRA_BEVERE = { memoria: 0.5, soglia: 20, scala: 160, max: 0.95, restituito: 0.5 };
+
+/** Il bevere come lo sente il popolo: Peppone Calmapopolo lo fa pesare meno. */
+const bevereSentito = (p: Player, bevere: number) => bevere * (ha(p, 'peppone') ? 1 - PERSONAGGI.peppone.gabelle : 1);
+/** L'ira dopo l'incasso, con questo bevere. */
+export const iraDopo = (p: Player, bevere: number) => (p.iraBevere ?? 0) * IRA_BEVERE.memoria + bevereSentito(p, bevere);
+/** La probabilità che all'incasso scoppi la rivolta del bevere. */
+export const rischioBevere = (p: Player, bevere: number) => clamp((iraDopo(p, bevere) - IRA_BEVERE.soglia) / IRA_BEVERE.scala, 0, IRA_BEVERE.max);
+/** Il bevere più alto che quest'anno non rischia la rivolta. */
+export function bevereSicuro(p: Player): number {
+  let b = 99;
+  while (b > 0 && rischioBevere(p, b) > 0) b--;
+  return b;
+}
+
+/** La rivolta del bevere: quote di grano e servi come la rivolta solita, per la gravità del bevere; gli scudi, parte del bevere. */
+export function rivoltaBevere(p: Player, bevere: number, reso: number): { grano: number; servi: number; scudi: number } {
+  const s = clamp(bevere / 99, 0, 1), f = ha(p, 'peppone') ? PERSONAGGI.peppone.danni : 1;
+  const grano = INT(Math.max(0, p.grano) * (0.25 + 0.25 * s) * f);
+  const servi = INT(Math.max(0, p.servi) * (0.05 + 0.07 * s) * f);
+  const scudi = INT(Math.max(0, reso) * IRA_BEVERE.restituito * f);
+  p.grano -= grano;
+  p.servi -= servi;
+  p.scudi -= scudi;
+  return { grano, servi, scudi };
+}
+
 /** Artigiani contenti lavorano meglio: resa degli opifici da 0,5 (umore 0) a 1,2 (umore 100). */
 export const workFactor = (umore: number) => 0.5 + (0.7 * umore) / 100;
 /**

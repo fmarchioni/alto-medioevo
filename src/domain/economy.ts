@@ -33,6 +33,13 @@ export const INT = Math.floor;
 export const RENDITA = { moltiplicatore: 1.3 };
 
 /**
+ * Il bevere vero (vista moderna, dal 2026-12-28): è la tassa a testa sui servi. Ogni servo paga l'aliquota di uno scudo: con
+ * 1000 servi al 99% sono 990 scudi. Resta fuori dal limite delle 180 (non riduce macina e commerzio) e dalla rendita
+ * maggiorata. Il popolo la odia: il prezzo è la rivolta subito (IRA_BEVERE in gabelle.ts), non solo l'umore che cala.
+ */
+export const bevereVero = (p: Player) => (p.servi > 0 ? INT((p.servi * p.rateBevere) / 100) : 0);
+
+/**
  * Righe 120 e 180: raccolto, prezzo, domanda e usura di inizio turno. Consuma 2 RND.
  * Con un'annata il primo RND sceglie il raccolto dentro la fascia di prezzo
  * dell'annata: più grano nasce, meno costa.
@@ -181,9 +188,11 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   let l2 = INT(((p.baseOpifici * p.rateCommerzio) / 500) * tf.opifici * (ha(p, 'spoletta') ? 1 + PERSONAGGI.spoletta.opifici : 1) * (sc.levaForzata ?? 1));
   if (l2 < 0) l2 = 0;
   if (p.citta && p.opificio > 1) l2 = INT((l2 * bottegheAttive(p).opifici) / (p.opificio - 1));
-  let c = p.rateBevere + p.rateMacina + p.rateCommerzio;
+  // il bevere vero (vista moderna, BEVERE): la tassa a testa, fuori dal limite delle 180 e dalla rendita maggiorata
+  const vero = !!sc.bevereVero;
+  let c = (vero ? 0 : p.rateBevere) + p.rateMacina + p.rateCommerzio;
   c = 180 - c < 0 ? 180 / c : 1;
-  let ac = INT((p.servi * p.rateBevere) / 100 / 5);
+  let ac = vero ? bevereVero(p) : INT((p.servi * p.rateBevere) / 100 / 5);
   let da = l1 + l2;
   // righe 990-991: se servi < 0 nessuna delle due righe scatta e resta il valore precedente
   if (p.servi > 0) sc.macina = INT((sc.s * 2 * p.rateMacina) / p.servi);
@@ -199,11 +208,13 @@ export function computeRendite(p: Player, sc: Scalars): RenditePreview {
   if (k !== 1) {
     l1 = INT(l1 * k);
     l2 = INT(l2 * k);
-    ac = INT(ac * k);
+    if (!vero) ac = INT(ac * k);
     pa = INT(pa * k);
     da = l1 + l2;
   }
-  const l = p.effetti ? INT((ac + da + pa) * c * fattiIncomeFactor(p)) : INT((ac + da + pa) * c);
+  const l = vero
+    ? (p.effetti ? INT((da + pa) * c * fattiIncomeFactor(p)) : INT((da + pa) * c)) + ac
+    : p.effetti ? INT((ac + da + pa) * c * fattiIncomeFactor(p)) : INT((ac + da + pa) * c);
   p.credito = l + p.vassalli;
   // l'usuraio: gli interessi dei suoi prestiti, a parte (non alzano il credito presso gli usurai)
   const usuraio = ha(p, 'usuraio') ? interessiUsuraio(l, sc.usuraPiena ?? sc.usura) : 0;

@@ -10,8 +10,10 @@ import { rankOf } from '../domain/rank';
 import type { Game } from '../domain/turn';
 import { FAMA, famaOf, NOME_MOTIVO, parolaFama } from '../domain/fama';
 import { stemmaVicina } from './stemmi-vicine';
-import { animoVicina, casusDi, legaDi, potenzaRichiesta, uominiAssalto, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, GUERRA, perchéNoGuerra, type CasusBelli, costoPatto, datiVicina, donoMax, forzaVicina, forzaVista, potenzaVicina, perchéNonSottomessa, perchéNoPatto, POTERE, scudiPerPunto, soccorsoVicine, trafficiVicina, tributoSottomessa, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
+import { animoVicina, casusDi, legaDi, potenzaRichiesta, uominiAssalto, chanceDifesa, chanceGuerra, chiusaVicina, compraMaxCitta, GUERRA, perchéNoGuerra, type CasusBelli, costoPatto, datiVicina, donoMax, forzaVicina, forzaVista, potenzaVicina, chanceTributo, perchéNoPatto, perchéNoTributo, POTERE, TRIBUTO_IMPOSTO, scudiPerPunto, soccorsoVicine, trafficiVicina, tributoSottomessa, VICINE, type AnimoCitta, type VocazioneCitta } from '../domain/vicine';
 import { usaEspansione, VIE_ID } from '../domain/vocazioni';
+import { CITTA, serviLiberi } from '../domain/citta';
+import { pagaServi, perchéNoServi, RECLUTA_SERVI, serviDisponibili, type FonteServi } from '../domain/forestieri';
 import { cartaBorghi, type BorgoSullaCarta } from './borghi-carta';
 import { scenaFigure } from './investiture';
 import { cityExtra } from './citta/stato';
@@ -155,7 +157,8 @@ const variazione = (v: number | undefined) => (v ? ` <span class="${v > 0 ? 'cre
 /** I borghi nei dispendimenti: chi chiede uomini per un anno, e chi è tornato (vuota senza l'opzione). */
 export function uominiCard(g: Game): string {
   const p = g.player, q = g.state.q, bb = p.borghi ?? [], rr = g.state.scalars.borghi;
-  if (!rr || !bb.length || p.contado) return '';
+  const recluta = reclutaServi(g);
+  if (!rr || !bb.length || p.contado) return recluta ? `<div class="build-card uomini-card"><div class="build-body">${recluta}</div></div>` : '';
   const liberi = disoccupati(p), soldati = !!g.rules?.arruolati;
   const tornati = (g.state.scalars.uominiTornati ?? []).map(u => `<div class="build-owned">tornati <b>${n(u.n)}</b> uomini da ${bb[u.borgo].nome}${u.morti ? ` · <span class="warn">${n(u.morti)} morti di peste</span>` : ''}</div>`).join('');
   const righe = bb.map((b, i) => {
@@ -178,11 +181,48 @@ export function uominiCard(g: Game): string {
       ${tornati}<div class="build-owned">${stato}</div>${testo ? `<p class="build-effect">${testo}</p>` : ''}
       ${righe ? `<table class="ext-table borghi"><tbody>${righe}</tbody></table>` : ''}
       ${chiamaDaiBorghi(g)}
+      ${recluta}
     </div></div>`;
 }
 
+/** Il nome di un luogo da cui vengono i servi: il borgo, la città, o il capoluogo dell'altro signore. */
+const nomeFonte = (g: Game, x: FonteServi) => (x.tipo === 'rivale' ? `il capoluogo di ${g.state.players[x.i].name}` : x.nome);
+
+/** Che cosa costano e da dove vengono i servi a questa paga: si riscrive mentre si muove il cursore (app.ts). */
+export function anteprimaServi(g: Game, paga: number, quanti: number): string {
+  const k = pagaServi(paga), fonti = g.fontiServi(k), tot = serviDisponibili(fonti);
+  if (!tot) return k > RECLUTA_SERVI.paga ? 'nessuno vuole venire, nemmeno a questa paga' : 'nessun amico vi manda servi: offrite di più, e verranno da fuori';
+  const amici = fonti.filter(x => x.amica), fuori = fonti.filter(x => !x.amica);
+  const elenco = (xx: FonteServi[]) => xx.map(x => `${nomeFonte(g, x)} ${n(x.n)}`).join(', ');
+  const q = Math.max(0, Math.min(tot, Math.floor(quanti) || 0));
+  return `a ${k} scudi ne vengono fino a <b>${n(tot)}</b>${amici.length ? `<br><small>dagli amici: ${elenco(amici)}</small>` : ''}${fuori.length ? `<br><small>da fuori: ${elenco(fuori)}</small>` : ''}<br>${n(q)} servi costano <b>${n(q * k)} scudi</b>`;
+}
+
 /**
- * In fondo alla carta dei borghi, quando in città mancano braccia (servi liberi a zero o sotto): «Chiama dai borghi». Ogni borgo
+ * Recluta servi, in fondo alla carta dei borghi: la paga a servo e quanti. Alla paga normale vengono solo gli amici, pagando di
+ * più anche da fuori (src/domain/forestieri.ts). Vuota senza i borghi.
+ */
+function reclutaServi(g: Game): string {
+  const p = g.player, q = g.state.q;
+  if (!g.state.options.borghi) return '';
+  const R = RECLUTA_SERVI, no = perchéNoServi(p, q), liberi = Math.floor(serviLiberi(p));
+  const testa = `<h4 class="chiama-borghi">Recluta servi</h4><div class="build-owned">servi liberi: <b>${n(Math.max(0, liberi))}</b>${liberi < CITTA.addettiOpificio ? ` · per un mercato ne servono ${CITTA.addettiMercato}, per un opificio ${CITTA.addettiOpificio}` : ''}</div>`;
+  const testo = `<p class="build-effect">Vengono a stare in città per sempre: lavorano nelle botteghe e nei campi, mangiano e pagano le gabelle. Alla paga normale, ${R.paga} scudi a testa, vengono solo dai borghi e dalle città amiche, che si svuotano; pagando di più vengono anche da fuori: dai borghi freddi, dalle città che non vi sono amiche e dai capoluoghi degli altri signori, che li perdono a fine anno. Una volta l'anno.</p>`;
+  if (no) return `${testa}<div class="build-owned">${no}</div>`;
+  const fonti = g.fontiServi(R.paga), tot = serviDisponibili(fonti);
+  const serve = Math.max(0, CITTA.addettiMercato - Math.max(0, liberi)), val = Math.min(tot, serve || tot);
+  return `${testa}${testo}
+    <div class="recluta-servi">
+      <label class="con-cursore">Paga a servo <span class="qty-row"><input type="range" name="recluta-paga" min="${R.paga}" max="${R.pagaMax}" step="1" value="${R.paga}" aria-label="paga a servo"><output name="recluta-paga-out">${R.paga} scudi</output></span></label>
+      <label class="con-cursore">Quanti <span class="qty-row"><input type="range" data-per="recluta-n" min="0" max="${tot}" step="1" value="${val}" aria-label="servi da reclutare: quanti">
+        <input type="number" name="recluta-n" min="1" max="${tot}" value="${val}" inputmode="numeric" aria-label="servi da reclutare: numero esatto"></span></label>
+      <div id="recluta-anteprima" class="build-owned">${anteprimaServi(g, R.paga, val)}</div>
+      <button data-act="reclutaServi">Reclutate</button>
+    </div>`;
+}
+
+/**
+ * In fondo alla carta dei borghi, quando in città mancano braccia per un mercato nuovo: «Chiama dai borghi». Ogni borgo
  * in buoni rapporti manda uomini per un anno, in proporzione ai suoi abitanti, alla paga che darebbe per i vostri.
  */
 function chiamaDaiBorghi(g: Game): string {
@@ -199,7 +239,7 @@ function chiamaDaiBorghi(g: Game): string {
     return `<tr><td><div class="borgo-nome">${stemmaBorgo(b.nome)}<span><b>${b.nome}</b><br><small>${n(rr[i].abitanti)} anime</small></span></div></td>
       <td>fino a <b>${n(c.resta)}</b> uomini<br><small>${c.paga} scudi a testa</small></td><td>${azione}</td></tr>`;
   }).join('');
-  const testa = mancano ? `in città mancano <b>${n(mancano)}</b> braccia` : mancano === 0 ? 'in città non ci sono servi liberi' : `dai borghi sono venuti <b>${n(gia)}</b> uomini`;
+  const testa = mancano ? `per un mercato nuovo mancano <b>${n(mancano)}</b> braccia` : `dai borghi sono venuti <b>${n(gia)}</b> uomini`;
   return `<h4 class="chiama-borghi">Chiama dai borghi</h4><div class="build-owned">${testa}</div>
     ${righe ? `<p class="build-effect">I borghi in buoni rapporti mandano uomini per un anno, in proporzione ai loro abitanti, e si pagano subito quanto i borghi pagano i vostri. Lavorano nei campi e nelle botteghe fino al raccolto dell'anno dopo, poi tornano a casa.</p><table class="ext-table borghi"><tbody>${righe}</tbody></table>` : '<p class="build-effect">Nessun borgo in buoni rapporti può mandarvi uomini quest\'anno.</p>'}`;
 }
@@ -321,6 +361,14 @@ function richiestaCitta(g: Game, j: number): string {
   }
 }
 
+/** All'inizio dell'anno: i servi partiti per i capoluoghi degli altri signori, che pagavano di più (src/domain/forestieri.ts). */
+export function dispacciForestieri(g: Game, animate: boolean): string {
+  const p = g.player, x = p.serviPersi;
+  if (!x || x.q !== g.state.q || !x.da.length) return '';
+  const tot = x.da.reduce((a, y) => a + y.n, 0), chi = x.da.map(y => `${n(y.n)} da ${g.state.players[y.i]?.name ?? 'un altro signore'}`).join(', ');
+  return dispatchScrolls([{ title: `${n(tot)} servi se ne sono andati`, from: 'il capomastro', body: `<p>Una paga più alta li ha portati via, con le famiglie, verso i capoluoghi di altri signori: ${chi}. Per tenerli bisogna offrire di più, o trovare braccia altrove.</p>` }], animate, 'il capomastro');
+}
+
 /** All'inizio dell'anno le richieste delle città arrivano come dispacci, insieme agli altri. */
 export function dispacciCitta(g: Game, animate: boolean): string {
   const p = g.player;
@@ -345,11 +393,12 @@ function potereCitta(g: Game, j: number): string {
   if (v.sottomessa !== undefined) righe.push(`<p>Vi è sottomessa dal ${900 + v.sottomessa}: vi paga ${n(tributoSottomessa(p, j))} scudi l'anno e vi manda l'aiuto, ma non vi è mai più che fredda, e può ribellarsi.</p>`);
   if (v.patto !== undefined) righe.push(`<p>Avete un patto dal ${900 + v.patto}: vi aiuta come un'alleata, e si commercia senza le perdite del viaggio.</p>`);
   const azioni: string[] = [];
-  // il patto sta in Trattati e alleanze, la minaccia e la guerra nel menu Guerra, se ci sono; se no qui
+  // il patto e il tributo stanno in Trattati e alleanze, la guerra nel menu Guerra, se ci sono; se no qui
   if (v.patto === undefined && v.sottomessa === undefined && !menuGuerraCitta(g)) {
     const no = perchéNoPatto(p, j);
     azioni.push(`<button data-act="cittaPatto" data-i="${j}" ${no ? `disabled title="${no}"` : ''}>Proponete un patto: ${n(costoPatto(p, j))} scudi</button>${no ? ` <small>${no}</small>` : ''}`);
   }
+  if (!menuGuerraCitta(g) && v.sottomessa === undefined) azioni.push(pulsanteTributo(g, j).replace('<small>', ' <small>'));
   if (!menuGuerraCitta(g)) azioni.push(...azioniGuerra(g, j));
   if (azioni.length) righe.push(`<p class="citta-azioni">${azioni.join(' ')}</p>`);
   return righe.length ? `<tr class="citta-potere"><td colspan="5">${righe.join('')}</td></tr>` : '';
@@ -388,7 +437,7 @@ function cittaVicine(g: Game): string {
       La mercantile, e chi è troppo lontano o non arriva in tempo, a battaglia finita manda scudi.</p>
       <p>Una città che non vi è amica e ha più di ${POTERE.debole} volte la vostra forza (servi armati e soldati, per le mura) può chiedervi un tributo: la guerriera spesso, la mercantile di rado, e mai nei primi ${POTERE.tregua} anni.
       Se rifiutate, o non rispondete entro la fine dell'anno, saccheggia un borgo (al più ${Math.round(POTERE.sacco.grano * 100)} misure su cento del vostro grano); la seconda volta se lo prende, col suo vassallaggio.</p>
-      <p>Con più di ${POTERE.minaccia} volte la sua forza, una città si sottomette alla minaccia: vi paga un tributo ogni anno, vi manda l'aiuto e vi rende i borghi presi, ma non vi è mai più che fredda, e può ribellarsi, tanto più se la vostra forza cala.
+      <p>A ogni città che non vi è sottomessa potete imporre un tributo, una volta l'anno: guarda la vostra forza come la vede, contro la sua. Con meno della sua rifiuta sempre, con ${TRIBUTO_IMPOSTO.certo} volte la sua accetta sempre, in mezzo può andare in tutti e due i modi. Se accetta vi si sottomette: vi paga un tributo ogni anno, vi manda l'aiuto e vi rende i borghi presi, ma non vi è mai più che fredda, e può ribellarsi, tanto più se la vostra forza cala. Se rifiuta vi diventa fredda: un'amica non vi aiuta più, e il patto si rompe.
       Con un'amica (animo almeno ${POTERE.patto.animo}) si può fare un patto: vi aiuta come un'alleata e si commercia senza le perdite del viaggio; se vi diventa fredda il patto si rompe.
       Chi vi aiuta, ogni tanto, è in guerra e vi chiede uomini o grano: accettare la fa amica, rifiutare la raffredda (e la sottomessa si ribella).</p>
       <p><b>La guerra.</b> Rifiutato il tributo potete difendervi: se vincete, per ${GUERRA.tregua} anni la città non vi chiede più niente; se perdete saccheggia il borgo come se l'aveste lasciata fare.
@@ -417,15 +466,23 @@ export function menuGuerraCitta(g: Game): boolean {
   return !!g.rules?.esercito && g.player.vocazione !== 'mercante';
 }
 
-/** Minacciare o muovere guerra a una città: i pulsanti, con le probabilità o il perché no. */
+/** Muovere guerra a una città: il pulsante, con le probabilità o il perché no (il tributo ha il suo pulsante, pulsanteTributo). */
 function azioniGuerra(g: Game, j: number): string[] {
-  const p = g.player, v = p.vicine![j], q = g.state.q, forza = g.forzaSignore(), cb = casusDi(v, q);
+  const p = g.player, v = p.vicine![j], q = g.state.q, cb = casusDi(v, q);
   if (v.sottomessa !== undefined || v.patto !== undefined) return [];
-  if (!perchéNonSottomessa(p, j, forza)) return [`<button data-act="cittaSottometti" data-i="${j}">Minacciatela</button><small>si sottomette: avete più di ${POTERE.minaccia} volte la sua forza</small>`];
   const attacco = g.attaccoSignore(), no = perchéNoGuerra(p, j, q, attacco);
   const altre = (p.vicine ?? []).map((_, k) => k).filter(k => k !== j).map(k => datiVicina(p, k).nome);
   const sotto = no || `vi riesce circa ${suDieci(chanceGuerra(p, j, attacco))}${cb ? '' : altre.length ? `; senza una ragione vi alienerà ${altre.join(' e ')}, e i borghi` : '; senza una ragione i borghi vi saranno meno grati'}`;
   return [`<button data-act="cittaGuerra" data-i="${j}" ${no ? 'disabled' : ''}>All'attacco</button><small>${sotto}</small>`];
+}
+
+/** Il pulsante del tributo: chi lo chiede, con quante probabilità accetta, o perché no (vuoto: è già sottomessa). */
+function pulsanteTributo(g: Game, j: number): string {
+  const p = g.player, v = p.vicine![j];
+  if (v.sottomessa !== undefined) return '';
+  const no = perchéNoTributo(p, j, g.state.q);
+  const sotto = no || `accetta circa ${suDieci(chanceTributo(p, j, g.forzaSignore()))} e vi paga ${n(tributoSottomessa(p, j))} scudi l'anno; se rifiuta vi diventa fredda${v.patto !== undefined ? ' e il patto si rompe' : ''}`;
+  return `<button data-act="cittaTributo" data-i="${j}" ${no ? 'disabled' : ''}>Imponete un tributo</button><small>${sotto}</small>`;
 }
 
 /** Le città del cerchio in Trattati e alleanze: l'animo, il patto (o perché no), la sottomissione, e il pulsante del patto. */
@@ -440,13 +497,14 @@ export function pattiCittaSezione(g: Game): string {
       : lega >= 0 ? `<b>in lega con ${datiVicina(p, lega).nome}</b> contro di voi`
       : 'nessun patto';
     const no = v.patto === undefined && v.sottomessa === undefined ? perchéNoPatto(p, j) : '';
-    const azione = v.patto !== undefined || v.sottomessa !== undefined ? ''
-      : `<button data-act="cittaPatto" data-i="${j}" ${no ? 'disabled' : ''}>Patto: ${n(costoPatto(p, j))} scudi</button>${no ? `<br><small>${no}</small>` : ''}`;
+    const patto = v.patto !== undefined || v.sottomessa !== undefined ? ''
+      : `<button data-act="cittaPatto" data-i="${j}" ${no ? 'disabled' : ''}>Patto: ${n(costoPatto(p, j))} scudi</button>${no ? `<small>${no}</small>` : ''}`;
+    const azione = patto + pulsanteTributo(g, j);
     return `<tr><td><div class="borgo-nome">${stemmaVicina(d.nome)}<span><b>${d.nome}</b> <small>${VOCAZIONE[d.vocazione]}, ${d.km} km</small><br><small>${ANIMO_CITTA[animoVicina(v)]} (${Math.round(v.animo)})</small></span></div></td>
       <td>${stato}</td><td class="war-acts">${azione}</td></tr>`;
   }).join('');
   return `<h3>Le città del cerchio</h3>
-    <table class="ext-table pace-table citta-patti"><thead><tr><th>Città</th><th>Stato</th><th></th></tr></thead><tbody>${righe}</tbody></table>`;
+    <table class="ext-table war-table pace-table citta-patti"><thead><tr><th>Città</th><th>Stato</th><th></th></tr></thead><tbody>${righe}</tbody></table>`;
 }
 
 /** Le regole dei patti con le città, per il riquadro «Come funzionano trattati e alleanze». */
@@ -479,7 +537,7 @@ export function guerraCittaSezione(g: Game): string {
       <td data-label="" class="war-acts">${azioni.join('')}</td></tr>`;
   }).join('');
   return `<h3>Le città del cerchio</h3>
-    <p class="hint">La vostra forza è ${n(forza)}, e in campo potete portarne ${n(g.attaccoSignore())}. Potete muovere guerra a una città quando volete, una volta l'anno: ma le altre città del cerchio (non la sua rivale) si mettono in allarme e per qualche anno possono legarsi contro di voi, e i soldati che perdete lasciano il fortino sguarnito agli occhi delle loro spie. Con ${POTERE.minaccia} volte la sua forza si sottomette alla sola minaccia. Una guerra senza ragione vi aliena le altre città.</p>
+    <p class="hint">La vostra forza è ${n(forza)}, e in campo potete portarne ${n(g.attaccoSignore())}. Potete muovere guerra a una città quando volete, una volta l'anno: ma le altre città del cerchio (non la sua rivale) si mettono in allarme e per qualche anno possono legarsi contro di voi, e i soldati che perdete lasciano il fortino sguarnito agli occhi delle loro spie. Il tributo si chiede in Trattati e alleanze. Una guerra senza ragione vi aliena le altre città.</p>
     <table class="ext-table war-table war-cols citta-guerra"><thead><tr><th>Città</th><th>Distanza</th><th>Difesa</th><th>Ragione</th><th></th></tr></thead><tbody>${righe}</tbody></table>`;
 }
 

@@ -21,7 +21,8 @@ export function previewRates(p: Player, sc: Scalars, r: Rates): RenditePreview {
 /** Scudi resi da un punto percentuale di ciascuna voce (prima del correttivo). */
 export function yieldPerPoint(p: Player, sc: Scalars): Rates {
   return {
-    bevere: p.servi / 500,
+    // il bevere vero rende uno scudo a servo per punto (bevereVero in economy.ts)
+    bevere: sc.bevereVero ? p.servi / 100 : p.servi / 500,
     macina: p.servi > 0 ? (2 * sc.s) / p.servi : 0,
     commerzio: (Math.max(0, p.baseMercati) + Math.max(0, p.baseOpifici)) / 500,
   };

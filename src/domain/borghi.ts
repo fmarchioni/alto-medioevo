@@ -16,7 +16,7 @@
  * È il contrappeso del popolo sazio (src/domain/sazieta.ts): il grano che il popolo non mangia più ha qui il suo uso.
  */
 import { ha, PERSONAGGI } from './personaggi';
-import { serviLiberi } from './citta';
+import { CITTA, serviLiberi } from './citta';
 import { CYCLE_YEARS, makeCycle, PRICE_BAND } from './annate';
 import { INT, natiMediPerMisura } from './economy';
 import { winChance } from './fazioni';
@@ -757,10 +757,14 @@ export function tornanoUomini(p: Player, q: number): { borgo: number; n: number;
 
 // ---------------------------------------------------------------- gli uomini dei borghi in città
 
-/** Quante braccia mancano in città (0: nessun servo libero); null: ce ne sono di libere, e non si chiama nessuno. */
+/**
+ * Quante braccia mancano in città per aprire un mercato nuovo (la bottega che ne vuole meno); null: ce ne sono abbastanza, e
+ * non si chiama nessuno. Prima del 2026-12-28 si chiamava solo coi servi liberi a zero: con 200 liberi e 300 per un mercato
+ * non arrivava nessuno.
+ */
 export function serviMancanti(p: Player): number | null {
   const l = Math.floor(serviLiberi(p));
-  return l <= 0 ? -l : null;
+  return l < CITTA.addettiMercato ? CITTA.addettiMercato - l : null;
 }
 
 /** Uomini chiamati dal borgo i (o da tutti) nell'anno q. */

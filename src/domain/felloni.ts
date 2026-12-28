@@ -105,6 +105,8 @@ export interface Pagina {
   risposte: Risposta[];
   /** dove i gendarmi non lo hanno trovato */
   mancati: { luogo: Luogo; q: number }[];
+  /** il suo padrone, arrendendosi in guerra, ha confessato dove sta la tana (src/domain/resa.ts): da allora i gendarmi possono cercarlo */
+  confessata?: { luogo: Luogo; q: number; da: number };
 }
 export interface Taccuino { missione?: number; spedizione?: number; pagine: Partial<Record<FelloneId, Pagina>> }
 
@@ -255,6 +257,26 @@ const avvisa = (f: FelloniState, i: number, a: Avviso) => void (f.avvisi[i] ??= 
 
 /** L'anno (q) fino al quale il signore `i` resta senza, perché il suo fellone è in prigione (undefined: può riceverne uno). */
 export const senzaFino = (st: GameState, i: number): number | undefined => { const a = st.felloni?.digiuni?.[i]; return a !== undefined && a > st.q ? a : undefined; };
+
+/** La tana che il padrone di `id` ha confessato al signore `i`, arrendendosi (assente: nessuna confessione, o il fellone ha cambiato padrone). */
+export function confessata(st: GameState, i: number, id: FelloneId): { luogo: Luogo; q: number; da: number } | undefined {
+  const c = st.felloni?.taccuini[i]?.pagine[id]?.confessata, x = st.felloni?.felloni[id];
+  return c && x?.padrone === c.da ? c : undefined;
+}
+
+/** Il fellone che il signore `da` può confessare al signore `i` nella resa: il suo, se ne ha uno libero, e non glielo ha già detto. */
+export function felloneDaConfessare(st: GameState, i: number, da: number): FelloneId | undefined {
+  const id = felloneDi(st, da), x = id && st.felloni!.felloni[id];
+  return id && x && x.tana && x.vendita === undefined && !confessata(st, i, id) ? id : undefined;
+}
+
+/** La resa: il signore `da` dice al vincitore `i` dove sta la tana del suo fellone, che finisce nel taccuino del vincitore. */
+export function confessa(st: GameState, i: number, da: number): FelloneId | undefined {
+  const id = felloneDaConfessare(st, i, da);
+  if (!id) return undefined;
+  paginaDi(taccuinoDi(st.felloni!, i), id).confessata = { luogo: { ...st.felloni!.felloni[id].tana! }, q: st.q, da };
+  return id;
+}
 
 export const costoBargello = (x: Fellone) => Math.max(FELLONI.bargello.minimo, Math.floor(x.taglia * FELLONI.bargello.costo));
 export const speseLegali = (x: Fellone) => Math.floor(x.taglia * FELLONI.spese);
@@ -425,7 +447,7 @@ export function vendi(st: GameState, i: number): ActionResult {
 
 function bloccoCaccia(st: GameState, i: number, id: FelloneId): string | null {
   const f = st.felloni;
-  if (!f || !avvistato(f, id)) return 'nessuno lo ha ancora visto';
+  if (!f || (!avvistato(f, id) && !confessata(st, i, id))) return 'nessuno lo ha ancora visto';
   return f.felloni[id].padrone === i ? 'è al vostro servizio' : null;
 }
 

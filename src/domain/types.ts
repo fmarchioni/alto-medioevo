@@ -73,6 +73,8 @@ export interface Player {
   credito: number;
   /** umore del popolo 0..100, mosso dalla gabella sul bevere (solo con `gabelle`) */
   umore?: number;
+  /** l'ira del popolo per il bevere (IRA_BEVERE in gabelle.ts): metà di quella dell'anno prima più il bevere dell'anno */
+  iraBevere?: number;
   /** fiducia dei mercanti 0..100, mossa dalla gabella sul commerzio (solo con `gabelle`) */
   fiducia?: number;
   /** umore di fondo nascosto di popolo e mercanti, ±15 (solo con `gabelle`, src/domain/gabelle.ts) */
@@ -119,6 +121,12 @@ export interface Player {
   uominiFuori?: import('./borghi').UominiFuori[];
   /** uomini dei borghi al lavoro in città per un anno, chiamati quando mancavano braccia (solo con `borghi`) */
   uominiDentro?: import('./borghi').UominiFuori[];
+  /** i servi reclutati quest'anno con la paga (src/domain/forestieri.ts): una volta l'anno */
+  recluteServi?: { q: number; n: number; paga: number };
+  /** i servi attirati dai capoluoghi degli altri signori: li perdono alla fine dell'anno (src/domain/forestieri.ts) */
+  serviPresi?: import('./forestieri').ServiPresi;
+  /** i servi partiti per i capoluoghi di altri signori che pagavano di più, l'anno `q` in cui si legge (src/domain/forestieri.ts) */
+  serviPersi?: import('./forestieri').ServiPresi;
   /** la parte di `vassalli` che viene dai borghi (solo con `borghi`) */
   vassalliBorghi?: number;
   /**
@@ -253,6 +261,10 @@ export interface Scalars {
   coloni?: number;
   /** moltiplicatore di tutte le voci della rendita (opzione `rendita`, RENDITA in economy.ts); assente: 1, come nel listato */
   rendita?: number;
+  /** il bevere vero: la tassa a testa sui servi, fuori dal limite delle 180 (vista moderna, bevereVero in economy.ts) */
+  bevereVero?: true;
+  /** la rivolta del bevere scoppiata all'incasso di quest'anno: quanto si sono ripresi (IRA_BEVERE in gabelle.ts) */
+  rivoltaBevere?: { grano: number; servi: number; scudi: number; repressa?: { soldati: number; quota: number } };
   /** grano comprato quest'anno e non ancora rivenduto: si rivende senza la rendita maggiorata (solo con `rendita`) */
   comprato?: number;
   /** il raccolto della semina dell'anno scorso, arrivato nel granaio a inizio anno (solo con `semina`) */
@@ -488,6 +500,8 @@ export interface EsitoScontro {
   campi: number;
   /** chi assale ha dato fuoco alla città (Scontro.fuoco): è guerra di distruzione, e vincendo resta all'assedio */
   distruzione?: boolean;
+  /** chi assale ha vinto il tutto per tutto (Prendi il feudo): il feudo cade e il suo signore esce dalla partita */
+  conquista?: true;
   /** chi difende si è arreso: come paga le condizioni (src/domain/resa.ts). L'esercito torna a casa, senza assedio */
   resa?: import('./resa').PagamentoResa;
   /** l'aiuto dei borghi amici chiesto sul campo: i suoi caduti li perdono i borghi (perdeSoccorso) */
@@ -545,6 +559,8 @@ export interface EventOutcome {
   /** il riscatto ai Saraceni con troppo poco grano: se ne sono andati gabbati, o l'hanno scoperto e hanno attaccato */
   gabbo?: 'riuscito' | 'scoperto';
   choice?: 'pugna' | 'riscatto';
+  /** la rivolta repressa dai soldati del fortino (Spade e castelli): quanti ne sono andati e che parte hanno spento (0–1) */
+  repressa?: { soldati: number; quota: number };
   /** la peste ha trovato il lazzaretto pronto */
   lazzaretto?: true;
   /** la resa sul campo (battaglie animate) e le condizioni pagate */
@@ -616,7 +632,7 @@ export type ChronicleFact =
   | { t: 'borgo'; nome: string; scelta: SceltaBorgo | 'compra'; qty: number; scudi: number; gente: number }
   /** i borghi all'inizio dell'anno (grano reso e aiuti) e alla fine del mercato (rifiuti e borghi diventati covi di briganti) */
   | { t: 'borghi'; resi?: { nome: string; qty: number }[]; aiuti?: { nome: string; qty: number }[]; rifiutati?: string[]; covi?: string[]; furti?: { nome: string; qty: number }[]; /** borghi dove è scoppiata la peste */ peste?: string[]; /** la peste è finita e i commerci riprendono */ ripresa?: true; /** fine anno: il vassallaggio pagato dai borghi, in tutto */ tributo?: number; /** fine anno: l'investitura a conte, il contado si divide nei tre borghi */ diviso?: true }
-  | { t: 'vicine'; /** fine anno: le città che il cerchio apre (l'investitura a duca o granduca) */ nuove?: string[]; /** scudi mandati dalle città dopo una battaglia */ aiuti?: { nome: string; scudi: number }[]; /** grano scambiato o doni */ scambio?: { nome: string; vendute?: number; comprate?: number; donati?: number }; /** fine anno: tributi, ribellioni, patti rotti, richieste senza risposta */ potere?: import('./vicine').AnnoPotere; /** la risposta a una città */ risposta?: import('./vicine').EsitoRisposta; /** la città sottomessa, o col patto */ sottomessa?: string; patto?: string; /** la guerra mossa a una città */ guerra?: import('./vicine').EsitoGuerra }
+  | { t: 'vicine'; /** fine anno: le città che il cerchio apre (l'investitura a duca o granduca) */ nuove?: string[]; /** scudi mandati dalle città dopo una battaglia */ aiuti?: { nome: string; scudi: number }[]; /** grano scambiato o doni */ scambio?: { nome: string; vendute?: number; comprate?: number; donati?: number }; /** fine anno: tributi, ribellioni, patti rotti, richieste senza risposta */ potere?: import('./vicine').AnnoPotere; /** la risposta a una città */ risposta?: import('./vicine').EsitoRisposta; /** la città sottomessa, o col patto */ sottomessa?: string; patto?: string; /** la città che ha rifiutato il tributo chiesto */ tributoRifiutato?: string; /** la guerra mossa a una città */ guerra?: import('./vicine').EsitoGuerra }
   /** la semina dell'anno, decisa quando si nutre il popolo */
   | { t: 'semina'; tipo: import('./semina').TipoSemina; seme: number }
   /** il raccolto della semina dell'anno prima */
@@ -631,6 +647,10 @@ export type ChronicleFact =
   | { t: 'derubato'; nome: string; qty: number; da?: number }
   /** servi mandati a lavorare un anno in un borgo, e il loro ritorno (`scudi` assente) con i morti di peste */
   | { t: 'uomini'; nome: string; n: number; scudi?: number; morti?: number }
+  /** servi reclutati con la paga (src/domain/forestieri.ts), e da dove */
+  | { t: 'reclute'; n: number; scudi: number; da: { nome: string; n: number }[] }
+  /** servi partiti per il capoluogo del signore `da`, che pagava di più */
+  | { t: 'serviPersi'; da: number; n: number }
   /** assalto al covo di un borgo: servi e soldati caduti */
   | { t: 'covo'; nome: string; esito: EsitoCovo; servi: number; soldati: number }
   | {

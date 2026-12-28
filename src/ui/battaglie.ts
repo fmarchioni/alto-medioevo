@@ -2,6 +2,7 @@
  * Le battaglie animate (opzione iniziale "Battaglie animate"): il ponte fra il gioco e il campo di battaglia (src/battaglia).
  * Qui si prepara l'esercito di chi assale e la città vera di chi difende, e l'esito del campo si traduce nei conti del dominio.
  */
+import { felloneDaConfessare } from '../domain/felloni';
 import type { Config } from '../battaglia/campo';
 import type { Duello } from '../battaglia/duello';
 import { graficaAoe } from './citta/atlanti';
@@ -219,7 +220,8 @@ export async function battagliaCovo(g: Game, i: number): Promise<AssaltoCombattu
  * Le condizioni della resa di una guerra: un altro giro di saccheggio, e quel che resta a chi si arrende dopo la battaglia e il
  * bottino. Dei soldati contano solo i suoi: non i mercenari né gli aiuti degli alleati.
  */
-function condizioniDi(g: Game, s: Scontro, a: Assalto): CondizioniGuerra {
+/** `chiede`: chi gioca detta le condizioni (assale), e può chiedere la tana del fellone di chi si arrende */
+function condizioniDi(g: Game, s: Scontro, a: Assalto, chiede = false): CondizioniGuerra {
   const sc = g.state.scalars, difensori = Math.max(0, Math.round(s.difensori)), morti = caduti(a, difensori);
   const suoi = Math.max(0, subExt<SpadeState>(g.state, SPADE_ID)?.soldati[s.target] ?? 0);
   const grano = Math.max(0, s.grano * (1 - Math.min(CAMPI_MAX, a.campiBruciati * CAMPO_BRUCIATO)) - a.preso().grano);
@@ -227,7 +229,7 @@ function condizioniDi(g: Game, s: Scontro, a: Assalto): CondizioniGuerra {
     servi: Math.max(0, s.servi - morti.servi),
     soldati: Math.floor(suoi * (1 - Math.min(1, morti.soldati / Math.max(1, difensori)))),
     grano: Math.floor(grano),
-  }, sc.prezzoBase ?? sc.prezzo);
+  }, sc.prezzoBase ?? sc.prezzo, chiede && felloneDaConfessare(g.state, s.attacker, s.target) !== undefined);
 }
 
 /** La battaglia a tabella (src/battaglia/regista.ts), in prova: accesa, salvo ?motore=vecchio nell'indirizzo. */
@@ -277,7 +279,7 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
     ruolo,
     // "All'attacco": chi gioca e assale decide sul campo se dar fuoco alla città
     ...(s.fuoco && ruolo === 'attacco' ? { fuoco: true } : {}),
-    ...(duello && ruolo === 'difesa' ? {} : { condizioni: (x: Assalto) => condizioniDi(g, s, x) }),
+    ...(duello && ruolo === 'difesa' ? {} : { condizioni: (x: Assalto) => condizioniDi(g, s, x, ruolo === 'attacco') }),
     ...(duello ? { duello: duello.filo } : {}),
     tinte: { aoe: !!duello || graficaAoe(), feudo: d.feudo },
     titolo: `${att.name} ${s.round > 1 ? `assedia ${d.name}: ${s.round}° assalto` : `assale ${d.name}`}`,
@@ -291,6 +293,7 @@ export async function battagliaGuerra(g: Game, s: Scontro, duello?: { ruolo: 'at
     ...r, campi: a.campiBruciati,
     ...(a.fine === 'resa' ? { resa: a.condizioni ?? { in: 'scudi' as const, qty: 0, valore: 0 } } : {}),
     ...(s.fuoco && a.setup.incendio ? { distruzione: true } : {}),
+    ...(a.fine === 'conquista' ? { conquista: true as const } : {}),
     ...cadutiSoccorso(a, aiuto),
   };
 }
