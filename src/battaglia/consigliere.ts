@@ -86,10 +86,11 @@ function contromossaCon(nemica: FormazioneMotore, f: Formazione): FormazioneMoto
  * Il consiglio del momento per chi gioca (`ruolo`), o null se va tutto bene così. `inCorso`: la battaglia non è in pausa.
  * `campale`: la battaglia in campo aperto coi briganti (solo la linea e la carica).
  */
-export function consiglio(a: Assalto, ruolo: 'attacco' | 'difesa', inCorso: boolean, campale: boolean, mem: Memoria): Consiglio | null {
+export function consiglio(a: Assalto, ruolo: 'attacco' | 'difesa', inCorso: boolean, campale: boolean, mem: Memoria, semplice = false): Consiglio | null {
   if (a.fine) return null;
   if (a.mischiaInCorso()) mem.mischia ??= a.t;
-  if (ruolo === 'attacco') return assalto(a, inCorso, mem);
+  if (ruolo === 'attacco') return semplice && !campale ? assaltoSemplice(a, inCorso) : assalto(a, inCorso, mem);
+  if (semplice && !campale) return difesaSemplice(a, inCorso);
   return campale ? campoAperto(a, inCorso) : difesa(a, inCorso);
 }
 
@@ -179,6 +180,54 @@ function assalto(a: Assalto, inCorso: boolean, mem: Memoria): Consiglio | null {
     if (k) return k;
   }
   return mura ? null : ritirarsi(a);
+}
+
+/**
+ * Chi assale con la pulsantiera semplice (campo.ts, Config.uscite): la resa, il bottino, il via; la ritirata del reparto
+ * mandato che ha la peggio (lampeggia il reparto, chi gioca clicca un punto lontano); i trabucchi senza bersaglio; gli arcieri
+ * sui merli; l'attacco dei fanti a breccia aperta; la formazione quando i fanti stanno per scontrarsi; la cavalleria nella mischia.
+ * `c`: il comando da far lampeggiare (esce-<reparto> per il reparto da scegliere).
+ */
+function assaltoSemplice(a: Assalto, inCorso: boolean): Consiglio | null {
+  if (a.resa) return { c: 'accetta', voce: 'accetta', testo: 'Chiedono la resa, signore: accettatela!', perche: 'il bottino senza perdere altri uomini' };
+  const sc = a.schema, k = a.sacco;
+  if (!sc) return null;
+  if (k && !a.vita && k.ondata >= ONDATE.length) return { c: 'ritirata', voce: 'bottino', testo: 'I carri sono pieni: torniamo a casa col bottino!', perche: 'il fortino costa uomini, il bottino è già tutto' };
+  if (a.t === 0 && !inCorso) return { c: 'via', voce: 'via', testo: 'Siamo schierati: date il via, signore!', perche: 'i trabucchi battono la porta da sé, gli altri aspettano i vostri ordini' };
+  for (const g of ['cavalieri', 'fanti'] as const) {
+    if (a.sottoPressione(g, 'att')) return { c: `ritirata-${g}`, voce: 'ritirata', testo: g === 'cavalieri' ? 'La cavalleria è accerchiata: richiamatela indietro!' : 'I fanti soccombono: richiamateli indietro!', perche: 'scegliete il reparto e cliccate un punto lontano dal nemico' };
+  }
+  const mura = a.setup.mura > 0, trabucchi = a.di('catapulte').some(u => !u.ariete), breccia = a.strutture.some(s => s.giro >= 0 && s.giu);
+  const vivi = a.vivi().filter(u => !u.rotta), fanti = a.di('fanti'), arcieri = a.di('arcieri').length > 0;
+  if (mura && trabucchi && !breccia && !a.ordini.catapulte && a.mirino !== 'unita')
+    return { c: 'esce-trabucchi', voce: 'trabucchi-mura', testo: 'Trabucchi! Puntate alle mura!', perche: 'scegliete i trabucchi e cliccate la porta o un tratto di mura' };
+  if (mura && !breccia && arcieri && !a.tiroArcieri && a.miraAtt === undefined && vivi.some(u => u.parte === 'dif' && u.posto !== undefined))
+    return { c: 'esce-arcieri', voce: 'arcieri-frecce', testo: 'Arcieri! Frecce sui merli, coprite i trabucchi!', perche: 'scegliete gli arcieri e cliccate un arciere sulle mura' };
+  // a breccia aperta (o senza più trabucchi) i fanti ancora fermi: all'attacco
+  if (mura && fanti.length && !a.comandi.fanti && !a.ordini.fanti && (breccia || !trabucchi))
+    return { c: 'esce-fanti', ...assaltoMura(breccia, trabucchi), perche: 'scegliete i fanti e cliccate la porta, un nemico o la piazza del palazzo' };
+  // i fanti mandati stanno per scontrarsi: lo schieramento che la matrice dà vincente contro il loro
+  const loro = vivi.filter(u => u.parte === 'dif' && u.posto === undefined && u.tipo !== 'catapulta');
+  const vicini = (d: number) => fanti.some(u => loro.some(v => Math.hypot(v.x - u.x, v.y - u.y) < d));
+  const nemica = a.formazioneMotore('dif');
+  if (nemica && a.comandi.fanti && vicini(CONSIGLIERE.anticipo) && !vicini(1.5)) {
+    const vuole = PEZZI[contromossa(nemica)];
+    if (sc.formazione !== vuole.formazione)
+      return vuole.formazione === 'compatta'
+        ? { c: 'form-compatta', voce: 't-ranghi', testo: 'Signore, compattate i ranghi!', perche: `contro la loro ${nomi(nemica)} il quadrato vince` }
+        : { c: 'form-lunga', voce: 'lunga', testo: 'Signore, allungate la fila!', perche: `contro la loro ${nomi(nemica)} la linea lunga vince` };
+    if (arcieri && !a.arcieriLiberi && sc.arcieri !== vuole.arcieri)
+      return vuole.arcieri === 'avanti'
+        ? { c: 'arc-avanti', voce: 'arc-avanti', testo: 'Servono subito arcieri ai lati!', perche: 'dai fianchi tirano meglio (ma sono più esposti)' }
+        : { c: 'arc-dietro', voce: 'arc-dietro', testo: 'Arcieri dietro i fanti, signore: al riparo!', perche: 'protetti dai fanti, li perdiamo meno' };
+  }
+  // nella mischia, in meno: il quadrato para e regge la pressione
+  if (vicini(1.5) && sc.formazione !== 'compatta' && a.rapporto.att < COMBAT.numero.adattaSotto)
+    return { c: 'form-compatta', voce: 't-ranghi', testo: 'Sono più di noi: serrate i ranghi, signore!', perche: 'in pochi il quadrato para di più e regge la pressione' };
+  // i fanti sono nella mischia e la cavalleria aspetta: ora
+  if (vicini(1.5) && a.squadrone('att').length && !a.comandi.cavalieri)
+    return { c: 'esce-cavalieri', voce: 't-carica', testo: 'I fanti sono nella mischia: mandate la cavalleria ora!', perche: 'scegliete la cavalleria e cliccate un nemico: carica dal primo urto' };
+  return null;
 }
 
 /**
@@ -274,5 +323,45 @@ function campoAperto(a: Assalto, inCorso: boolean): Consiglio | null {
   const nem = a.animo.att, vicini = a.mischiaInCorso();
   if (a.postura === 'linea' && (vicini || nem.morale < 40)) return { c: 'carica', voce: 'carica', testo: vicini ? 'Sono addosso alla linea: caricate, ora!' : 'I briganti vacillano: caricate!', perche: 'tutti insieme, prima che si riprendano' };
   if (a.postura === 'carica' && !vicini && nem.morale >= 60 && a.t < 20) return { c: 'linea', voce: 't-linea', testo: 'Troppo presto, signore: tenete la linea!', perche: 'gli arcieri devono tirare prima che arrivino' };
+  return null;
+}
+
+/**
+ * Chi difende con la pulsantiera semplice (campo.ts, Config.uscite): il via; la ritirata del reparto uscito che ha la peggio (la voce
+ * lo grida, e lampeggia il reparto: chi gioca lo sceglie e clicca un punto dentro le mura); i cambi di schieramento di fanti e arcieri
+ * (lampeggia il comando sopra il reparto).
+ */
+function difesaSemplice(a: Assalto, inCorso: boolean): Consiglio | null {
+  if (a.resa) return null;
+  if (a.t === 0 && !inCorso) return { c: 'via', voce: 'via-mura', testo: 'Le mura sono pronte, signore: date il via!', perche: 'mura e guardie fanno da sé' };
+  for (const g of ['cavalieri', 'fanti'] as const) {
+    if (a.sottoPressione(g)) return { c: `ritirata-${g}`, voce: 'ritirata', testo: g === 'cavalieri' ? 'La cavalleria è accerchiata: richiamatela dentro le mura!' : 'I fanti soccombono: richiamateli dentro le mura!', perche: 'scegliete il reparto e cliccate un punto della città' };
+  }
+  const vivi = a.vivi().filter(u => !u.rotta);
+  const fanti = vivi.filter(u => u.parte === 'dif' && u.tipo === 'fante' && !u.squadrone && u.posto === undefined && !u.soccorso && !u.sortita);
+  const loro = vivi.filter(u => u.parte === 'att' && u.tipo !== 'catapulta');
+  const fuori = fanti.filter(u => u.fuori);
+  const vicini = (us: typeof fanti, d: number) => us.some(u => loro.some(v => Math.hypot(v.x - u.x, v.y - u.y) < d));
+  // la loro cavalleria carica: gli arcieri ai lati sono la sua preda
+  const cav = a.cavalleria.att;
+  if (a.arcieriFuori === 'avanti' && cav && cav.fase !== 'pronta' && a.squadrone('att').length)
+    return { c: 'dif-arc-dietro', voce: 'arc-dietro', testo: 'La loro cavalleria punta i nostri arcieri: dietro i fanti, presto!', perche: 'ai lati sono la sua preda, dietro i fanti sono al riparo' };
+  // i fanti usciti stanno per scontrarsi: lo schieramento che la matrice dà vincente contro il loro
+  const nemica = a.formazioneMotore('att');
+  if (fuori.length && vicini(fuori, CONSIGLIERE.anticipo) && !vicini(fuori, 1.5) && nemica) {
+    const vuole = PEZZI[contromossa(nemica)];
+    if (a.formazioneDif !== vuole.formazione)
+      return vuole.formazione === 'compatta'
+        ? { c: 'dif-compatta', voce: 't-ranghi', testo: 'Signore, compattate i ranghi!', perche: `contro la loro ${nomi(nemica)} il quadrato vince` }
+        : { c: 'dif-lunga', voce: 'lunga', testo: 'Signore, allungate la fila!', perche: `contro la loro ${nomi(nemica)} la linea lunga vince` };
+    const arcieri = vivi.some(u => u.parte === 'dif' && u.tipo === 'arciere');
+    if (arcieri && a.arcieriFuori !== vuole.arcieri)
+      return vuole.arcieri === 'avanti'
+        ? { c: 'dif-arc-avanti', voce: 'arc-avanti', testo: 'Servono subito arcieri ai lati!', perche: 'dai fianchi tirano meglio (ma sono più esposti)' }
+        : { c: 'dif-arc-dietro', voce: 'arc-dietro', testo: 'Arcieri dietro i fanti, signore: al riparo!', perche: 'protetti dai fanti, li perdiamo meno' };
+  }
+  // nella mischia, in meno: il quadrato para e regge la pressione
+  if (vicini(fanti, 1.5) && a.formazioneDif !== 'compatta' && a.rapporto.dif < COMBAT.numero.adattaSotto)
+    return { c: 'dif-compatta', voce: 't-ranghi', testo: 'Sono più di noi: serrate i ranghi, signore!', perche: 'in pochi il quadrato para di più e regge la pressione' };
   return null;
 }

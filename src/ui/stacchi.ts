@@ -4,6 +4,7 @@
  * battaglia (prima dello scontro: poi festa o scongiuro secondo l'esito), sorpresa (l'inatteso),
  * gloria (incoronazione, titolo, vittoria) e intrigo (tradimenti, morti sospette, arresti).
  */
+import { pesteCitta } from '../domain/borghi';
 import { INCENDIO_MIN, type FattoId } from '../domain/fatti';
 import { FUGA_EVENT, RIOT_EVENT } from '../domain/gabelle';
 import type { FactionOption } from '../domain/fazioni';
@@ -50,6 +51,9 @@ const PAGARE: readonly FactionOption[] = ['tributo', 'riscatto', 'corrompere', '
 export const fazionePagata = (ph: GameState['phase']): boolean =>
   ph.kind === 'evento' && !!ph.faction && !ph.awaitingChoice && ph.outcome?.win === undefined && !!ph.outcome?.option && PAGARE.includes(ph.outcome.option);
 
+/** La vignetta della peste in città (l'imprevisto dell'anno, coi morti): senza musica né suoni né voci sopra il sottofondo. */
+export const pesteInCitta = (g: Game): boolean => g.state.phase.kind === 'evento' && g.state.phase.eventId === 3 && pesteCitta(g.player, g.state.q);
+
 /** Esito con il segno: guadagno o perdita. */
 const segno = (o: { scudi: number; servi: number }): Stacco => (o.scudi + o.servi * 10 >= 0 ? 'festa' : 'scongiuro');
 
@@ -76,6 +80,8 @@ export function staccoDi(g: Game, avviso: Stacco | null = null, dispacci: Stacco
       // il ciambellano in fuga: nessuna musica sopra il campanello (effetti.ts); poi, preso, la festa
       if (ph.caccia && ph.awaitingChoice) return null;
       if (ph.outcome?.preso) return { tipo: 'festa', key: `${base}-${ph.eventId}-preso` };
+      // la vignetta dei morti della peste in città: nessuna traccia, suona già la musica della peste (o il sottofondo)
+      if (pesteInCitta(g)) return null;
       const fisso = EVENTO[ph.eventId];
       if (fisso) return { tipo: fisso, key: `${base}-${ph.eventId}` };
       // imprese e carte delle espansioni: l'inatteso; le scelte (il tributo) prima sorpresa, poi l'esito

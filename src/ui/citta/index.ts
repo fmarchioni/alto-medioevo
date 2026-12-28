@@ -10,15 +10,13 @@
  */
 import { Ambiente, BESTIA } from './ambiente';
 import { staParlando } from '../speaker';
-import { Assets, casaAoe } from './assets';
-import { CASE_AOE } from './case-aoe';
+import { Assets, casaDi, edificiCitta, immagineEdificio } from './assets';
 import { ATLANTE_AOE_BASE, ATLANTE_AOE_SCALA } from './atlanti-aoe';
 import { ATLANTI_ORIGINALI, ORIGINALI_SCALA } from './atlanti-originali';
-import { pulsanteOmini, soldatiOriginali } from '../../battaglia/soldati-originali';
-import { EDIFICI_AOE } from './edifici-aoe';
-import { caricaEdifici, edificioAoe } from '../../battaglia/edifici-aoe';
+import { soldatiOriginali } from '../../battaglia/soldati-originali';
+import type { EdificioAoe } from './edifici-aoe';
+import { caricaEdifici, edificioAoe, edificiPronti } from '../../battaglia/edifici-aoe';
 import { COLORI_FEUDO } from '../../battaglia/grafica-aoe';
-import MURA_AOE from '../../battaglia/edifici.json';
 import type { Struttura } from '../../battaglia/sim';
 import { ATLANTE_BASE, ATLANTE_COLONNE, ATLANTE_SCALA, ATLANTE_RIGHE, ATLANTI, graficaAoe, PASSO_BESTIA, PASSO_PERSONA, passoAtlante, rigaAtlante } from './atlanti';
 import { Effects, type Emitter } from './effects';
@@ -106,6 +104,9 @@ function saveZoom(z: number): void {
     /* storage non disponibile */
   }
 }
+
+/** px di mondo per px di un edificio fuori dallo strato statico: quelli di AoE vanno con la scala dei loro omini, i nostri hanno la loro. */
+const scalaEdificio = (e: EdificioAoe): number => e.mondo ?? K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala;
 
 function createCity(): City {
   const canvas = document.createElement('canvas');
@@ -439,8 +440,8 @@ function createCity(): City {
     if (w.ritorno && w.dir < 0) return walkerFigure({ ...w, sprite: w.ritorno, ritorno: undefined, lavoro: undefined }, dt);
     // la prova con gli omini di Age of Empires II (atlanti.ts, graficaAoe): c'è l'atlante solo se è acceso
     const aoe = w.torch ? undefined : assets.get(`aoe:${w.sprite}`);
-    // gli omini originali, se accesi; finché non arrivano restano quelli di AoE
-    const nostro = aoe && soldatiOriginali() ? assets.get(`originale:${w.sprite}`) : undefined;
+    // gli omini originali, se accesi (gli stessi nomi di quelli di AoE); finché non arrivano restano quelli di AoE, se ci sono
+    const nostro = !w.torch && soldatiOriginali() && ATLANTI_ORIGINALI[w.sprite] ? assets.get(`originale:${w.sprite}`) : undefined;
     if (nostro) return atlasFigure(w, nostro, ORIGINALI_SCALA, ATLANTI_ORIGINALI[w.sprite].base, ATLANTI_ORIGINALI[w.sprite].passo);
     if (aoe) return atlasFigure(w, aoe, ATLANTE_AOE_SCALA[w.sprite], ATLANTE_AOE_BASE[w.sprite]);
     // i paesani che solo AoE disegna: senza, si mostrano come il contadino o la contadina
@@ -586,9 +587,9 @@ function createCity(): City {
     const gy = Math.max(15.5, 34 - (clock - sceneAt) * 2.2), gx = BANK_X + 2.4;
     const p = toWorld(gx, gy), sway = Math.sin(clock * 2) * 1.2;
     // con la grafica di AoE il suo peschereccio (edifici-aoe.ts), che dondola piano, con l'ombra sull'acqua
-    const e = EDIFICI_AOE.barca, img = assets.get('aoe-edificio:barca');
+    const e = edificiCitta().barca, img = assets.get(immagineEdificio('barca'));
     if (e && img) {
-      const k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, w = e.cw * k, h = e.ch * k;
+      const k = scalaEdificio(e), w = e.cw * k, h = e.ch * k;
       out.push({
         x: p.x - e.ax * k - 4, y: p.y - e.ay * k - 4, w: w + 8, h: h + 8, depth: gx + gy,
         paint(c) {
@@ -672,7 +673,7 @@ function createCity(): City {
     const blocked = blockedOf(m);
     return objs.map(o => {
       if (o.kind !== 'casa') return o;
-      const sprite = casaAoe(Math.floor(hash(m.seed, o.gx, o.gy, 7) * CASE_AOE.length));
+      const sprite = casaDi(hash(m.seed, o.gx, o.gy, 7));
       if (!assets.get(sprite)) return o;
       const porta = portaCasa(blocked, o);
       return { ...o, sprite, flip: porta ? porta.lato === 'y' : o.flip };
@@ -683,7 +684,7 @@ function createCity(): City {
    * Gli edifici animati di Age of Empires II (edifici-aoe.ts, la prova ?grafica=aoe): non stanno nello strato statico ma si
    * disegnano a ogni fotogramma, col punto a terra al centro dell'impronta e la scala degli omini di AoE.
    */
-  const aoeEdificio = (o: CityModel['objects'][number]) => (EDIFICI_AOE[o.sprite] ? assets.get(`aoe-edificio:${o.sprite}`) : undefined);
+  const aoeEdificio = (o: CityModel['objects'][number]) => (edificiCitta()[o.sprite] ? assets.get(immagineEdificio(o.sprite)) : undefined);
   // ---- le mura di AoE (gli atlanti del campo di battaglia, src/battaglia/edifici-aoe.ts): tratti, porte, torri e torri di guardia.
   // Finché gli atlanti non sono pronti la città mostra le mura dipinte; la breccia dell'assedio resta quella dipinta (AoE non ha un
   // tratto rotto da fermo)
@@ -694,10 +695,9 @@ function createCity(): City {
     staticDirty = true;
     invalidate();
   }, COLORI_FEUDO[m.feudo ?? 0]);
-  const MURA_PEZZI = Object.keys(MURA_AOE).length;
   /** px di mondo tolti alle mura di AoE (alte 42) per livello 0..5; la cerchia interna (del palazzo) perde sempre almeno MURA_INTERNA, perché si veda la città */
   const MURA_BASSE = [0, 18, 14, 9, 4, 0], MURA_INTERNA = 16, MURA_BASSA_MAX = 22;
-  const muraAoe = () => aoeAcceso && muraPronte >= MURA_PEZZI;
+  const muraAoe = () => aoeAcceso && muraPronte > 0 && edificiPronti();
   const pezzoDiMura = (o: CityObject) => (o.kind === 'mura' || o.kind === 'porta' || o.kind === 'torre') && o.sprite !== 'mura-breccia';
   let strutture: { model: CityModel | null; tutte: Struttura[]; dove: Map<string, Struttura> } = { model: null, tutte: [], dove: new Map() };
   const struttureDi = (m: CityModel) => {
@@ -721,9 +721,9 @@ function createCity(): City {
 
   /** Il peschereccio di AoE ormeggiato al pontile del porto (Vie dei mercanti), che dondola piano. */
   const barcaPorto = (o: CityObject, out: Figure[]) => {
-    const e = EDIFICI_AOE.barca, img = assets.get('aoe-edificio:barca');
+    const e = edificiCitta().barca, img = assets.get(immagineEdificio('barca'));
     if (!e || !img) return;
-    const gx = o.gx + BARCA_PORTO[0], gy = o.gy + BARCA_PORTO[1], k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(gx, gy);
+    const gx = o.gx + BARCA_PORTO[0], gy = o.gy + BARCA_PORTO[1], k = scalaEdificio(e), c = toWorld(gx, gy);
     const w = e.cw * k, h = e.ch * k;
     out.push({
       x: c.x - e.ax * k - 4, y: c.y - e.ay * k - 4, w: w + 8, h: h + 8, depth: gx + gy,
@@ -744,10 +744,10 @@ function createCity(): City {
   const aoeFigures = (m: CityModel, out: Figure[]) => {
     for (const o of m.objects) {
       if (o.sprite === 'porto' && graficaAoe()) barcaPorto(o, out);
-      const img = aoeEdificio(o), e = EDIFICI_AOE[o.sprite];
+      const img = aoeEdificio(o), e = edificiCitta()[o.sprite];
       if (!img || !e) continue;
       // il mulino sta sulla riva (gx alto è il fiume): il piede un poco indietro, verso terra; gli altri al centro del lotto
-      const k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(o.gx + o.size * (o.kind === 'mulino' ? 0.3 : 0.5), o.gy + o.size / 2);
+      const k = scalaEdificio(e), c = toWorld(o.gx + o.size * (o.kind === 'mulino' ? 0.3 : 0.5), o.gy + o.size / 2);
       const i = Math.floor(((clock / e.durata) % 1) * e.n), sx = (i % e.cols) * e.cw, sy = Math.floor(i / e.cols) * e.ch;
       const x = c.x - e.ax * k, y = c.y - e.ay * k, w = e.cw * k, h = e.ch * k;
       out.push({ x, y, w, h, depth: depthOf(o.gx, o.gy, o.size), paint: ctx => ctx.drawImage(img, sx, sy, e.cw, e.ch, x, y, w, h) });
@@ -756,9 +756,9 @@ function createCity(): City {
 
   /** La reliquia del santo accanto alla chiesa (lo scrigno d'oro di AoE), con un alone che pulsa piano. */
   const reliquiaFigure = (out: Figure[]) => {
-    const e = EDIFICI_AOE.reliquia, img = assets.get('aoe-edificio:reliquia');
+    const e = edificiCitta().reliquia, img = assets.get(immagineEdificio('reliquia'));
     if (!reliquia || !e || !img) return;
-    const [gx, gy] = reliquia, k = K * PEOPLE * ATLANTE_AOE_SCALA.contadino * e.scala, c = toWorld(gx + 0.5, gy + 0.5);
+    const [gx, gy] = reliquia, k = scalaEdificio(e), c = toWorld(gx + 0.5, gy + 0.5);
     const x = c.x - e.ax * k, y = c.y - e.ay * k, w = e.cw * k, h = e.ch * k, luce = 0.25 + 0.15 * Math.sin(clock * 1.8);
     out.push({
       x: x - w, y: y - h * 0.3, w: w * 3, h: h * 1.6, depth: gx + gy + 1,
@@ -1060,17 +1060,11 @@ function createCity(): City {
     invalidate();
   });
 
-  const omini = aoeAcceso && ctx ? pulsanteOmini(() => {
-    if (soldatiOriginali()) assets.caricaOriginali();
-    if (model) caricaMura(model);
-    staticDirty = true;
-    invalidate();
-  }) : null;
   return {
     show(slot, next, nextScene) {
       if (canvas.parentElement !== slot) slot.appendChild(canvas);
-      if (omini && omini.parentElement !== slot) slot.appendChild(omini);
-      if (omini && soldatiOriginali()) assets.caricaOriginali();
+      // gli omini disegnati da noi, se la grafica scelta a inizio partita è quella originale
+      if (aoeAcceso && ctx && soldatiOriginali()) assets.caricaOriginali();
       if (ctx && aoeAcceso) caricaMura(next);
       if (ctx) assets.load(() => {
         staticDirty = true;

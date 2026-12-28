@@ -8,6 +8,7 @@ import type { FactionId } from '../domain/fazioni';
 import { FUGA_EVENT, RIOT_EVENT } from '../domain/gabelle';
 import type { Game } from '../domain/turn';
 import { haTema } from './musica';
+import { pesteInCitta } from './stacchi';
 import type { Suono } from './suoni';
 
 /** Gli imprevisti, per numero. */
@@ -46,6 +47,8 @@ export function effettoDi(g: Game): { suono: Suono; key: string } | null {
       if (ph.caccia && ph.awaitingChoice) return { suono: 'allarme', key: `${base}-${ph.eventId}-caccia` };
       // la rivolta o l'alluvione da fermare nella città: anche loro col campanello; dopo, l'effetto di sempre
       if (ph.abilita && ph.awaitingChoice) return { suono: 'allarme', key: `${base}-${ph.eventId}-abilita` };
+      // la vignetta dei morti della peste in città: nessun suono (c'è la musica)
+      if (pesteInCitta(g)) return null;
       if (ph.eventId === 7 && !ph.awaitingChoice) return ph.outcome?.win !== undefined ? { suono: 'spade', key: `${base}-7-esito` } : null;
       const s = EVENTO[ph.eventId];
       return s ? { suono: s, key: `${base}-${ph.eventId}${ph.awaitingChoice ? '-prima' : ''}` } : null;
@@ -79,8 +82,8 @@ export function voceDi(g: Game): { voce: Suono; key: string } | null {
   if (ph.kind === 'evento') {
     if (ph.caccia) return { voce: 'voceLadro', key: `${base}-${ph.eventId}` };
     if (ph.eventId === RIOT_EVENT) return { voce: 'voceRibellione', key: `${base}-${ph.eventId}` };
-    // la peste del listato (l'imprevisto 3): è in città
-    if (ph.eventId === 3) return { voce: 'vocePesteCitta', key: `${base}-${ph.eventId}` };
+    // la peste del listato (l'imprevisto 3): è in città; con la peste dei borghi la voce l'ha già gridata app.ts a inizio anno
+    if (ph.eventId === 3 && !pesteInCitta(g)) return { voce: 'vocePesteCitta', key: `${base}-${ph.eventId}` };
     return null;
   }
   if (ph.kind === 'fatto') {

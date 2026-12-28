@@ -7,8 +7,10 @@
 import { ATLANTI, graficaAoe } from './atlanti';
 import { ATLANTI_AOE } from './atlanti-aoe';
 import { ATLANTI_ORIGINALI } from './atlanti-originali';
-import { EDIFICI_AOE } from './edifici-aoe';
+import { EDIFICI_AOE, type EdificioAoe } from './edifici-aoe';
 import { CASE_AOE } from './case-aoe';
+import { CASE_ORIGINALI, EDIFICI_ORIGINALI, MONDO_ORIGINALI } from './edifici-originali';
+import { aoeDisponibile, soldatiOriginali } from '../../battaglia/soldati-originali';
 import { TW } from './iso';
 
 export interface SpriteSpec {
@@ -68,13 +70,27 @@ export const SPRITES: Record<string, SpriteSpec> = {
 };
 
 /**
- * Le case di Age of Empires II (case-aoe.ts), con la grafica ?grafica=aoe: al posto di quelle dipinte (index.ts, casaAoe), col
- * punto a terra al centro della tessera. SCALA_CASA: px di mondo per px di AoE (gli omini sono a 0,69: la casa vera di AoE, 2×2,
- * su una tessera sola sta un po' più piccola, ma resta più alta di chi ci entra).
+ * Le case della vista moderna al posto di quelle dipinte (index.ts, casePerAoe), col punto a terra al centro della tessera: quelle
+ * disegnate da noi (edifici-originali.ts, generate da tools/originali/generaEdifici.ts) o, con la scelta "Age of Empires II" (solo
+ * col server di sviluppo), quelle di AoE (case-aoe.ts). SCALA_CASA: px di mondo per px di AoE (gli omini sono a 0,69: la casa vera
+ * di AoE, 2×2, su una tessera sola sta un po' più piccola, ma resta più alta di chi ci entra).
  */
 export const SCALA_CASA = 0.45;
-export const casaAoe = (i: number): string => `aoe-${CASE_AOE[i % CASE_AOE.length].nome}`;
-if (graficaAoe()) for (const c of CASE_AOE) SPRITES[`aoe-${c.nome}`] = t('edifici-aoe', (c.w * SCALA_CASA) / TW, [c.hx / c.w, c.hy / c.h], c.nome);
+/** La casa della serie scelta (soldatiOriginali): una delle varianti, per `r` in [0, 1). */
+export const casaDi = (r: number): string => {
+  const nostre = soldatiOriginali(), c = nostre ? CASE_ORIGINALI : CASE_AOE;
+  return `${nostre ? 'nostra' : 'aoe'}-${c[Math.floor(r * c.length) % c.length].nome}`;
+};
+if (graficaAoe()) {
+  if (aoeDisponibile()) for (const c of CASE_AOE) SPRITES[`aoe-${c.nome}`] = t('edifici-aoe', (c.w * SCALA_CASA) / TW, [c.hx / c.w, c.hy / c.h], c.nome);
+  for (const c of CASE_ORIGINALI) SPRITES[`nostra-${c.nome}`] = t('edifici-originali', (c.w * MONDO_ORIGINALI) / TW, [c.hx / c.w, c.hy / c.h], c.nome);
+}
+/**
+ * Gli edifici fuori dallo strato statico (mulino, chiesa, cattedrale, lazzaretto, sfollati, barca, reliquia) della serie scelta, e il
+ * nome della loro immagine fra gli asset. Le due serie hanno gli stessi nomi, la stessa porta e lo stesso giro del mulino.
+ */
+export const edificiCitta = (): Readonly<Record<string, EdificioAoe>> => (soldatiOriginali() ? EDIFICI_ORIGINALI : EDIFICI_AOE);
+export const immagineEdificio = (nome: string): string => `${soldatiOriginali() ? 'nostro' : 'aoe'}-edificio:${nome}`;
 
 const BASE: string = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 
@@ -134,20 +150,23 @@ export class Assets {
       img.onload = () => this.images.set(`atlante:${atlante}`, img);
       img.src = spriteUrl(`persone48/${atlante}`);
     }
-    // la prova con gli omini di Age of Empires II (atlanti.ts, graficaAoe)
-    if (graficaAoe()) for (const nome of ATLANTI_AOE) {
+    // gli omini di Age of Empires II (atlanti.ts, graficaAoe), che ci sono solo col server di sviluppo
+    if (graficaAoe() && aoeDisponibile()) for (const nome of ATLANTI_AOE) {
       const img = new Image();
       img.onload = () => this.images.set(`aoe:${nome}`, img);
       img.src = spriteUrl(`persone48-aoe/${nome}`);
     }
-    // e i suoi edifici animati (edifici-aoe.ts): al loro arrivo lo strato statico si rifà senza quelli di prima
-    if (graficaAoe()) for (const nome of Object.keys(EDIFICI_AOE)) {
+    // e gli edifici fuori dallo strato statico, nostri e (col server di sviluppo) di AoE: al loro arrivo lo strato statico si rifà
+    // senza quelli di prima
+    type Serie = [string, Readonly<Record<string, EdificioAoe>>, string];
+    const serie: Serie[] = [['nostro', EDIFICI_ORIGINALI, 'edifici-originali'], ...(aoeDisponibile() ? [['aoe', EDIFICI_AOE, 'edifici-aoe'] as Serie] : [])];
+    if (graficaAoe()) for (const [chi, edifici, dir] of serie) for (const nome of Object.keys(edifici)) {
       const img = new Image();
       img.onload = () => {
-        this.images.set(`aoe-edificio:${nome}`, img);
+        this.images.set(`${chi}-edificio:${nome}`, img);
         onLoad();
       };
-      img.src = spriteUrl(`edifici-aoe/${nome}`);
+      img.src = spriteUrl(`${dir}/${nome}`);
     }
     for (const name of people) {
       const img = new Image();

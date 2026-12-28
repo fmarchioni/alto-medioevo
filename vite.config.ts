@@ -94,8 +94,31 @@ function logSuDisco(): Plugin {
   };
 }
 
+/**
+ * La grafica di Age of Empires II: per uso personale, non va su GitHub né nel gioco pubblicato. Sta in aoe-locale/ (fuori da public/,
+ * così nessuna build la copia) con le stesse cartelle di prima, e col server di sviluppo si serve agli stessi indirizzi: la scelta
+ * "Grafica: Age of Empires II" funziona solo qui (src/battaglia/soldati-originali.ts, aoeDisponibile).
+ */
+function aoeLocale(): Plugin {
+  const CARTELLE = /\/(battaglia\/aoe|sprites\/persone48-aoe|sprites\/edifici-aoe)\/[\w.-]+\.png$/;
+  return {
+    name: 'aoe-locale',
+    apply: 'serve',
+    configureServer(server) {
+      const radice = path.resolve(server.config.root, 'aoe-locale');
+      server.middlewares.use((req, res, next) => {
+        const m = CARTELLE.exec((req.url ?? '').split('?')[0]);
+        const file = m && path.join(radice, m[0]);
+        if (!file || !fs.existsSync(file)) return next();
+        res.setHeader('Content-Type', 'image/png');
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [impostazioniSuDisco(), logSuDisco()],
+  plugins: [impostazioniSuDisco(), logSuDisco(), aoeLocale()],
   // i log che crescono non devono svegliare il server
-  server: { watch: { ignored: ['**/logs/**'] } },
+  server: { watch: { ignored: ['**/logs/**', '**/aoe-locale/**'] } },
 });

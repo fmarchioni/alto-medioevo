@@ -12,7 +12,6 @@ import { drawStatic, K, makeLayer, PEOPLE, place, SS, VENTO, ventoMercato, WORLD
 import { facing, stepOf } from '../ui/citta/walkers';
 import { c64ify } from '../ui/theme';
 import { cadute, caricaEdifici, edificioAoe, quotaAoe, scartoTorre } from './edifici-aoe';
-import { pulsanteSoldati } from './soldati-originali';
 import { AOE, BARRA, massoAoe, pratoAoe, preparaGrafica, ritrattoAoe, unitaAoe, type Tinte } from './grafica-aoe';
 import { Suoni } from './suoni';
 import { breveResa, PAGAMENTI, testoResa, type ModoFazioni } from './fazioni';
@@ -22,7 +21,7 @@ import { quantoResa, type CondizioniGuerra } from '../domain/resa';
 import type { Duello } from './duello';
 import { AI, NOMI, SU } from './regista';
 import { TABELLA, type Reparto as RepartoTabella } from './tabella';
-import { Assalto, CAVALLERIA, COMANDANTI, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, RINFORZI, SCHERMAGLIA, SOCCORSO, sgombro, type StatoAiuto, type Gruppo, type Struttura, type Unita } from './sim';
+import { Assalto, CAVALLERIA, COMANDANTI, type Uscente, type MiraDif, STRATEGIA_SIGNORI, type Formazione, type Mirino, type SchemaArcieri, DURATA, type Setup, nomeRango, ONDATE, PRESA, probabilitaRegole, rangoDopo, RANGHI, RESA, RINFORZI, SCHERMAGLIA, SOCCORSO, sgombro, type StatoAiuto, type Gruppo, type Struttura, type Unita } from './sim';
 
 import './battaglia.css';
 
@@ -55,6 +54,12 @@ export interface Config {
   duello?: Duello;
   /** le pagine di prova: i parametri dell'indirizzo (pannello degli eserciti, Riprova, auto, zoom, cx, cy, provaaudio) */
   prova?: URLSearchParams;
+  /**
+   * le uscite di chi difende (Assalto.esci, prova del 2026-12-27): scelti i cavalieri o i soldati, si clicca un nemico e gli
+   * escono addosso dalla porta, o una tessera della città e rientrano. Se manca: accese nelle pagine di prova (tools/, ?uscite=0
+   * le spegne), spente nel gioco.
+   */
+  uscite?: boolean;
 }
 
 /**
@@ -79,14 +84,28 @@ const DIFENDO = cfg.ruolo === 'difesa';
 const DUELLO = cfg.duello;
 /** la battaglia in campo aperto (i briganti): niente saccheggio né resa, solo la linea e la carica */
 const CAMPALE = !!cfg.setup.campale;
+/** le uscite di chi difende (Config.uscite): accese nelle pagine di prova, finché non le si porta nel gioco */
+const USCITE_ON = DIFENDO && !CAMPALE && !DUELLO && (cfg.uscite ?? (location.pathname.includes('/tools/') && new URLSearchParams(location.search).get('uscite') !== '0'));
+/**
+ * La stessa pulsantiera per chi assale (Config.uscite, le pagine di prova): Arcieri, Cavalleria, Fanti e Trabucchi; scelto un
+ * reparto, si clicca un nemico, le mura o un punto (Assalto.attacca, manda, miraArcieriAtt, ordina). Non col pilota, né con la tabella.
+ */
+const ASSALTO_ON = !DIFENDO && !CAMPALE && !DUELLO && !q.get('auto') && !(cfg.setup.tabella && !cfg.setup.mura)
+  && (cfg.uscite ?? (location.pathname.includes('/tools/') && new URLSearchParams(location.search).get('uscite') !== '0'));
+/** la pulsantiera semplice, da una parte o dall'altra */
+const SEMPLICE = USCITE_ON || ASSALTO_ON;
+/** il reparto scelto (SEMPLICE): il clic su un nemico lo manda contro di lui, su un punto ce lo manda */
+type Scelta = Uscente | 'arcieri' | 'trabucchi';
+let esce: Scelta | null = null;
+/** i reparti che si scelgono, nell'ordine dei tasti */
+const SCELTE: Scelta[] = DIFENDO ? ['arcieri', 'cavalieri', 'fanti'] : ['arcieri', 'cavalieri', 'fanti', 'trabucchi'];
+const MIA = DIFENDO ? 'dif' : 'att', LORO = DIFENDO ? 'att' : 'dif';
+/** il reparto di `u`, fra quelli che chi gioca può scegliere (SEMPLICE) */
+const repartoDi = (u: Unita): Scelta | null => u.parte !== MIA || u.messo || u.soccorso || u.sortita ? null : u.tipo === 'catapulta' ? (DIFENDO ? null : 'trabucchi') : u.tipo === 'arciere' ? 'arcieri' : u.squadrone ? 'cavalieri' : u.tipo === 'fante' ? 'fanti' : null;
 preparaGrafica(cfg.tinte);
 const root = Object.assign(document.createElement('div'), { className: 'campo-battaglia' });
-root.innerHTML = '<canvas class="b-campo"></canvas><div class="b-alto legno"></div><div class="b-avviso"></div><div class="b-sinistra"><div class="b-eserciti legno"></div><div class="b-consigliere" hidden></div></div><div class="b-vignetta" hidden></div><div class="b-basso legno"></div><div class="b-fine" hidden></div>';
+root.innerHTML = '<canvas class="b-campo"></canvas><div class="b-alto legno"></div><div class="b-destra"><button class="b-veloce legno" data-c="veloce"></button></div><div class="b-avviso"></div><div class="b-sinistra"><div class="b-forze legno"></div><div class="b-eserciti legno"></div><div class="b-consigliere" hidden></div></div><div class="b-vignetta" hidden></div><div class="b-basso legno"></div><div class="b-fine" hidden></div>';
 dove.appendChild(root);
-if (AOE) pulsanteSoldati(root, () => {
-  preparaGrafica(cfg.tinte);
-  caricaEdifici(() => (sporco = true));
-});
 const $ = (id: string) => root.querySelector<HTMLElement>(`.b-${id}`)!;
 const canvas = $('campo') as HTMLCanvasElement, ctx = canvas.getContext('2d')!;
 /** gli ascoltatori fuori dalla finestra (tasti e primo gesto per l'audio), da togliere alla chiusura */
@@ -103,9 +122,12 @@ function nuovo(x: Setup): Assalto {
   const y = CAMPALE || x.strategiaDif ? x : { ...x, strategiaDif: STRATEGIA_SIGNORI };
   if (DUELLO) return duellanti(y);
   const b = new Assalto(DIFENDO && !y.strategia ? { ...y, strategia: STRATEGIA_SIGNORI } : y);
-  b.difesaAuto = !DIFENDO;
+  // con la pulsantiera semplice (USCITE_ON) chi gioca comanda solo i reparti che manda: il resto fa come il computer (la carica
+  // della cavalleria dalla breccia, le schermaglie, l'ultima difesa), e gli arcieri tirano da sé (miraDif 'dasé'); così vale la
+  // taratura degli assedi (tools/assalto/difesa-taratura.test.ts)
+  b.difesaAuto = !DIFENDO || USCITE_ON;
   // chi gioca e difende sceglie su chi tirano i suoi arcieri: all'inizio sui trabucchi, o sugli arieti se non ne hanno (mireDif)
-  if (DIFENDO && !CAMPALE) b.miraDif = conArieti(b) ? 'arieti' : 'trabucchi';
+  if (DIFENDO && !CAMPALE) b.miraDif = USCITE_ON ? 'dasé' : conArieti(b) ? 'arieti' : 'trabucchi';
   if (!DIFENDO && !CAMPALE && !q.get('auto')) {
     // chi gioca parte dalla strategia dei signori e la cambia dalla pulsantiera
     const st = STRATEGIA_SIGNORI;
@@ -199,6 +221,7 @@ const DISEGNI: Record<string, string> = {
   'tiro-arcieri': '<rect x="10" y="3" width="44" height="7" fill="#8b8274"/>' + pallini(GRIGIO, fila(32, 6, 5)) + pallini(ROSSO_, fila(32, 25, 5)) + freccia('M32 20 L32 12', ROSSO_),
   cavalleria: pallini(GRIGIO, fila(36, 6, 5)) + pallini(BLU, fila(36, 18, 5)) + pallini(GIALLO, fila(6, 24, 2, 5)) + freccia('M6 19 Q 6 6 20 6', GIALLO),
   trabucco: '<rect x="12" y="6" width="40" height="6" fill="#8b8274"/><rect x="28" y="4" width="8" height="10" fill="#6b4a2c"/>' + `<circle cx="32" cy="9" r="6" fill="none" stroke="${ROSSO_}" stroke-width="1.5"/><path d="M32 1v16M24 9h16" stroke="${ROSSO_}" stroke-width="1"/>` + pallini(BLU, fila(32, 25, 6)),
+  'dif-arc-mura': '<rect x="10" y="12" width="44" height="7" fill="#8b8274"/>' + pallini(BLU, fila(32, 9, 6)) + pallini(ROSSO_, fila(32, 26, 6)),
   'trab-unita': pallini(GRIGIO, fila(32, 9, 4, 4, 2)) + `<circle cx="32" cy="11" r="8" fill="none" stroke="${ROSSO_}" stroke-width="1.5"/><path d="M32 1v20M22 11h20" stroke="${ROSSO_}" stroke-width="1"/>` + pallini(BLU, fila(32, 26, 6)),
 };
 const disegno = (c: string) => `<svg class="schizzo" viewBox="0 0 64 30" width="80" height="38"><defs><marker id="punta" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6z" fill="#f3e3bd"/></marker></defs>${DISEGNI[c] ?? ''}</svg>`;
@@ -361,6 +384,18 @@ function omino(u: Unita): void {
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }
+  }
+  // gli ordini di chi difende: il reparto scelto in giallo (anche sui merli), il nemico preso di mira in rosso
+  const scelto = !!esce && u.morto === undefined && !u.rotta && repartoDi(u) === esce;
+  const preso = SEMPLICE && u.parte === LORO && u.morto === undefined && (DIFENDO
+    ? a.uscite.cavalieri?.bersaglio === u.id || a.uscite.fanti?.bersaglio === u.id || a.miraUnita === u.id
+    : a.comandi.cavalieri?.bersaglio === u.id || a.comandi.fanti?.bersaglio === u.id || a.miraAtt === u.id);
+  if (scelto || preso) {
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1, u.tipo === 'catapulta' ? 19 : u.cavallo ? 9 : 6.5, u.tipo === 'catapulta' ? 8 : u.cavallo ? 3.6 : 2.8, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = preso ? '#ff5a3c' : '#ffe36a';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
   }
   ctx.save();
   // la prova con le unità di Age of Empires II: hanno anche la caduta, non serve ruotarle
@@ -719,6 +754,7 @@ function conArieti(b: Assalto): boolean {
 const mireDif = (): typeof MIRE_DIF => conArieti(a) ? [{ m: 'arieti', nome: 'Sugli arieti' }, ...MIRE_DIF.slice(1)] : MIRE_DIF;
 
 function comandiDifesa(): string {
+  if (USCITE_ON) return comandiSemplici();
   if (CAMPALE) {
     const p = a.postura;
     return `<button data-c="via" class="via" ${uscita?.avanti != null ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : 'Si combatte!'}<small>${uscita?.avanti != null ? 'escono...' : 'spazio'}</small></button><button data-c="veloce">${veloce}x<small>velocità</small></button>`
@@ -729,7 +765,7 @@ function comandiDifesa(): string {
   const perche = !durante ? 'solo durante il saccheggio' : a.ricarica > 0 ? `pronti fra ${Math.ceil(a.ricarica)} s` : a.restanti() < a.costoSchermaglia() ? 'non resta nessuno' : `ultima difesa -${a.costoSchermaglia() * a.per}`;
   const tuttiFuori = !!k && !a.vita && !a.fine && a.restanti() > 0;
   // contro un altro signore, prima del via: "Pronti" (quando il suo esercito è arrivato sotto le mura)
-  return `<button data-c="via" class="via" ${arrivo ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : FAZ ? 'Si combatte!' : 'Pronti'}<small>${arrivo ? 'arrivano...' : 'spazio'}</small></button>${DUELLO ? '' : `<button data-c="veloce">${veloce}x<small>velocità</small></button>`}`
+  return `<button data-c="via" class="via" ${arrivo ? 'disabled' : ''}>${inCorso ? 'Pausa' : a.t ? 'Riprendi' : FAZ ? 'Si combatte!' : 'Pronti'}<small>${arrivo ? 'arrivano...' : 'spazio'}</small></button>`
     // la schermaglia e l'ultima difesa servono solo quando il nemico ha preso la piazza (il saccheggio)
     + (!k ? '' : `<button data-c="schermaglia" ${a.schermagliaPronta ? '' : 'disabled'}>S Schermaglia: ${SCHERMAGLIA.arcieri * a.per} arcieri e ${SCHERMAGLIA.fanti * a.per} uomini<small>${perche}</small></button>`
     + `<button data-c="vita" class="${tuttiFuori ? 'via' : ''}" ${tuttiFuori ? '' : 'disabled'}>Combatti per la vita<small>${k ? `${a.restanti() * a.per} uomini, furiosi: tutto o niente` : 'quando saccheggiano'}</small></button>`)
@@ -742,6 +778,60 @@ function comandiDifesa(): string {
 }
 
 /**
+ * La pulsantiera semplice di chi difende (USCITE_ON): solo i reparti, Arcieri, Cavalleria e Fanti. Scelto un reparto, si clicca un
+ * nemico (gli va addosso; gli arcieri gli tirano) o un punto (ci va, e la porta gli si apre). Prima del via, anche il via.
+ */
+function comandiSemplici(): string {
+  const tutti: Record<Scelta, [string, Parameters<typeof ritrattoAoe>[0]]> = { arcieri: ['Arcieri', 'arciere'], cavalieri: ['Cavalleria', 'cav-cavaliere'], fanti: ['Fanti', 'fante'], trabucchi: ['Trabucchi', 'trabucco'] };
+  const nomi = SCELTE.map(g => [g, ...tutti[g]] as [Scelta, string, Parameters<typeof ritrattoAoe>[0]]);
+  // la carica della cavalleria che esce: con la superiorità (USCITE.superiori), il segno sul pulsante
+  const carica = DIFENDO && a.t > 0 && a.superiori();
+  // chi assale, a saccheggio finito: il fortino, il fuoco o casa; la ritirata sempre, fuorché durante il saccheggio
+  const k = a.sacco, nel = !!k && !a.vita && k.ondata < ONDATE.length, tutto = !!k && !a.vita && k.ondata >= ONDATE.length;
+  const fine = DIFENDO || !a.t ? '' : (tutto ? '<button data-c="fortino" class="via">Assalta il fortino<small>o tutto o niente</small></button>' : '')
+    + (tutto && cfg.fuoco ? `<button data-c="fuoco" ${a.setup.incendio ? 'disabled' : ''}>${a.setup.incendio ? 'La città brucia<small>guerra di distruzione</small>' : 'Fuoco alla città<small>distruzione e assedio</small>'}</button>` : '')
+    + (nel ? '' : `<button data-c="ritirata" class="${tutto ? 'via' : ''}">${tutto ? 'Torna a casa<small>con tutto il bottino</small>' : 'Ritirata!<small>al campo</small>'}</button>`);
+  const vivi = (g: Scelta) => a.unita.some(u => u.morto === undefined && !u.via && !u.rotta && repartoDi(u) === g);
+  if (esce && !vivi(esce)) esce = null;
+  const ordini = ordiniSemplici().map((o, i) => `<button data-c="${o.c}" class="ordine${o.scelto ? ' scelto' : ''}" ${o.ok && !a.fine ? '' : 'disabled'}><span><span class="tasto">${TASTI_ORDINI[i].toUpperCase()}</span> ${o.nome}</span>${disegno(o.d)}</button>`).join('');
+  const via = !a.t && !inCorso ? `<button data-c="via" class="via" ${arrivo ? 'disabled' : ''}>${FAZ ? 'Si combatte!' : 'Pronti'}<small>${arrivo ? 'arrivano...' : 'spazio'}</small></button>` : '';
+  return `<div class="b-ordini">${ordini}</div><div class="b-reparti">` + via + nomi.filter(([g]) => a.unita.some(u => repartoDi(u) === g)).map(([g, nome, r]) => {
+    const img = ritrattoAoe(r);
+    const su = carica && g === 'cavalieri' && vivi(g);
+    return `<button data-c="esce-${g}" class="reparto${esce === g ? ' scelto' : ''}${su ? ' carica' : ''}" ${vivi(g) && !a.fine ? '' : 'disabled'} ${su ? 'title="Siete più numerosi: chi esce carica"' : ''}>${img ? `<img src="${img}" alt="">` : '<span class="ritratto"></span>'}<span><span class="tasto">${SCELTE.indexOf(g) + 1}</span> ${nome}${su ? '<small>alla carica!</small>' : ''}</span></button>`;
+  }).join('') + fine + '</div>';
+}
+
+/** I comandi del reparto scelto (sopra la pulsantiera semplice): i fanti allargano la fila o serrano i ranghi; gli arcieri sulle mura, dietro i fanti o ai lati. */
+function ordiniSemplici(): { c: string; nome: string; d: string; scelto: boolean; ok: boolean }[] {
+  if (!DIFENDO) {
+    const sc = a.schema, fan = a.di('fanti').length > 0, libero = a.arcieriLiberi || a.tiroArcieri;
+    if (!sc) return [];
+    if (esce === 'fanti') return [
+      { c: 'form-lunga', nome: 'Allarga la fila', d: 'form-lunga', scelto: sc.formazione === 'lunga', ok: true },
+      { c: 'form-compatta', nome: 'Serra i ranghi', d: 'form-compatta', scelto: sc.formazione === 'compatta', ok: true },
+    ];
+    if (esce === 'arcieri') return [
+      { c: 'arc-dietro', nome: 'Dietro i fanti', d: 'arc-dietro', scelto: !libero && sc.arcieri === 'dietro', ok: fan },
+      { c: 'arc-avanti', nome: 'Ai lati', d: 'arc-avanti', scelto: !libero && sc.arcieri === 'avanti', ok: fan },
+    ];
+    return [];
+  }
+  const fanti = a.uscenti('fanti').length > 0, f = a.formazioneDif ?? 'compatta', s = a.arcieriFuori ?? 'mura';
+  if (esce === 'fanti') return [
+    { c: 'dif-lunga', nome: 'Allarga la fila', d: 'form-lunga', scelto: f === 'lunga', ok: true },
+    { c: 'dif-compatta', nome: 'Serra i ranghi', d: 'form-compatta', scelto: f === 'compatta', ok: true },
+  ];
+  if (esce === 'arcieri') return [
+    ...(a.setup.mura > 0 ? [{ c: 'dif-arc-mura', nome: 'Sulle mura', d: 'dif-arc-mura', scelto: s === 'mura', ok: true }] : []),
+    { c: 'dif-arc-dietro', nome: 'Dietro i fanti', d: 'arc-dietro', scelto: s === 'dietro', ok: fanti },
+    { c: 'dif-arc-avanti', nome: 'Ai lati', d: 'arc-avanti', scelto: s === 'avanti', ok: fanti },
+  ];
+  return [];
+}
+
+/**
+ * I comandi di chi assale: il via,/**
  * I comandi di chi assale: il via, il bersaglio del trabucco, gli schemi di arcieri e fanti. Durante il saccheggio non si
  * torna a casa né si dà fuoco: prima si prende tutto il bottino, poi si sceglie (casa, fortino o fuoco).
  */
@@ -789,7 +879,7 @@ function comandiAssalto(inizio: (g: Gruppo) => number): string {
     + (tutto ? '<button data-c="fortino" class="via">Assalta il fortino<small>o tutto o niente</small></button>' : '')
     + (tutto && cfg.fuoco ? `<button data-c="fuoco" ${a.setup.incendio ? 'disabled' : ''}>${a.setup.incendio ? 'La città brucia<small>guerra di distruzione</small>' : 'Fuoco alla città<small>distruzione e assedio</small>'}</button>` : '')
     + (nel ? '' : `<button data-c="ritirata" class="${tutto ? 'via' : ''}">${tutto ? 'Torna a casa<small>con tutto il bottino</small>' : 'Ritirata!<small>al campo</small>'}</button>`)
-    + (DUELLO ? (a.t ? `<button data-c="via">${inCorso ? 'Pausa' : 'Riprendi'}<small>per tutti e due</small></button>` : '') : `<button data-c="veloce">${veloce}x vel</button>`);
+    + (DUELLO ? (a.t ? `<button data-c="via">${inCorso ? 'Pausa' : 'Riprendi'}<small>per tutti e due</small></button>` : '') : '');
   return `<div class="b-ordini">${ordini}</div><div class="b-reparti">${barra}</div>`;
 }
 
@@ -837,7 +927,7 @@ function consigliere(): void {
   consigliato = !AIUTO || !$('vignetta').hidden || uscita ? null
     // con la tabella consiglia le sue risposte (regista.ts)
     : a.regista?.attiva && !DIFENDO ? a.regista.consiglio(inCorso)
-    : consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria);
+    : consiglio(a, DIFENDO ? 'difesa' : 'attacco', inCorso, CAMPALE, memoria, SEMPLICE);
   // l'apertura, attaccando o difendendo: appena l'audio va (al primo clic). Se la battaglia è già andata avanti, non si dice più
   // con la vignetta della fazione e il suo messaggero non si combatte ancora: la battuta aspetta il via
   // chi difende la dice al via (Pronti, o la scelta di combattere); chi assale appena aperto il campo
@@ -859,6 +949,13 @@ function consigliere(): void {
 function daLampeggiare(k: Consiglio | null): Set<string> {
   const out = new Set<string>();
   if (!k) return out;
+  // la pulsantiera semplice: la ritirata fa lampeggiare il reparto (poi si clicca dentro le mura); gli schieramenti il comando, e il reparto se non è scelto
+  if (SEMPLICE) {
+    const g = k.c.startsWith('ritirata-') ? k.c.slice(9) : k.c.startsWith('esce-') ? null : k.c.startsWith('dif-arc-') || k.c.startsWith('arc-') ? 'arcieri' : k.c.startsWith('dif-') || k.c.startsWith('form-') ? 'fanti' : null;
+    if (!k.c.startsWith('ritirata-')) out.add(k.c);
+    if (g && (esce !== g || k.c.startsWith('ritirata-'))) out.add(`esce-${g}`);
+    return out;
+  }
   const cs = k.c === 'attacco-cavalleria' ? ['attacco'] : [k.c];
   for (const c of cs) {
     out.add(c);
@@ -883,14 +980,22 @@ function pannelli(): void {
   if (cfg.prova) $('eserciti').hidden = a.t > 0 || inCorso;
   consigliere();
   const resto = Math.max(0, Math.ceil(DURATA - a.t)), k = a.conti();
-  scrivi($('alto'), `<span>Al tramonto <b>${Math.floor(resto / 60)}:${String(resto % 60).padStart(2, '0')}</b></span>${CAMPALE ? '' : `<span>Difensori <b>${a.difesa - k.nemici}</b></span>`}<span>${palazzo()}</span>`);
+  const vel = $('veloce');
+  vel.hidden = !!DUELLO;
+  scrivi(vel, `${veloce}x Velocità`);
+  scrivi($('alto'), `<span>Al tramonto <b>${Math.floor(resto / 60)}:${String(resto % 60).padStart(2, '0')}</b></span><span>${palazzo()}</span>`);
+  // le due forze in alto a destra: sopra i nostri, sotto i nemici, coi soldati in piedi adesso
+  const dif = { ora: Math.max(0, a.difesa - k.nemici), tutti: a.difesa }, att = { ora: Math.max(0, setup.soldati - k.caduti), tutti: setup.soldati };
+  const forza = (x: { ora: number; tutti: number }, colore: string, chi: string) => `<div class="b-forza" title="${chi}"><i style="width:${x.tutti ? (x.ora / x.tutti) * 100 : 0}%;background:${colore}"></i></div><b>${n(x.ora)}</b>`;
+  scrivi($('forze'), DIFENDO ? forza(dif, BLU, 'i nostri') + forza(att, ROSSO_, 'i nemici') : forza(att, ROSSO_, 'i nostri') + forza(dif, BLU, 'i nemici'));
   const inizio = (g: Gruppo) => (g === 'catapulte' ? setup.catapulte : a.unita.filter(u => u.parte === 'att' && u.tipo === (g === 'arcieri' ? 'arciere' : 'fante') && !!u.squadrone === (g === 'cavalieri')).length);
   if (DIFENDO) scrivi($('basso'), comandiDifesa());
   else if (a.resa) scrivi($('basso'), sceltaResa());
-  else scrivi($('basso'), comandiAssalto(inizio));
+  else scrivi($('basso'), ASSALTO_ON ? comandiSemplici() : comandiAssalto(inizio));
   lampeggia();
   if (a.resa) scrivi($('avviso'), DIFENDO ? `Hai chiesto la resa: la battaglia si ferma, e il nemico decide.${FAZ?.condizioni ? ` ${testoResa(FAZ.condizioni(a), 'gli assalitori')}` : ''}` : 'Il signore della città chiede la resa! La battaglia si ferma finché non rispondi.');
-  else scrivi($('avviso'), attendendo() || avviso || (uscita ? uscita.avanti === null ? 'I tuoi aspettano dietro la porta, i briganti vi sfidano dal prato.' : 'La porta si apre e i tuoi escono a schierarsi: i briganti li aspettano sul prato.' : a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : '' : ''));
+  else scrivi($('avviso'), attendendo() || avviso || (uscita ? uscita.avanti === null ? 'I tuoi aspettano dietro la porta, i briganti vi sfidano dal prato.' : 'La porta si apre e i tuoi escono a schierarsi: i briganti li aspettano sul prato.' : a.t === 0 && CAMPALE ? 'I tuoi sono schierati davanti alla porta, i briganti escono dal bosco. Tenete la linea e lasciate tirare gli arcieri, o caricate: 1 e 2.' : a.t === 0 && USCITE_ON ? 'Scegli un reparto (1 Arcieri, 2 Cavalleria, 3 Fanti) e clicca un nemico, o un punto dove mandarlo. Spazio: si comincia, e la pausa.'
+    : a.t === 0 && ASSALTO_ON ? 'Scegli un reparto (1 Arcieri, 2 Cavalleria, 3 Fanti, 4 Trabucchi) e clicca un nemico, le mura o un punto. Spazio: si comincia, e la pausa.' : a.t === 0 ? DIFENDO ? 'Difendi la città: le mura e la guarnigione fanno da sé. Quando il nemico saccheggia il palazzo puoi mandare fuori i tuoi in schermaglia, a spese dell\'ultima difesa, o uscire tutti a combattere per la vita.' : '' : ''));
 }
 
 /** Il rango dopo la battaglia (rangoDopo), come sarebbe nel gioco per un guerriero e per un mercante. */
@@ -1028,6 +1133,19 @@ function comando(c: string): void {
     avviso = "L'aiuto ai borghi si chiede a battaglia cominciata.";
     scade = clock + 4;
   }
+  else if (c.startsWith('esce-') && SEMPLICE && !a.fine) {
+    const g = c.slice(5) as Scelta;
+    esce = esce === g ? null : g;
+    if (esce) {
+      avviso = DIFENDO ? (esce === 'arcieri' ? 'Clicca un nemico: gli arcieri tirano su di lui.' : 'Clicca un nemico per attaccarlo, o un punto per andarci: la porta si apre da sé.')
+        : esce === 'trabucchi' ? 'Clicca le mura, una torre, la porta o una casa: i trabucchi tirano lì. Su un nemico, tirano agli uomini.'
+        : esce === 'arcieri' ? 'Clicca un nemico (anche sui merli): gli arcieri tirano su di lui. O un punto, e ci vanno.'
+        : 'Clicca un nemico per attaccarlo, le mura o la porta per abbatterle, o un punto per andarci.';
+      scade = clock + 5;
+    }
+  }
+  else if ((c === 'dif-lunga' || c === 'dif-compatta') && USCITE_ON) a.formazioneFanti(c === 'dif-lunga' ? 'lunga' : 'compatta');
+  else if (c.startsWith('dif-arc-') && USCITE_ON) a.arcieriSchema(c.slice(8) as 'mura' | 'dietro' | 'avanti');
   else if (c.startsWith('mira-dif-') && DIFENDO && !CAMPALE && !a.fine) a.miraDif = c.slice(9) as MiraDif;
   else if (c === 'cavalleria' && a.cavalleria[DIFENDO ? 'dif' : 'att']?.fase === 'pronta' && !(inCorso && a.caricaCavalleria(DIFENDO ? 'dif' : 'att'))) {
     avviso = inCorso ? 'Nessun nemico a portata della cavalleria: dietro le mura non si arriva.' : 'La cavalleria carica solo a battaglia cominciata.';
@@ -1320,7 +1438,7 @@ function vignetta(): void {
 /**
  * Le porte che si aprono a chi ci passa senza combattere (il messaggero; domani chi esce dalla città): la grata sale quando uno
  * dei `passanti` è a meno di CANCELLO.vicino tessere dalla porta, e riscende quando s'è allontanato (Struttura.aperta, disegnata
- * da edifici-aoe.ts). Le porte rotte o ferite restano come sono.
+ * da edifici-aoe.ts). Le porte abbattute restano come sono.
  */
 const CANCELLO = { vicino: 2.6, secondi: 1.2 };
 function cancelli(dt: number, passanti: { x: number; y: number }[]): void {
@@ -1476,7 +1594,9 @@ function muoviMessaggero(dt: number): void {
   const m = mess, corre = !!m && (m.entra || !!m.poi);
   // anche il messaggero ai borghi (Assalto.chiediAiuto), finché corre
   const aiuto = a.aiuto?.stato === 'corre' ? [a.unita[a.aiuto.messo]] : [];
-  cancelli(dt, corre ? [m!.u, ...aiuto] : uscita?.avanti != null ? uscita.porte : aiuto);
+  // chi difende e cammina agli ordini di chi gioca: la grata gli si alza davanti, all'andata e al ritorno (fermo, si richiude)
+  const usciti = a.unita.filter(u => u.fuori && u.va && u.morto === undefined && !u.via);
+  cancelli(dt, [...(corre ? [m!.u, ...aiuto] : uscita?.avanti != null ? uscita.porte : aiuto), ...usciti]);
   if (m && corre) {
     const u = m.u, p = m.strada[0];
     u.va = false;
@@ -1585,6 +1705,12 @@ ascolta(window, 'keydown', ev => {
   else if ((e.key === 'c' || e.key === 'C') && DIFENDO && !CAMPALE) comando('cavalleria');
   else if ((e.key === 'a' || e.key === 'A') && DIFENDO && !CAMPALE && a.setup.soccorso) comando('aiuto');
   else if (DIFENDO && CAMPALE && (n === 1 || n === 2)) comando(n === 1 ? 'linea' : 'carica');
+  else if (SEMPLICE && n >= 1 && n <= SCELTE.length) comando(`esce-${SCELTE[n - 1]}`);
+  else if (SEMPLICE && e.key === 'Escape') esce = null;
+  else if (SEMPLICE && TASTI_ORDINI.includes(e.key.toLowerCase())) {
+    const o = ordiniSemplici()[TASTI_ORDINI.indexOf(e.key.toLowerCase())];
+    if (o?.ok) comando(o.c);
+  }
   else if (DIFENDO && n >= 1 && n <= MIRE_DIF.length) comando(`mira-dif-${mireDif()[n - 1].m}`);
   else if (!DIFENDO && !CAMPALE && n >= 1 && n <= REPARTI.length) comando(`reparto-${REPARTI[n - 1]}`);
   else if (!DIFENDO && !CAMPALE && reparto && TASTI_ORDINI.includes(e.key.toLowerCase())) {
@@ -1614,6 +1740,41 @@ function sotto(e: MouseEvent): { gx: number; gy: number; s?: Struttura } {
   return { gx: Math.floor(g.gx), gy: Math.floor(g.gy) };
 }
 
+/** Il punto del mondo sotto il mouse. */
+function mondo(e: MouseEvent): { wx: number; wy: number } {
+  const r = canvas.getBoundingClientRect();
+  return { wx: (e.clientX - r.left - r.width / 2) / cam.z + cam.x, wy: (e.clientY - r.top - r.height / 2) / cam.z + cam.y };
+}
+/** L'unità nemica sotto il mouse (le uscite): la più vicina al centro della figura, a qualche pixel. */
+function nemicoSotto(e: MouseEvent): Unita | undefined {
+  const { wx, wy } = mondo(e);
+  let best: Unita | undefined, bd = 16;
+  for (const u of a.unita) {
+    if (u.parte !== LORO || u.morto !== undefined || u.via) continue;
+    const p = toWorld(u.x, u.y), alto = (u.tipo === 'catapulta' ? 22 : u.cavallo ? 16 : 11) + quota(u);
+    const d = Math.hypot(wx - p.x, wy - (p.y - alto)) * (u.tipo === 'catapulta' ? 0.6 : 1);
+    if (d < bd) [best, bd] = [u, d];
+  }
+  return best;
+}
+/** Una mia unità sotto il mouse, fra quelle dei reparti che si scelgono (USCITE_ON). */
+function mioSotto(e: MouseEvent): Unita | undefined {
+  const { wx, wy } = mondo(e);
+  let best: Unita | undefined, bd = 14;
+  for (const u of a.unita) {
+    if (u.morto !== undefined || u.via || u.rotta || !repartoDi(u)) continue;
+    const p = toWorld(u.x, u.y), d = Math.hypot(wx - p.x, wy - (p.y - quota(u) - (u.cavallo ? 16 : 11)));
+    if (d < bd) [best, bd] = [u, d];
+  }
+  return best;
+}
+/** La tessera libera sotto il mouse, dentro o fuori dalle mura (su una casa, la più vicina); null se non ce n'è. */
+function tesseraLibera(e: MouseEvent): [number, number] | null {
+  const { wx, wy } = mondo(e), g = toGrid(wx, wy), gx = Math.floor(g.gx), gy = Math.floor(g.gy);
+  for (let r = 0; r <= 2; r++) for (let x = gx - r; x <= gx + r; x++) for (let y = gy - r; y <= gy + r; y++) if (a.percorribile(x, y)) return [x, y];
+  return null;
+}
+
 let trascina: { x: number; y: number; cx: number; cy: number; mosso: boolean } | null = null;
 canvas.addEventListener('pointerdown', e => {
   trascina = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, mosso: false };
@@ -1631,10 +1792,18 @@ canvas.addEventListener('pointermove', e => {
   }
   sopra = sotto(e);
   canvas.classList.toggle('mira', mira && !DIFENDO);
+  // gli ordini di chi difende: la spada sopra un nemico, la bandierina dove si può andare, la mano sopra i propri
+  // chi assale: la spada anche sulle mura e sulle porte per fanti e trabucchi (e sulle case per i trabucchi)
+  const muro = ASSALTO_ON && (esce === 'trabucchi' || esce === 'fanti') ? sopra.s : undefined;
+  const spada = SEMPLICE && !!esce && !a.fine && (!!nemicoSotto(e) || (!!muro && (esce === 'trabucchi' || muro.forte)));
+  canvas.classList.toggle('spada', spada);
+  canvas.classList.toggle('vai', SEMPLICE && !!esce && (esce !== 'arcieri' || !DIFENDO) && !a.fine && !spada && !!tesseraLibera(e));
+  canvas.classList.toggle('mano', SEMPLICE && !esce && !a.fine && !!mioSotto(e));
 });
 canvas.addEventListener('pointerup', e => {
   const t = trascina;
   trascina = null;
+  if (t && !t.mosso && !a.fine && SEMPLICE) return DIFENDO ? clicOrdine(e) : clicAssalto(e);
   // il campo si clicca solo per dare il bersaglio al trabucco (comando 1)
   if (!t || t.mosso || a.fine || DIFENDO || !mira) return;
   const m = sotto(e);
@@ -1654,6 +1823,78 @@ canvas.addEventListener('pointerup', e => {
   // il bersaglio dato prima del via fa cominciare la battaglia: tirano i trabucchi, i soldati restano fermi fino ad Attacco!
   if (!a.t && !inCorso && !DUELLO) comando('via');
 });
+/**
+ * Il clic di chi difende (USCITE_ON): senza reparto scelto, su una propria unità sceglie il suo; col reparto, su un nemico glielo
+ * manda addosso (gli arcieri gli tirano), su un punto ce lo manda. Il reparto resta scelto.
+ */
+function clicOrdine(e: MouseEvent): void {
+  const g = esce, b = g ? nemicoSotto(e) : undefined;
+  if (!g) {
+    const u = mioSotto(e);
+    if (u) comando(`esce-${repartoDi(u)}`);
+    return;
+  }
+  const qui = b ? null : tesseraLibera(e);
+  if (g === 'trabucchi') return;
+  const ok = b ? (g === 'arcieri' ? a.miraArcieri(b) : a.esci(g, b)) : qui && g !== 'arcieri' ? a.vai(g, qui[0], qui[1]) : false;
+  if (ok) {
+    const [gx, gy] = b ? [Math.floor(b.x), Math.floor(b.y)] : qui!;
+    segni.push({ gx, gy, t: 1, attacco: !!b });
+    return;
+  }
+  avviso = g === 'arcieri' && !b ? 'Gli arcieri restano sulle mura: clicca un nemico, e tirano su di lui.' : b ? 'Adesso non si può.' : 'Lì non ci si arriva.';
+  scade = clock + 4;
+}
+
+/**
+ * Il clic di chi assale (ASSALTO_ON): senza reparto scelto, su una propria unità sceglie il suo. Col reparto: i trabucchi tirano
+ * alla struttura cliccata, o agli uomini se si clicca un nemico; gli arcieri tirano al nemico (anche sui merli) o vanno al punto;
+ * fanti e cavalieri attaccano il nemico o vanno al punto, e i fanti cliccati sulle mura o sulla porta le abbattono.
+ */
+function clicAssalto(e: MouseEvent): void {
+  const g = esce;
+  if (!g) {
+    const u = mioSotto(e);
+    if (u) comando(`esce-${repartoDi(u)}`);
+    return;
+  }
+  const b = nemicoSotto(e), m = sotto(e), qui = tesseraLibera(e);
+  let ok = false, dove: [number, number] | null = null, attacco = true;
+  if (g === 'trabucchi') {
+    if (m.s && !b) {
+      a.mirino = 'mura';
+      ok = a.ordina('catapulte', m.gx, m.gy);
+      dove = [m.gx, m.gy];
+      if (!ok) {
+        avviso = 'Troppo lontano: i trabucchi non entrano in città.';
+        scade = clock + 4;
+        return;
+      }
+    } else if (b) {
+      a.puntaTrabucco('unita');
+      ok = true;
+      dove = [Math.floor(b.x), Math.floor(b.y)];
+    } else if (qui) {
+      ok = a.ordina('catapulte', qui[0], qui[1]);
+      [dove, attacco] = [qui, false];
+    }
+  } else if (g === 'arcieri') {
+    if (b) [ok, dove] = [a.miraArcieriAtt(b), [Math.floor(b.x), Math.floor(b.y)]];
+    else if (qui) [ok, dove, attacco] = [a.mandaArcieri(qui[0], qui[1]), qui, false];
+  } else if (b && b.posto === undefined) [ok, dove] = [a.attacca(g, b), [Math.floor(b.x), Math.floor(b.y)]];
+  else if (g === 'fanti' && m.s?.forte && !b) {
+    // le mura o la porta: le abbattono, coi soliti ordini di gruppo
+    a.lasciaComando('fanti');
+    [ok, dove] = [a.ordina('fanti', m.gx, m.gy), [m.gx, m.gy]];
+  } else if (qui && !b) [ok, dove, attacco] = [a.manda(g, qui[0], qui[1]), qui, false];
+  if (ok && dove) {
+    segni.push({ gx: dove[0], gy: dove[1], t: 1, attacco });
+    return;
+  }
+  avviso = b?.posto !== undefined && g !== 'arcieri' ? 'Sui merli ci arrivano solo le frecce: scegli gli arcieri, o i trabucchi.' : b ? 'Adesso non si può.' : 'Lì non ci si arriva.';
+  scade = clock + 4;
+}
+
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2, z = cam.z;
@@ -1877,5 +2118,10 @@ if (auto) {
   Object.assign(window, { prova: { a, cam, tempo, comanda: () => COMANDANTI[auto](a), via: () => (inCorso = true) } });
 } else avvio();
 if (cfg.subito) comando('via');
+// solo in sviluppo (tools/pilota.mjs): la battaglia e dove sta a schermo un punto della griglia, per cliccarlo
+if (import.meta.env.DEV) Object.assign(window, { __battaglia: { get a() { return a; }, cam, schermo: (gx: number, gy: number, su = 0) => {
+  const r = canvas.getBoundingClientRect(), p = toWorld(gx, gy);
+  return { x: r.left + r.width / 2 + (p.x - cam.x) * cam.z, y: r.top + r.height / 2 + (p.y - su - cam.y) * cam.z };
+} } });
 requestAnimationFrame(ciclo);
 }

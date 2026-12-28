@@ -7,7 +7,7 @@
  * è (gx + 0.5, gy + 0.5), e `toWorld` le porta sullo schermo.
  */
 import { graficaAoe } from './atlanti';
-import { EDIFICI_AOE } from './edifici-aoe';
+import { edificiCitta } from './assets';
 import { C, hash, isRoad, isWater, N, RING_1, RING_2, ROAD_X, ROAD_Y, tileKey, type CityModel, type CityObject } from './layout';
 
 export type Pt = [number, number];
@@ -82,11 +82,11 @@ export function blockedOf(m: CityModel): Set<number> {
 const NEAR: Pt[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 /**
- * La porta della chiesa di Age of Empires (edifici-aoe.ts): `punto` è la soglia, nella facciata; `tessera` quella libera davanti, da
+ * La porta della chiesa della vista moderna (la stessa per i nostri edifici e per quelli di AoE): `punto` è la soglia, nella facciata; `tessera` quella libera davanti, da
  * cui si va e si viene. null con la grafica classica (le sue chiese si raggiungono come gli altri edifici) o senza la porta.
  */
 export function portaChiesa(o: CityObject): { punto: Pt; tessera: Pt } | null {
-  const e = o.kind === 'chiesa' && graficaAoe() ? EDIFICI_AOE[o.sprite]?.porta : undefined;
+  const e = o.kind === 'chiesa' && graficaAoe() ? edificiCitta()[o.sprite]?.porta : undefined;
   if (!e) return null;
   const punto: Pt = [o.gx + e[0], o.gy + e[1]];
   return { punto, tessera: [Math.floor(punto[0]), o.gy + o.size] };

@@ -335,6 +335,7 @@ export function cambiaMusica(): boolean {
     // riaccesa nell'anno in cui la peste è scoppiata, la sua traccia ricomincia
     if (lamento) ferma(lamento);
     lamento = null;
+    annuncio = null;
     ultimaPeste = '';
   }
   return on;
@@ -613,13 +614,15 @@ export function taci(ora: boolean): void {
 let peste = false;
 /** la traccia della peste, finché suona: arriva in fondo anche se la peste finisce prima; intanto il resto tace */
 let lamento: HTMLAudioElement | null = null, ultimaPeste = '';
-const muta = () => !!lamento;
+/** la voce che annuncia la peste sta parlando: la traccia della peste aspetta che finisca, e intanto il sottofondo tace */
+let annuncio: Promise<void> | null = null;
+const muta = () => !!lamento || !!annuncio;
 
 /**
  * A ogni ridisegno nel turno del giocatore: c'è la peste? `scoppio`: l'epidemia appena scoppiata, la cui traccia suona una
  * volta sola e per intero. Finita la traccia il sottofondo riattacca da sé (attacca aspetta, e riprova ogni secondo).
  */
-export function musicaPeste(ora: boolean, scoppio: string | null = null): void {
+export function musicaPeste(ora: boolean, scoppio: string | null = null, dopo: Promise<void> | null = null): void {
   if (ora && !peste) {
     chiudiStacco(false, ZITTO_MS, false);
     const a = audio;
@@ -639,6 +642,23 @@ export function musicaPeste(ora: boolean, scoppio: string | null = null): void {
   if (!ora || !scoppio || scoppio === ultimaPeste || !musicaAccesa() || typeof Audio === 'undefined') return;
   ultimaPeste = scoppio;
   if (lamento) ferma(lamento);
+  lamento = null;
+  // prima la voce ("la peste è in città"), poi la traccia: `dopo` si compie quando la voce ha finito
+  if (dopo) {
+    const qui = (annuncio = dopo);
+    void dopo.then(() => {
+      if (annuncio !== qui) return;
+      annuncio = null;
+      if (peste && ultimaPeste === scoppio) lamenta();
+    });
+    return;
+  }
+  lamenta();
+}
+
+/** La traccia della peste, una volta e per intera. */
+function lamenta(): void {
+  if (!musicaAccesa() || typeof Audio === 'undefined') return;
   const s = new Audio(staccoUrl('peste'));
   s.volume = STACCO_VOLUME * (volumeMusica() / 100);
   lamento = s;
@@ -655,6 +675,7 @@ export function musicaPeste(ora: boolean, scoppio: string | null = null): void {
 export function fineMusicaPeste(): void {
   peste = false;
   ultimaPeste = '';
+  annuncio = null;
   const s = lamento;
   lamento = null;
   if (s) sfuma(s, 0, SFUMA_STACCO_MS, () => s.pause());

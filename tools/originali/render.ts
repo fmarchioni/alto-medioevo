@@ -120,7 +120,16 @@ const FINE = 3; // sovracampionamento
  * in rosso quanta squadra c'è nel punto, in verde la sua luce (/1,8). `SL`: punti per metro delle ombre, meno per le macchine.
  * `daDove`: da che parte viene la luce (gli edifici la vogliono da destra, come le mura accanto).
  */
-export function disegna(solidi: Solido[], w: number, h: number, ox: number, oy: number, scala: number, SL = 60, daDove: V = LUCE): { px: Uint8Array; sq: Uint8Array } {
+export interface Opzioni {
+  /** scurire l'orlo dove la figura finisce sul vuoto (di suo sì; gli edifici di città no, perché sfumino nel prato) */
+  orloFuori?: boolean;
+  /** l'ombra portata a terra (y = 0), morbida: quanto scurisce (0-1); 0 nessuna */
+  ombra?: number;
+  /** quanto è sfumata l'ombra, in px */
+  sfuma?: number;
+}
+export function disegna(solidi: Solido[], w: number, h: number, ox: number, oy: number, scala: number, SL = 60, daDove: V = LUCE, opz: Opzioni = {}): { px: Uint8Array; sq: Uint8Array } {
+  const orloVuoto = opz.orloFuori === false ? 0 : 0.14;
   const OCCHIO_LUCE = occhioLuce(daDove), pronti = solidi.map(prepara), W = w * FINE, H = h * FINE, sc = scala * FINE;
   const { prof, chi } = proietta(pronti, VISTA, sc, W, H, ox * FINE, oy * FINE);
   const lw = 360, luce = proietta(pronti, OCCHIO_LUCE, SL, lw, lw, lw / 2, lw / 2 + 60);
@@ -149,7 +158,7 @@ export function disegna(solidi: Solido[], w: number, h: number, ox: number, oy: 
     const L = Math.max(0, N0 * L0 + N1 * L1 + N2 * L2) * chiaro, cielo = 0.5 + 0.5 * N1, g = s.m.lucido ?? 0;
     const riflesso = g ? Math.max(0, N0 * m0 + N1 * m1 + N2 * m2) ** (18 + g * 30) * g * (0.25 + 0.75 * chiaro) : 0;
     // I bordi delle forme scuriscono un poco: a questa misura aiutano a leggere le figure.
-    const orlo = (z: number) => (z < -1e8 ? 0.14 : z - pi > 0.07 ? 0.12 : 0);
+    const orlo = (z: number) => (z < -1e8 ? orloVuoto : z - pi > 0.07 ? 0.12 : 0);
     const bordo = 1 - orlo(x + 2 < W ? prof[i + 2] : -1e9) - orlo(x > 1 ? prof[i - 2] : -1e9) - orlo(y + 2 < H ? prof[i + 2 * W] : -1e9) - orlo(y > 1 ? prof[i - 2 * W] : -1e9);
     const o = (Math.floor(y / FINE) * w + Math.floor(x / FINE)) * 4, am = 0.55 + 0.6 * cielo, rf = 235 * riflesso;
     somma[o + 3]++;
@@ -170,5 +179,37 @@ export function disegna(solidi: Solido[], w: number, h: number, ox: number, oy: 
     const n = squadra[o / 2];
     if (n) { sq[o] = Math.round((n / somma[o + 3]) * 255); sq[o + 1] = Math.min(255, Math.round((squadra[o / 2 + 1] / n / 1.8) * 255)); sq[o + 3] = 255; }
   }
+  if (opz.ombra) ombraATerra(px, sq, w, h, ox, oy, scala, luce.prof, lw, SL, OCCHIO_LUCE, daDove, opz.ombra, opz.sfuma ?? 3);
   return { px, sq };
+}
+
+/**
+ * L'ombra che la figura getta sul terreno piano (y = 0): nera e semitrasparente, sfumata ai bordi, sotto la figura. Così l'edificio
+ * poggia sul prato senza una zolla dipinta, e il prato del gioco si vede attraverso.
+ */
+function ombraATerra(px: Uint8Array, sq: Uint8Array, w: number, h: number, ox: number, oy: number, scala: number, ombre: Float32Array, lw: number, SL: number, OL: Base, L: V, forza: number, sfuma: number): void {
+  const [R, U, F] = [VISTA.R, VISTA.U, VISTA.F], a = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // il punto del terreno sotto il pixel: sulla retta di vista, dove y = 0
+    const ku = (x + 0.5 - ox) / scala, kv = (oy - y - 0.5) / scala, t = -(U[1] * kv) / F[1];
+    const P: V = [R[0] * ku + U[0] * kv + F[0] * t, 0, R[2] * ku + U[2] * kv + F[2] * t];
+    const lx = Math.floor(lw / 2 + dot(P, OL.R) * SL), ly = Math.floor(lw / 2 + 60 - dot(P, OL.U) * SL);
+    if (lx < 0 || ly < 0 || lx >= lw || ly >= lw) continue;
+    if (ombre[ly * lw + lx] > dot(P, L) + 0.08) a[y * w + x] = 1;
+  }
+  // due passate di media mobile: l'orlo dell'ombra si perde nel prato
+  const r = Math.max(1, Math.round(sfuma)), b = new Float32Array(w * h);
+  for (let k = 0; k < 2; k++) {
+    for (let y = 0; y < h; y++) { let s = 0; for (let x = -r; x < w + r; x++) { if (x + r < w) s += a[y * w + x + r]; if (x - r - 1 >= 0) s -= a[y * w + x - r - 1]; if (x >= 0 && x < w) b[y * w + x] = s / (2 * r + 1); } }
+    for (let x = 0; x < w; x++) { let s = 0; for (let y = -r; y < h + r; y++) { if (y + r < h) s += b[(y + r) * w + x]; if (y - r - 1 >= 0) s -= b[(y - r - 1) * w + x]; if (y >= 0 && y < h) a[y * w + x] = s / (2 * r + 1); } }
+  }
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4, f = px[o + 3] / 255, s = a[i] * forza;
+    if (s < 0.01 || f > 0.995) continue;
+    // la figura sopra, l'ombra sotto
+    const tot = f + s * (1 - f);
+    for (let j = 0; j < 3; j++) px[o + j] = Math.round((px[o + j] * f) / tot);
+    px[o + 3] = Math.round(tot * 255);
+    if (sq[o]) sq[o] = Math.round((sq[o] * f) / tot);
+  }
 }

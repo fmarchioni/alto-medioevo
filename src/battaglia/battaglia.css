@@ -35,6 +35,9 @@
 .campo-battaglia button.reparto > span:last-child { flex: 1; }
 .campo-battaglia button.reparto small { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .campo-battaglia button.reparto em { font-style: normal; color: #ff7a5c; }
+/* la cavalleria di chi difende carica uscendo (campo.ts, USCITE.superiori): il bordo e la scritta d'oro */
+.campo-battaglia button.reparto.carica { border-color: #f5d04e; box-shadow: 0 0 0 1px #f5d04e, 0 0 8px rgba(245, 208, 78, .55); }
+.campo-battaglia button.reparto.carica small { color: #f5d04e; }
 .campo-battaglia button .tasto { color: #f5d04e; }
 .campo-battaglia .barra { position: relative; height: 4px; margin-top: 3px; background: #1a100a; }
 .campo-battaglia .barra.morale::after { content: ''; position: absolute; left: 60%; top: -2px; width: 2px; height: 8px; background: #f5d04e; }
@@ -95,5 +98,15 @@
 /* i briganti, senza soldati: quanti servi armare */
 .campo-battaglia .b-vignetta .scelte .servi { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
 .campo-battaglia .b-vignetta .scelte .servi input { width: 90px; font: inherit; }
-/* soldati-originali.ts: il pulsante per confrontare le due serie di soldati */
-.campo-battaglia .b-soldati { position: absolute; top: 10px; right: 10px; padding: 6px 12px; font: inherit; font-size: 13px; color: #f3e6c4; cursor: pointer; z-index: 5; }
+/* in alto a destra: la velocità della battaglia */
+.campo-battaglia .b-destra { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; z-index: 5; width: 190px; }
+.campo-battaglia .b-veloce { padding: 6px 12px; font: inherit; font-size: 13px; color: #f3e6c4; cursor: pointer; text-align: center; }
+/* le due forze (campo.ts, pannelli), in alto a sinistra: sopra i nostri, sotto i nemici, col numero dei soldati in piedi */
+.campo-battaglia .b-forze { box-sizing: border-box; width: 190px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 5px 8px; padding: 7px 10px; font-size: 13px; }
+.campo-battaglia .b-forze b { color: #f5d04e; font-weight: normal; min-width: 3ch; text-align: right; }
+.campo-battaglia .b-forza { height: 9px; background: #1a100a; border: 1px solid #6b4a2c; }
+.campo-battaglia .b-forza i { display: block; height: 100%; transition: width .3s; }
+/* gli ordini di chi difende (campo.ts): la spada sopra un nemico, la bandierina dove si va, la mano sopra i propri */
+.campo-battaglia canvas.spada { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg stroke='%23201008' stroke-width='1.2'%3E%3Cpath d='M2 2 L18 18 L16 20 L0.5 4 Z' fill='%23e8e8f0' transform='translate(1 1)'/%3E%3Cpath d='M14 22 L22 14 L24 16 L16 24 Z' fill='%23c89a3a'/%3E%3Cpath d='M19 19 L25 25 L23 27 L17 21 Z' fill='%237a4a22'/%3E%3C/g%3E%3C/svg%3E") 2 2, pointer; }
+.campo-battaglia canvas.vai { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M5 24 L5 2' stroke='%23201008' stroke-width='2.4'/%3E%3Cpath d='M6 3 L22 7 L6 12 Z' fill='%234b86ee' stroke='%23201008' stroke-width='1.2'/%3E%3C/svg%3E") 5 24, pointer; }
+.campo-battaglia canvas.mano { cursor: pointer; }

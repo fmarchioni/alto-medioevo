@@ -26,6 +26,19 @@ export interface FabbisognoGrano {
 /** Grano che i borghi affamati aspettano ancora. */
 export const fameBorghi = (sc: Scalars): number => (sc.borghi ?? []).reduce((a, r) => a + (r.annata === 'carestia' ? Math.max(0, r.misure - r.dato) : 0), 0);
 
+/** Grano che tutti i borghi chiedono ancora (affamati o no): quello che si può dar loro prima che marcisca. */
+export const chiestoBorghi = (sc: Scalars): number => (sc.borghi ?? []).reduce((a, r) => a + Math.max(0, r.misure - r.dato), 0);
+
+/**
+ * L'eccedenza: il grano che a fine anno marcirebbe oltre la capienza dei granai, dopo aver dato al popolo la sua domanda
+ * (se non è ancora messa da parte), ai borghi quello che chiedono e, se la semina non è decisa, la semente (`seme`).
+ * 0 senza l'opzione `granai`.
+ */
+export function eccedenzaGrano(p: Player, sc: Scalars, seme = 0): number {
+  if (sc.capienza === undefined) return 0;
+  return Math.max(0, Math.floor(p.grano - seme - mancante(sc).popolo - chiestoBorghi(sc) - sc.capienza));
+}
+
 /**
  * Chi resterebbe affamato chiudendo l'anno adesso, pur col grano per sfamarlo ancora nei granai: il popolo, i borghi che
  * muoiono di fame, o tutti e due. `insieme`: il grano basta per tutti quelli nominati, non solo per gli uni o per gli altri.

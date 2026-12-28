@@ -202,7 +202,8 @@ export function modo(q: URLSearchParams): ModoFazioni {
         if (rit) return ritorsione(a);
         const vuoti = !k && !totale && F.ritorsione;
         if (perdite > (totale ? 0.7 : F.perdite)) return vuoti ? ritorsione(a) : via(a, 'perdite');
-        if (!k && !totale && a.t > F.pazienza) return vuoti ? ritorsione(a) : via(a, 'pazienza');
+        // la pazienza finita, o niente più da fare (le macchine perse con la cerchia intera, nessun colpo da un pezzo: STALLO)
+        if (!k && (a.stallo || (!totale && a.t > F.pazienza))) return vuoti ? ritorsione(a) : via(a, 'pazienza');
         if (k) {
           if (a.assaltabile) return totale ? void a.combatti(true) : via(a, 'sazi');
           if (!totale && k.ondata >= F.ondate) return via(a, 'sazi');

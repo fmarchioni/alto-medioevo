@@ -9,6 +9,7 @@
 import { BASE, BATTAGLIA } from './percorsi';
 import { depthOf, TH, toWorld, TW } from '../ui/citta/iso';
 import { EDIFICI_AOE } from '../ui/citta/edifici-aoe';
+import { EDIFICI_ORIGINALI } from '../ui/citta/edifici-originali';
 import { carica, COLORE_FEUDO, tingi, type Rgb } from './grafica-aoe';
 import MANIFESTO from './edifici.json';
 import NOSTRE from './edifici-originali.json';
@@ -57,20 +58,33 @@ export function caricaEdifici(pronto: () => void, colore: Rgb = COLORE_FEUDO): v
       if (tinti.get(n) === mia) tinti.delete(n);
     });
   };
-  for (const n of Object.keys(M)) metti(n, `aoe/edificio-${n}`);
+  // solo la serie scelta: quella di AoE c'è solo col server di sviluppo (soldati-originali.ts)
   if (soldatiOriginali()) for (const n of Object.keys(O)) metti(`o/${n}`, `originali/edificio-${n}`);
-  if (!mulino) carica(`${BASE}sprites/edifici-aoe/mulino.png`).then(i => {
-    mulino = i;
-    pronto();
-  }).catch(() => undefined);
+  else for (const n of Object.keys(M)) metti(n, `aoe/edificio-${n}`);
+  const dove = soldatiOriginali() ? 'edifici-originali' : 'edifici-aoe';
+  if (!mulini.has(dove)) {
+    mulini.set(dove, null);
+    carica(`${BASE}sprites/${dove}/mulino.png`).then(i => {
+      mulini.set(dove, i);
+      pronto();
+    }).catch(() => mulini.delete(dove));
+  }
+}
+/** Sono pronti, nel colore chiesto per ultimo, tutti i pezzi della serie scelta? (la città aspetta questo per lasciare le mura dipinte) */
+export function edificiPronti(): boolean {
+  return soldatiOriginali() ? Object.keys(O).every(n => !!nostro(n)) : Object.keys(M).every(n => tinti.get(n) === tinta && !!foglio(n));
 }
 
-/** Il mulino a vento della città (src/ui/citta/edifici-aoe.ts), sulla riva come il mulino ad acqua che sostituisce. */
-let mulino: HTMLImageElement | undefined;
-const MULINO = EDIFICI_AOE.mulino, SCALA_MULINO = (64 / 96) * 0.75;
+/**
+ * Il mulino a vento della città (src/ui/citta/edifici-originali.ts, o edifici-aoe.ts), sulla riva come il mulino ad acqua che
+ * sostituisce. Quello di AoE va a SCALA_MULINO; il nostro alla sua misura (px di mondo per px), un poco più grande come quello.
+ */
+const mulini = new Map<string, HTMLImageElement | null>();
+const SCALA_MULINO = (64 / 96) * 0.75, PIU_GRANDE = SCALA_MULINO / (0.69 * EDIFICI_AOE.mulino.scala);
 function disegnaMulino(ctx: CanvasRenderingContext2D, s: Struttura, cose: { d: number; f: () => void }[]): boolean {
-  if (!mulino || s.giu) return false;
-  const e = MULINO, img = mulino, k = SCALA_MULINO, c = toWorld(s.o.gx + s.o.size * 0.3, s.o.gy + s.o.size / 2);
+  const nostro_ = soldatiOriginali(), img = mulini.get(nostro_ ? 'edifici-originali' : 'edifici-aoe');
+  if (!img || s.giu) return false;
+  const e = nostro_ ? EDIFICI_ORIGINALI.mulino : EDIFICI_AOE.mulino, k = nostro_ ? (e.mondo ?? 1) * PIU_GRANDE : SCALA_MULINO, c = toWorld(s.o.gx + s.o.size * 0.3, s.o.gy + s.o.size / 2);
   const i = Math.floor(((performance.now() / 1000 / e.durata) % 1) * e.n), sx = (i % e.cols) * e.cw, sy = Math.floor(i / e.cols) * e.ch;
   cose.push({ d: depthOf(s.o.gx, s.o.gy, s.o.size), f: () => ctx.drawImage(img, sx, sy, e.cw, e.ch, c.x - e.ax * k, c.y - e.ay * k, e.cw * k, e.ch * k) });
   return true;
@@ -215,9 +229,9 @@ export function edificioAoe(ctx: CanvasRenderingContext2D, s: Struttura, vicino:
     const bassa = s.giu ? 0 : s.bassa ?? 0;
     cose.push({ d, f: () => stampa(ctx, nome, col, c.x, c.y, bassa) });
     const alta = BANDIERA[nome], giu = TAGLIO(nome, bassa)?.b ?? 0;
-    if (alta !== undefined && !s.giu && foglio('bandiera')) {
+    if (alta !== undefined && !s.giu && (nostro('bandiera') || foglio('bandiera'))) {
       // ogni torre col suo vento: il passo parte da un punto diverso; l'orologio è quello vero, sventola anche in pausa
-      const n = M.bandiera.cols, i = Math.floor((performance.now() / 1000 / SVENTOLA) * n + s.o.gx * 7 + s.o.gy * 13) % n;
+      const n = (nostro('bandiera') ? O : M).bandiera.cols, i = Math.floor((performance.now() / 1000 / SVENTOLA) * n + s.o.gx * 7 + s.o.gy * 13) % n;
       cose.push({ d: d + 0.001, f: () => stampa(ctx, 'bandiera', i, c.x, c.y - alta + giu) });
     }
     return true;
@@ -246,7 +260,7 @@ let telaGrata: HTMLCanvasElement | undefined;
 /**
  * La porta intera con la grata alzata di s.aperta (0..1): l'arco senza grata, e sopra la grata della porta chiusa spostata in su
  * e ritagliata dal varco (sotto l'arco si vede, sopra entra nel muro). Serve a chiunque passi dalla porta (campo.ts, Cancelli):
- * il messaggero della fazione, e chi esce dalla città. False se la porta è chiusa, rotta o gli atlanti non sono pronti.
+ * il messaggero della fazione, e chi esce dalla città. False se la porta è chiusa, abbattuta o gli atlanti non sono pronti.
  */
 function portaAperta(ctx: CanvasRenderingContext2D, s: Struttura, x: number, y: number): boolean {
   const k = s.aperta ?? 0, l = s.o.flip ? 'ne' : 'no';
@@ -254,7 +268,8 @@ function portaAperta(ctx: CanvasRenderingContext2D, s: Struttura, x: number, y: 
   const tre = ['arco', 'grata', 'varco'].map(n => `${n}-${l}`), nostri = tre.map(nostro), miei = nostri.every(Boolean), S = miei ? O : M;
   if (!miei && nostri.some(Boolean)) return false;
   const [arco, grata, varco] = miei ? nostri : tre.map(foglio);
-  if (k <= 0 || s.giu || s.hp < s.max || !arco || !grata || !varco) return false;
+  // la porta in piedi ha un disegno solo, ferita o no (fotogrammaCrollo): la grata si alza anche se i trabucchi l'hanno colpita
+  if (k <= 0 || s.giu || !arco || !grata || !varco) return false;
   stampa(ctx, `arco-${l}`, 0, x, y, s.bassa ?? 0);
   const G = S[`grata-${l}`], V = S[`varco-${l}`];
   // con la porta più bassa scende anche il varco: la grata alzata non deve vedersi davanti al muro sopra l'arco

@@ -1,5 +1,6 @@
 # Lista bianca: su GitHub va solo cio' che serve a compilare il gioco
 # (npm run build -> dist/, pubblicato dal worker Cloudflare).
+# La grafica di Age of Empires sta in aoe-locale/, fuori dalla lista: resta su questo disco.
 /*
 !/.gitignore
 !/index.html
@@ -19,3 +20,4 @@
 /tests/*
 !/tests/torri-originali.test.ts
 !/tests/omini-originali.test.ts
+!/tests/edifici-originali.test.ts

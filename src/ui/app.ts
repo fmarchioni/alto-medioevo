@@ -12,7 +12,7 @@ import { effettiStrip, fattoBadges, fattoCaption, fattoOptionText, fattoScene } 
 import { chiamataHead, chiamataText, cignoHead, cignoText, crest, factionBadges, factionOutcomeText, forcesBox, INFO as FACTION_INFO, optionNo, optionText, pactsStrip, renderFactionOutcome, sceltaFrase, scopertiHead, scopertiText, tornatiHead } from './fazioni';
 import { ABILITA, ABILITA_MIN, abilitaDi, BRIGANTI, dannoAbilita, EVENTS } from '../domain/events';
 import { costoDi, type InvestmentKind } from '../domain/investments';
-import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, wealthIndex } from '../domain/rank';
+import { DEBITO_ARRESTO, FEUDI, rankOf, titleName, victoryRule, wealthIndex } from '../domain/rank';
 import { C64Rnd, Mulberry32, ORIGINAL_SEED, type Rng } from '../domain/rng';
 import { Game, MAX_PLAYERS, type NewPlayer } from '../domain/turn';
 import { GAME_OPTIONS, type BotLevel, type ChronicleFact, type GameState, type Gender, type Options, type Player } from '../domain/types';
@@ -42,11 +42,11 @@ import type { RateBadges } from './rendite';
 import { deleteSave, listSaves, loadGame, newSlotId, saveGame, type SaveSlot } from '../persistence/save';
 import { applica as applicaTaratura, valoriAttuali, type Valori } from '../impostazioni/registro';
 import { apriImpostazioni } from './impostazioni';
-import { affamatiColGrano } from '../domain/acquisto';
+import { affamatiColGrano, eccedenzaGrano } from '../domain/acquisto';
 import { feedingOutcome, greeting, question, reaction, refusal, rimproveroFame, type TradeMode } from './advisor';
 import { icons as drawnIcons, turret } from './art';
 import { miniatureUrl, UI_PIECES, uiUrl } from './citta/assets';
-import { builderGreeting, builderReaction, renderCantiere, type CantiereUi } from './cantiere';
+import { builderGreeting, builderReaction, nextGoal, renderCantiere, type CantiereUi } from './cantiere';
 import { buildInterlude, renderInterlude, snapshot, type Interlude, type YearSnapshot } from './interlude';
 import { impreseAside, renderImpresa } from './imprese';
 import { realmComment, realmHeading, realmLegend, realmScene } from './realm';
@@ -69,7 +69,7 @@ import { fazionePagata, staccoDi } from './stacchi';
 import { coronaNotice, famigliaNotice, nozzeNotice, operaComic, scenaFigure, titoloNotice } from './investiture';
 import { comicText, DONI_FAZIONE, donoText, effectBadges, fitComic, outcomeText, renderEventComic, renderOutcomeComic, type ComicText } from './comics';
 import { changedKinds, currentRates, KINDS, previewRates, renderRendite, spoilsFor, treasurerGreeting, treasurerReaction, updateLive, type RenditeUi } from './rendite';
-import { isPagina, maxQty, menuBuildCard, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
+import { isPagina, maxQty, menuBuildCard, semeInSospeso, preview, renderExtBuildCards, renderExtCards, renderFeedingOutcome, renderGuerraBuildCard, renderSignoriBuildCard, renderTrade, type TradeUi } from './trade';
 import { FAMA, famaOf, parolaFama } from '../domain/fama';
 import { datiVicina, perchéNoGuerra } from '../domain/vicine';
 import { anteprimaCompra, borghiQuestion, chiediAnselmo, borgoReaction, STILE_CONTADO, titoloCerchio, coviNuovi, dispacciCitta, covoNotice, massimoCompra, renderCompraBorgo, uominiReaction } from './borghi';
@@ -83,11 +83,11 @@ import { cauzioneNotice, deveScegliere, furtoNotice, personaggioAside, renderSce
 import { deveScegliereRegno, regnoAside, renderSceltaRegno } from './regno';
 import { istruzioniLette, renderGesta, renderIstruzioniGesta, replicaAssalto, replicaBattuta, replicaCaccia } from './gesta';
 import { seminaQuestion, seminaReaction } from './semina';
-import { pesteOra, type SceltaBorgo } from '../domain/borghi';
+import { pesteCitta, pesteOra, type SceltaBorgo } from '../domain/borghi';
 import type { StileContado } from '../domain/contado';
 import { bottegheBar } from './botteghe-bar';
 import { preparaSchedaTip } from './scheda-tip';
-import { scegliSoldati, soldatiOriginali } from '../battaglia/soldati-originali';
+import { aoeDisponibile, scegliSoldati, soldatiOriginali } from '../battaglia/soldati-originali';
 
 /** Pagina "Fra signori": le carte dell'espansione per gli affari con gli altri signori. */
 /** Dinastia: dopo le gabelle, nei dispendimenti, la scheda che apre il menu della casata (albero, nozze, ripudio). */
@@ -580,14 +580,15 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     taci(!!g && fazionePagata(g.state.phase));
     if (!porte) musicaFazione(null);
     else if (onTurn && !ui.tutorial && !ui.interlude && !ui.scenes && ui.chronicleYear === null) musicaFazione(porte, g!.state.q);
-    // la peste: la sua musica quando scoppia (dopo il fatto d'inizio anno, con il dialogo), poi silenzio finché dura
+    // la peste: la voce e poi la sua musica quando scoppia (dopo il fatto d'inizio anno, con il dialogo)
     if (!g || g.state.phase.kind === 'fine') fineMusicaPeste();
     else if (onTurn && !ui.tutorial && !ui.interlude) {
       const x = pesteOra(g.player, g.state.q), scoppio = !!x && x.dal === x.q;
       const prima = scoppio && ['fatto', 'impresa', 'successione'].includes(g.state.phase.kind);
-      musicaPeste(!!x && !prima, scoppio ? `${ui.slot}-${x.dal}` : null);
-      // e la voce: "la peste è arrivata nei borghi!", o "la peste è qui!" quando entra in città (una volta per epidemia)
-      if (x && !prima) suonaVoce(x.casa ? 'vocePesteCitta' : 'vocePesteBorghi', `peste-${ui.slot}-${g.state.current}-${x.dal ?? x.q}-${x.casa ? 'citta' : 'borghi'}`);
+      // prima la voce: "la peste è arrivata nei borghi!", o "la peste è in città" quando entra in città (una volta per epidemia),
+      // all'inizio dell'anno, quando compaiono le scelte; finita la voce, la musica della peste (per intero), poi il sottofondo
+      const voce = x && !prima ? suonaVoce(x.casa ? 'vocePesteCitta' : 'vocePesteBorghi', `peste-${ui.slot}-${g.state.current}-${x.dal ?? x.q}-${x.casa ? 'citta' : 'borghi'}`) : null;
+      musicaPeste(!!x && !prima, scoppio ? `${ui.slot}-${x.dal}` : null, voce);
     }
     // il sottofondo della modalità della partita (gioco base o espansione)
     // Dinastia a vocazioni: le tracce della vocazione del (primo) signore umano, mercante o guerriero
@@ -755,7 +756,7 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
     if (t.name === 'battaglie') ricordaBattaglie(ui.setup.battaglie = t.checked);
     if (t.name === 'aiuto') ricordaAiuto(t.checked);
     if (t.name === 'trucchi') ui.setup.trucchi = t.checked;
-    if (t.name === 'grafica') scegliSoldati(t.value === 'originali');
+    if (t.name === 'grafica') scegliSoldati(t.checked);
     if (t.name === 'count') {
       ui.setup.count = Number(t.value);
       render();
@@ -1465,7 +1466,11 @@ export function mountApp(root: HTMLElement, opts: MountOptions = {}): void {
         if (!r.ok) {
           ui.trade.advisor = refusal(r.reason, g!.player);
         } else {
-          ui.trade = { ...ui.trade, mode: 'menu', advisor: reaction(mode, qty, g!.player, g!.state.scalars) };
+          // dopo la distribuzione: se resta grano che marcirebbe e nessun borgo lo chiede, il frate consiglia di venderlo
+          const p = g!.player, sc = g!.state.scalars;
+          const vendibile = !pesteCitta(p, g!.state.q) && maxQty('sell', p, sc) > 0;
+          const consiglio = mode === 'feed' && vendibile && eccedenzaGrano(p, sc, semeInSospeso(g!)) > 0 ? " Signore, vi consiglio di vendere l'eccedenza." : '';
+          ui.trade = { ...ui.trade, mode: 'menu', advisor: reaction(mode, qty, p, sc) + consiglio };
         }
         ui.message = '';
         return render();
@@ -1797,10 +1802,7 @@ function renderSetup(ui: UiState, insieme = false): string {
       <label class="check"><input type="checkbox" name="battaglie" ${ui.setup.battaglie ? 'checked' : ''}> Battaglie animate <small>(gli assalti delle fazioni e le guerre si combattono sul campo)</small></label>
       <label class="check"><input type="checkbox" name="aiuto" ${aiutoScelto() ? 'checked' : ''}> Aiuto battaglie <small>(sul campo il consigliere di guerra grida l'ordine, e nella pulsantiera lampeggiano il reparto e l'ordine da dare)</small></label>
       ${insieme ? '' : `<label class="check"><input type="checkbox" name="trucchi" ${ui.setup.trucchi ? 'checked' : ''}> Cheats abilitati <small>(per provare: in basso a destra +10.000 scudi e +500 abitanti)</small></label>`}
-      <label>Grafica <select name="grafica">
-        <option value="originali" ${soldatiOriginali() ? 'selected' : ''}>originale (disegnata da Claude)</option>
-        <option value="aoe" ${soldatiOriginali() ? '' : 'selected'}>Age of Empires II</option>
-      </select></label>
+      ${aoeDisponibile() ? `<label class="check"><input type="checkbox" name="grafica" ${soldatiOriginali() ? 'checked' : ''}> Omini e torri originali <small>(soldati, omini, torri, mura ed edifici disegnati da noi; senza la spunta quelli di Age of Empires II, solo col server di sviluppo)</small></label>` : ''}
       ${table}
       ${renderObiettivi(ui.setup.obiettivo)}
       ${dinastia ? renderVocazioniSetup() : renderExpansions(ui.setup.expansion)}
@@ -2204,6 +2206,17 @@ export function paintedSkin(): void {
 }
 
 /**
+ * Il punteggio in alto (la ricchezza, ka) e quanto serve al prossimo rango: "- 13.560 (duca a 50.000)". Già abbastanza ricco ma
+ * col titolo in attesa (l'investitura a inizio anno, il palazzo che manca per il trono): lo dice.
+ */
+function punteggio(g: Game, p: Player): string {
+  const ka = wealthIndex(p), goal = nextGoal(p, victoryRule(g.state.options));
+  const dopo = ka <= goal.target ? `${goal.label} a ${fmt(goal.target)}`
+    : goal.floors ? `${goal.label}: ${goal.floors === 1 ? 'manca un piano' : `mancano ${goal.floors} piani`} di palazzo` : `${goal.label}: in attesa`;
+  return ` - ${fmt(ka)} (${dopo})`;
+}
+
+/**
  * Vista moderna: barra in alto, città a sinistra su due terzi, colonna a destra con il consigliere e le scelte.
  * Le schermate larghe e le pagine a sé stanno in una finestra sopra la città, che resta visibile ai bordi.
  */
@@ -2217,7 +2230,7 @@ function renderModerna(g: Game, exp: Expansion | null, tools: string, body: stri
   const aside = over || end ? '' : `<aside class="card">${st.dinastia ? dinastiaAside(g, !casataOpen && (ph.kind === 'commercio' || ph.kind === 'investimenti')) : ''}${exp ? `<p class="exp-badge">Espansione: ${exp.view.title}</p>${exp.view.aside?.(g) ?? ''}` : ''}${personaggioAside(g)}${regnoAside(g)}${resources(g)}${others}${exp ? `${exp.view.imprese?.(g) ?? ''}${g.player.impresa ? impreseAside(g) : ''}` : impreseAside(g)}</aside>`;
   const log = end ? '' : `<details class="card log"><summary>Cronache</summary><ol>${st.log.slice(-30).reverse().map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;
   return `<div class="moderna">
-  <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(over?.player ?? g.player)}</span></header>
+  <header class="top"><span class="year">A.D. ${g.year}</span><span class="who">${fullName(over?.player ?? g.player)}<span class="punti">${punteggio(g, over?.player ?? g.player)}</span></span></header>
   ${over?.player || end ? '' : `${resourceBar(g, exp)}${pactsStrip(g.player)}${effettiStrip(g.player)}`}
   <div class="m-layout">
     <div class="m-city"><div id="citta-slot"></div>${win ? `<div class="m-window">${win}</div>` : ''}</div>

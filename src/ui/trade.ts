@@ -4,7 +4,8 @@
  */
 import { CRESCITA_CERTA, granoMaggiorato, INT, NATI_MAX, SELL_DEBT_LIMIT } from '../domain/economy';
 import { FAMINE_MAX_DEATHS, HABIT_GAIN, HABIT_KEEP, HABIT_MAX, SETTLER_MEDIA_PRICE, settlersFor } from '../domain/gabelle';
-import { fabbisognoGrano, fameBorghi, mancante } from '../domain/acquisto';
+import { eccedenzaGrano, fabbisognoGrano, fameBorghi, mancante } from '../domain/acquisto';
+import { semeNecessario } from '../domain/semina';
 import { maxBuyable } from '../domain/strategy';
 import type { Game } from '../domain/turn';
 import type { Player, Scalars } from '../domain/types';
@@ -77,7 +78,11 @@ function proposteAcquisto(p: Player, sc: Scalars): Suggestion[] {
   ];
 }
 
-export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = false): Suggestion[] {
+/** La semente ancora da togliere dal granaio, se la semina di quest'anno non è decisa. */
+export const semeInSospeso = (g: Game): number => (g.state.options.semina && !g.seminaDecisa ? semeNecessario(g.player) : 0);
+
+/** seme: la semente ancora da togliere (semeInSospeso), per l'eccedenza. */
+export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = false, seme = 0): Suggestion[] {
   if (mode === 'buy') return proposteAcquisto(p, sc);
   const max = maxQty(mode, p, sc);
   const clamp = (q: number) => Math.max(0, Math.min(max, Math.round(q)));
@@ -85,7 +90,7 @@ export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = f
   const list: Suggestion[] =
     mode === 'sell'
       ? [
-          { label: 'Un quarto', title: 'Un quarto del granaio', qty: clamp(p.grano / 4) },
+          { label: 'Eccedenza', title: 'Il grano che a fine anno marcirebbe oltre la capienza dei granai, dopo la domanda del popolo, le richieste dei borghi e la semente', qty: clamp(eccedenzaGrano(p, sc, seme)) },
           { label: 'Avanzo', title: 'Tutto tranne la domanda del popolo', qty: clamp(p.grano - mancante(sc).popolo) },
           { label: 'Tutto', title: 'Svuotate i granai', qty: max },
         ]
@@ -95,7 +100,8 @@ export function suggestions(mode: TradeMode, p: Player, sc: Scalars, sazieta = f
           sazieta ? { label: 'Sazio', title: 'Una volta e mezza la domanda: oltre, il grano conta sempre meno', qty: clamp(sc.domanda * SAZIETA.piena) } : { label: 'Abbondante', title: 'La domanda e un decimo in più', qty: clamp(sc.domanda * 1.1) },
         ];
   if (sazieta && mode === 'feed') list.sort((a, b) => a.qty - b.qty);
-  return list.filter((s, i, arr) => s.qty > 0 && arr.findIndex(o => o.qty === s.qty) === i);
+  // l'eccedenza resta anche a zero (spenta): dice che niente marcirà
+  return list.filter((s, i, arr) => (s.qty > 0 || s.label === 'Eccedenza') && arr.findIndex(o => o.qty === s.qty) === i);
 }
 
 /** Anteprima delle conseguenze, aggiornata mentre si sposta il cursore. */
@@ -263,7 +269,7 @@ export function renderTrade(g: Game, t: TradeUi, extras?: TradeExtras): string {
         <input type="range" name="qty-range" min="0" max="${max}" step="1" value="${qty}" aria-label="quantità" ${max === 0 ? 'disabled' : ''}>
         <input type="number" name="qty" min="0" max="${max}" step="1" value="${qty}" inputmode="numeric" aria-label="quantità esatta">
       </div>
-      <div class="chips chips-row">${suggestions(mode, p, sc, !!g.state.options.sazieta).map(s => `<button class="chip" data-act="chip" data-qty="${s.qty}" title="${s.title}"${s.qty > 0 ? '' : ' disabled'}>${s.label}<small>${n(s.qty)}${s.serve ? ` di ${n(s.serve)}` : ''}</small></button>`).join('')}</div>
+      <div class="chips chips-row">${suggestions(mode, p, sc, !!g.state.options.sazieta, semeInSospeso(g)).map(s => `<button class="chip" data-act="chip" data-qty="${s.qty}" title="${s.title}"${s.qty > 0 ? '' : ' disabled'}>${s.label}<small>${n(s.qty)}${s.serve ? ` di ${n(s.serve)}` : ''}</small></button>`).join('')}</div>
       <p class="preview" id="trade-preview">${preview(mode, qty, p, sc, !!g.state.options.crescitaCerta, !!g.state.options.sazieta)}</p>
       ${ruleNote(mode) ? `<p class="hint">${ruleNote(mode)}</p>` : ''}${extras?.hint(mode) ? `<p class="hint ext-hint">${extras.hint(mode)}</p>` : ''}
       <div class="btns">

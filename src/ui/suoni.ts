@@ -143,55 +143,62 @@ const SFUMA_S = 0.5;
 const ultimi = new Map<string, number>();
 let ultimaChiave = '';
 
-/** Suona l'effetto. `chiave`: il momento del gioco; la stessa schermata ridisegnata non lo fa ripartire. */
-export function suonaEffetto(s: Suono, chiave?: string): void {
+/**
+ * Suona l'effetto. `chiave`: il momento del gioco; la stessa schermata ridisegnata non lo fa ripartire. La promessa si compie
+ * quando l'effetto è finito (o non è partito): così la musica della peste aspetta la fine della voce (musicaPeste).
+ */
+export function suonaEffetto(s: Suono, chiave?: string): Promise<void> {
   if (chiave !== undefined) {
-    if (chiave === ultimaChiave) return;
+    if (chiave === ultimaChiave) return Promise.resolve();
     ultimaChiave = chiave;
   }
   const pref = volumeSuoni() / 100;
-  if (pref <= 0 || typeof Audio === 'undefined') return;
+  if (pref <= 0 || typeof Audio === 'undefined') return Promise.resolve();
   // lo stesso effetto a raffica (doppio clic) suona una volta sola
   const ora = Date.now();
-  if (ora - (ultimi.get(s) ?? 0) < 80) return;
+  if (ora - (ultimi.get(s) ?? 0) < 80) return Promise.resolve();
   ultimi.set(s, ora);
-  void caricaConfig().then(() => {
+  return caricaConfig().then(() => new Promise<void>(fatto => {
     const ef = config.effetti[s];
     const v = Math.min(1, config.volume * ef.volume * pref);
-    if (v <= 0) return;
+    if (v <= 0) return fatto();
     const a = new Audio(CARTELLA + ef.file);
     a.volume = v;
     // sfuma nell'ultimo mezzo secondo (della durata scelta o del file), poi si ferma
     const t = setInterval(() => {
       const tot = Math.min(ef.durata ?? Infinity, Number.isFinite(a.duration) ? a.duration : Infinity);
       if (a.ended || !Number.isFinite(tot)) {
-        if (a.ended) clearInterval(t);
+        if (a.ended) stop();
         return;
       }
       const resta = tot - a.currentTime;
       if (resta <= 0) {
         a.pause();
-        clearInterval(t);
+        stop();
       } else if (resta < SFUMA_S) a.volume = v * (resta / SFUMA_S);
     }, 50);
     // il browser non suona prima di un gesto del giocatore; per sicurezza l'intervallo non dura oltre un minuto
-    const stop = () => clearInterval(t);
+    const stop = () => {
+      clearInterval(t);
+      fatto();
+    };
     setTimeout(stop, 60000);
+    a.addEventListener('ended', stop);
     try {
       void a.play()?.catch(stop);
     } catch {
       stop();
     }
-  });
+  }), () => undefined);
 }
 
 /** Le grida già fatte sentire: ognuna una volta sola per il suo momento (chiave), anche se la schermata si ridisegna. */
 const gridate = new Set<string>();
 /** Una voce (un grido della gente, vedi effetti.ts): suona una volta per `chiave`, sopra l'effetto della schermata. */
-export function suonaVoce(s: Suono, chiave: string): void {
-  if (gridate.has(chiave)) return;
+export function suonaVoce(s: Suono, chiave: string): Promise<void> | null {
+  if (gridate.has(chiave)) return null;
   gridate.add(chiave);
-  suonaEffetto(s);
+  return suonaEffetto(s);
 }
 
 /** File e volume di un effetto (quello della configurazione per quello generale, senza la scelta del giocatore). */

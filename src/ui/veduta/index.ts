@@ -18,9 +18,9 @@ import { createPlayer } from '../../domain/turn';
 import type { Player } from '../../domain/types';
 import { c64ify } from '../theme';
 import { stemma } from '../stemmi';
-import { Assets, casaAoe, spriteUrl } from '../citta/assets';
+import { Assets, casaDi, edificiCitta, spriteUrl } from '../citta/assets';
+import { soldatiOriginali } from '../../battaglia/soldati-originali';
 import { graficaAoe } from '../citta/atlanti';
-import { CASE_AOE } from '../citta/case-aoe';
 import { contadoDi, POSTI, R_CAMPI } from '../citta/contado';
 import { toWorld } from '../citta/iso';
 import { BANK_X, cityModel, hash, RIVER_W, tileKey, type CityModel, type Ground } from '../citta/layout';
@@ -76,7 +76,8 @@ let BARCA: HTMLImageElement | null = null;
 function sprite(): void {
   ALBERI ??= Object.fromEntries(['quercia-1', 'quercia-2', 'cipresso-1', 'cipresso-2', 'cipresso-3', 'ulivo-1', 'ulivo-2', 'cespuglio-1', 'cespuglio-2']
     .map(s => [s, { img: immagine(`natura/${s}`), f: s.startsWith('cespuglio') ? 0.9 : s.startsWith('ulivo') ? 1.2 : 1.3 }]));
-  BARCA ??= immagine('edifici-aoe/barca');
+  // la barca della serie scelta (la nostra, o quella di AoE col server di sviluppo)
+  BARCA ??= immagine(soldatiOriginali() ? 'edifici-originali/barca' : 'edifici-aoe/barca');
 }
 const assets = new Assets();
 
@@ -394,7 +395,7 @@ function nuovaScena(d: DatiVeduta): Scena {
     // le case di Age of Empires, come nel gioco (index.ts, casePerAoe: qui senza girarle verso la strada)
     const objects = aoe ? m.objects.map(o => {
       if (o.kind !== 'casa') return o;
-      const s = casaAoe(Math.floor(hash(m.seed, o.gx, o.gy, 7) * CASE_AOE.length));
+      const s = casaDi(hash(m.seed, o.gx, o.gy, 7));
       return assets.get(s) ? { ...o, sprite: s } : o;
     }) : m.objects;
     if (!a.layer) a.layer = makeLayer(a.mondo);
@@ -638,7 +639,8 @@ function nuovaScena(d: DatiVeduta): Scena {
     x.save();
     x.translate(bx, by);
     if (flip) x.scale(-1, 1);
-    x.drawImage(BARCA!, -w * (33 / 60), -h * (60 / 74), w, h);
+    const e = edificiCitta().barca;
+    x.drawImage(BARCA!, -w * (e.ax / e.cw), -h * (e.ay / e.ch), w, h);
     x.restore();
   }
   function molo(p: Porto): void {

@@ -1,0 +1,172 @@
+{
+ "casa-1": {
+  "n": 1,
+  "cols": 1,
+  "cw": 246,
+  "ch": 200,
+  "ax": 139,
+  "ay": 137,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-2": {
+  "n": 1,
+  "cols": 1,
+  "cw": 253,
+  "ch": 227,
+  "ax": 148,
+  "ay": 169,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-3": {
+  "n": 1,
+  "cols": 1,
+  "cw": 266,
+  "ch": 181,
+  "ax": 147,
+  "ay": 127,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-4": {
+  "n": 1,
+  "cols": 1,
+  "cw": 238,
+  "ch": 196,
+  "ax": 130,
+  "ay": 144,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-5": {
+  "n": 1,
+  "cols": 1,
+  "cw": 211,
+  "ch": 233,
+  "ax": 122,
+  "ay": 188,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-6": {
+  "n": 1,
+  "cols": 1,
+  "cw": 237,
+  "ch": 197,
+  "ax": 133,
+  "ay": 144,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-7": {
+  "n": 1,
+  "cols": 1,
+  "cw": 234,
+  "ch": 211,
+  "ax": 129,
+  "ay": 158,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-8": {
+  "n": 1,
+  "cols": 1,
+  "cw": 232,
+  "ch": 186,
+  "ax": 121,
+  "ay": 121,
+  "durata": 1,
+  "casa": true
+ },
+ "casa-9": {
+  "n": 1,
+  "cols": 1,
+  "cw": 225,
+  "ch": 228,
+  "ax": 120,
+  "ay": 160,
+  "durata": 1,
+  "casa": true
+ },
+ "mulino": {
+  "n": 45,
+  "cols": 9,
+  "cw": 300,
+  "ch": 293,
+  "ax": 213,
+  "ay": 253,
+  "durata": 6
+ },
+ "chiesa": {
+  "n": 1,
+  "cols": 1,
+  "cw": 324,
+  "ch": 401,
+  "ax": 159,
+  "ay": 334,
+  "durata": 1,
+  "porta": [
+   0.98,
+   1.78
+  ]
+ },
+ "cattedrale": {
+  "n": 1,
+  "cols": 1,
+  "cw": 370,
+  "ch": 494,
+  "ax": 181,
+  "ay": 419,
+  "durata": 1,
+  "porta": [
+   0.78,
+   1.62
+  ]
+ },
+ "lazzaretto": {
+  "n": 1,
+  "cols": 1,
+  "cw": 265,
+  "ch": 254,
+  "ax": 143,
+  "ay": 190,
+  "durata": 1
+ },
+ "sfollati-1": {
+  "n": 1,
+  "cols": 1,
+  "cw": 306,
+  "ch": 190,
+  "ax": 152,
+  "ay": 106,
+  "durata": 1
+ },
+ "sfollati-2": {
+  "n": 1,
+  "cols": 1,
+  "cw": 278,
+  "ch": 170,
+  "ax": 152,
+  "ay": 92,
+  "durata": 1
+ },
+ "barca": {
+  "n": 1,
+  "cols": 1,
+  "cw": 100,
+  "ch": 153,
+  "ax": 50,
+  "ay": 135,
+  "durata": 1
+ },
+ "reliquia": {
+  "n": 1,
+  "cols": 1,
+  "cw": 57,
+  "ch": 72,
+  "ax": 37,
+  "ay": 57,
+  "durata": 1
+ }
+}
