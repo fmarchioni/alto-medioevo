@@ -125,11 +125,13 @@ export const MILIZIA_MAX_SHARE = 0.15;
 /**
  * Repressione delle rivolte: con un soldato nel fortino ogni 1/REPRESS_SHARE servi la rivolta si spegne del tutto (con meno,
  * in proporzione). Il grano e il tesoro restano al signore, ma negli scontri muore ancora metà dei servi, e il popolo, preso a
- * bastonate, si fa più scontento: l'umore cala di REPRESS_UMORE punti (con la rivolta spenta del tutto).
+ * bastonate, si fa più scontento: l'umore cala di REPRESS_UMORE punti (con la rivolta spenta del tutto). Nella piazza cade un
+ * soldato ogni 1/REPRESS_CADUTI di quelli mandati. Non c'è più l'ordine di lasciar fare: il guerriero reprime sempre.
  */
 export const REPRESS_SHARE = 0.03;
 export const REPRESS_SERVI = 0.5;
 export const REPRESS_UMORE = 10;
+export const REPRESS_CADUTI = 0.1;
 export const WAR_MIN = 50;
 /** costo della campagna per ogni soldato mandato */
 export const CAMPAIGN_COST = 1;
@@ -398,10 +400,10 @@ export interface SpadeState extends CondotteState, GiogoState, ProtezioneState {
   leve?: ({ q: number; n: number; leve: number } | null)[];
   /** la leva forzata dell'anno q, per signore: quanti presi e su quanti servi si contava (src/expansions/spade-castelli/rules.ts, levaForzata) */
   levaForzata?: ({ q: number; n: number; base: number } | null)[];
-  /** ordine dei soldati contro le rivolte, per signore (false: lasciar fare; assente: reprimere) */
+  /** l'ordine di un tempo contro le rivolte (false: lasciar fare): non conta più, il guerriero reprime sempre */
   reprimere?: (boolean | null)[];
   /** l'ultima rivolta repressa, per la vignetta dell'imprevisto: anno, signore, soldati mandati, quota spenta (0–1), umore perso */
-  repressa?: { q: number; i: number; soldati: number; quota: number; umore: number } | null;
+  repressa?: { q: number; i: number; soldati: number; quota: number; umore: number; caduti?: number } | null;
   /** signore sul cui feudo stanno i briganti (null: nei boschi) */
   brigands: number | null;
   /** il borgo da cui viene la banda accampata, se viene da un covo del feudo */
@@ -618,7 +620,8 @@ export const maxArmy = (p: Player, soldati: number) => Math.floor(armyShare(p) *
 /** Soldati nel fortino che servono per spegnere del tutto una rivolta nel feudo. */
 export const repressNeed = (p: Player) => Math.max(1, Math.ceil(Math.max(0, p.servi) * REPRESS_SHARE));
 /** Il signore `i` manda i soldati contro le rivolte (l'ordine resta finché non lo cambia; all'inizio sì). */
-export const reprime = (st: SpadeState, i: number) => st.reprimere?.[i] !== false;
+/** Il guerriero reprime sempre le rivolte (la vecchia scelta di lasciar fare non c'è più). */
+export const reprime = (_st: SpadeState, _i: number) => true;
 /** Solo il guerriero manda i soldati contro il popolo: la milizia del mercante difende la città, non bastona i suoi (Dinastia a vocazioni). */
 export const puoReprimere = (p: Player) => vietato(p, 'marcia') === null;
 
@@ -881,17 +884,10 @@ export function recruitBorghi(g: Game, n: number): ActionResult {
   return { ok: true };
 }
 
-/** Ordine ai soldati del fortino: reprimere le rivolte o lasciar fare. Si dà in qualunque fase. */
-export function setRepress(g: Game, on: boolean): ActionResult {
-  const st = ss(g), me = g.state.current;
-  if (on && !puoReprimere(g.player)) return { ok: false, reason: 'la milizia di un signore mercante difende la città, ma non va contro il popolo' };
-  (st.reprimere ??= g.state.players.map(() => null))[me] = on;
-  return { ok: true };
-}
-
 /**
  * La rivolta incontra i soldati del fortino: con `repressNeed` soldati si spegne del tutto, con meno in proporzione. Il grano e
- * il tesoro saccheggiati tornano al signore per quella quota, metà dei servi caduti si salva, e l'umore cala.
+ * il tesoro saccheggiati tornano al signore per quella quota, metà dei servi caduti si salva, e l'umore cala; nella piazza cade un
+ * soldato ogni dieci di quelli mandati.
  */
 function repress(g: Game, outcome: EventOutcome): void {
   const st = ss(g), me = g.state.current, p = g.player, s = st.soldati[me];
@@ -907,9 +903,11 @@ function repress(g: Game, outcome: EventOutcome): void {
   outcome.servi += servi;
   const umore = p.umore === undefined ? 0 : Math.min(umoreOf(p), Math.round(REPRESS_UMORE * quota));
   if (p.umore !== undefined) p.umore -= umore;
-  st.repressa = { q: g.state.q, i: me, soldati: Math.min(s, need), quota, umore };
-  outcome.repressa = { soldati: Math.min(s, need), quota };
-  note(g, me, 'repressa', { quota: Math.round(quota * 100) });
+  const soldati = Math.min(s, need), caduti = Math.min(soldati, Math.ceil(soldati * REPRESS_CADUTI));
+  st.soldati[me] -= caduti;
+  st.repressa = { q: g.state.q, i: me, soldati, quota, umore, caduti };
+  outcome.repressa = { soldati, quota, caduti };
+  note(g, me, 'repressa', { quota: Math.round(quota * 100), caduti });
 }
 
 export function disband(g: Game, n: number): ActionResult {

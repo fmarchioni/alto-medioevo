@@ -2786,7 +2786,7 @@ export class Game {
     this.rules?.onEvent?.(this, RIOT_EVENT, esito);
     const persi = { grano: -(esito.grano ?? 0), servi: -esito.servi, scudi: -esito.scudi };
     this.state.scalars.rivoltaBevere = { ...persi, ...(esito.repressa ? { repressa: esito.repressa } : {}) };
-    this.log(`il popolo si rivolta contro il bevere: perde ${persi.scudi} scudi, ${persi.servi} servi, ${persi.grano} misure${esito.repressa ? ` (repressa al ${Math.round(esito.repressa.quota * 100)}%)` : ''}`);
+    this.log(`il popolo si rivolta contro il bevere: perde ${persi.scudi} scudi, ${persi.servi} servi, ${persi.grano} misure${esito.repressa ? ` (repressa al ${Math.round(esito.repressa.quota * 100)}%, caduti ${esito.repressa.caduti ?? 0} soldati)` : ''}`);
     this.record({ t: 'event', id: RIOT_EVENT, scudi: esito.scudi, servi: esito.servi, grano: esito.grano ?? 0 });
     this.sync();
   }

@@ -268,7 +268,7 @@ export interface Scalars {
   /** il bevere vero: la tassa a testa sui servi, fuori dal limite delle 180 (vista moderna, bevereVero in economy.ts) */
   bevereVero?: true;
   /** la rivolta del bevere scoppiata all'incasso di quest'anno: quanto si sono ripresi (IRA_BEVERE in gabelle.ts) */
-  rivoltaBevere?: { grano: number; servi: number; scudi: number; repressa?: { soldati: number; quota: number } };
+  rivoltaBevere?: { grano: number; servi: number; scudi: number; repressa?: { soldati: number; quota: number; caduti?: number } };
   /** grano comprato quest'anno e non ancora rivenduto: si rivende senza la rendita maggiorata (solo con `rendita`) */
   comprato?: number;
   /** il raccolto della semina dell'anno scorso, arrivato nel granaio a inizio anno (solo con `semina`) */
@@ -564,7 +564,7 @@ export interface EventOutcome {
   gabbo?: 'riuscito' | 'scoperto';
   choice?: 'pugna' | 'riscatto';
   /** la rivolta repressa dai soldati del fortino (Spade e castelli): quanti ne sono andati e che parte hanno spento (0–1) */
-  repressa?: { soldati: number; quota: number };
+  repressa?: { soldati: number; quota: number; caduti?: number };
   /** la peste ha trovato il lazzaretto pronto */
   lazzaretto?: true;
   /** la resa sul campo (battaglie animate) e le condizioni pagate */

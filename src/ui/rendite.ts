@@ -314,13 +314,13 @@ export function updateLive(root: HTMLElement, g: Game, r: Rates, badges?: RateBa
 }
 
 /** La rivolta del bevere, scoppiata all'incasso (IRA_BEVERE in src/domain/gabelle.ts). */
-export function rivoltaBevereNotice(x: { grano: number; servi: number; scudi: number; repressa?: { soldati: number; quota: number } }): import('./notice').Notice {
-  const r = x.repressa;
+export function rivoltaBevereNotice(x: { grano: number; servi: number; scudi: number; repressa?: { soldati: number; quota: number; caduti?: number } }): import('./notice').Notice {
+  const r = x.repressa, caduti = r?.caduti ? ` Per sedare la rivolta ${r.caduti === 1 ? 'è caduto 1 soldato' : `sono caduti ${n(r.caduti)} soldati`}.` : '';
   if (r) return {
     title: 'I soldati soffocano la rivolta del bevere',
     body: r.quota >= 1
-      ? `Gli esattori non avevano finito il giro che la piazza era già in tumulto, ma i ${n(r.soldati)} soldati del fortino hanno disperso la folla: il bevere e il grano restano nei vostri forzieri. Negli scontri sono caduti ${n(x.servi)} servi, e il popolo non dimenticherà le bastonate.`
-      : `La piazza è insorta contro il bevere e i ${n(r.soldati)} soldati del fortino erano pochi: ne hanno spento il ${Math.round(r.quota * 100)}%. Il popolo si è ripreso ${n(x.scudi)} scudi e ${n(x.grano)} misure di grano, e negli scontri sono morti ${n(x.servi)} servi.`,
+      ? `Gli esattori non avevano finito il giro che la piazza era già in tumulto, ma i ${n(r.soldati)} soldati del fortino hanno disperso la folla: il bevere e il grano restano nei vostri forzieri. Negli scontri sono caduti ${n(x.servi)} servi, e il popolo non dimenticherà le bastonate.${caduti}`
+      : `La piazza è insorta contro il bevere e i ${n(r.soldati)} soldati del fortino erano pochi: ne hanno spento il ${Math.round(r.quota * 100)}%. Il popolo si è ripreso ${n(x.scudi)} scudi e ${n(x.grano)} misure di grano, e negli scontri sono morti ${n(x.servi)} servi.${caduti}`,
     musica: 'scongiuro',
   };
   return {
